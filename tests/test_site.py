@@ -129,7 +129,7 @@ class SiteTests(unittest.TestCase):
     def test_wiki_planned_material_is_not_claimed_as_published(self):
         text = (ROOT / 'wiki.html').read_text(encoding='utf-8')
         self.assertIn('отдельные прикладные разборы ещё предстоит разработать', text)
-        self.assertIn('Международные перевозки и таможенные процедуры', text)
+        self.assertIn('Международные перевозки: отраслевые и страновые процедуры', text)
         self.assertIn('scm-reading-practice.html#port-queues', text)
         self.assertIn('<details class="wiki-planned">', text)
         self.assertIn('href="scm-encyclopedia.html"', text)
