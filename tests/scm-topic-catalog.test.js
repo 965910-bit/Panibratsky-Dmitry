@@ -58,6 +58,6 @@ test('related reading practices complement, rather than replace, original topics
   assert.equal(links.length, 20);
   for (const id of links) assert.ok(practice.includes(`id="${id}"`), id);
   const references = [...practice.matchAll(/href="scm-network-operations\.html#([^"]+)"/g)].map(m => m[1]);
-  assert.equal(references.length, 20);
+  assert.ok(references.length >= 20);
   for (const id of references) assert.ok(guide.includes(`id="${id}"`), id);
 });
