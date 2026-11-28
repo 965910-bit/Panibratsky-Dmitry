@@ -90,6 +90,21 @@ class LibraryFactcheckTests(unittest.TestCase):
                 self.assertIn(fragment, text, (label, fragment))
         self.assertNotIn('Customer Satisfaction Index (CSI) / NPS', self.library)
 
+    def test_operational_kpis_state_bases_and_limitations(self):
+        for label, fragments in {
+            'Inventory Turnover': ('средняя стоимость сопоставимого запаса', 'не буквальное число'),
+            'Pick Accuracy': ('все проверенные строки', 'не смешивайте строки'),
+            'Order Picking Productivity': ('человеко-часы', 'точностью и безопасностью'),
+            'Space Utilization': ('доступная для хранения площадь', 'обязательные проходы'),
+            'Deadhead Percentage': ('тех же рейсов', 'нулевой общий пробег'),
+            'Cost Per Kilometer (CPK)': ('той же деятельности и периода', 'нулевом пробеге'),
+            'Average Delivery Time': ('завершённых доставок', 'незавершённые доставки'),
+            'Backorder Rate': ('все принятые заказы этой когорты', 'потерянной продажи', 'не срез текущего'),
+        }.items():
+            _, text = self.card(label)
+            for fragment in fragments:
+                self.assertIn(fragment, text, (label, fragment))
+
     def test_platform_metrics_do_not_restore_misleading_old_formulas(self):
         page = (ROOT/'scm-platform/library.html').read_text(encoding='utf-8')
         for obsolete in ('(Выручка – Логистические расходы) / Выручка',
