@@ -88,7 +88,7 @@ test('SCM tools work at desktop and mobile sizes without sending user data',asyn
    await checkAccessibility(page);
    await page.goto(`${base}/wiki.html`);
    assert.equal(await page.locator('.wiki-featured a').count(),34);
-   assert.equal(await page.locator('[data-wiki-topic]:visible').count(),140);
+   assert.equal(await page.locator('[data-wiki-topic]:visible').count(),143);
    await page.getByLabel('Поиск по указателю тем').fill('погрузчик безопасность');
    assert.equal(await page.locator('[data-wiki-topic]:visible').count(),2);
    assert.equal(await page.locator('[data-wiki-topic]:visible a[href="scm-internal-academy.html#shift-safety-dialogue"]').count(),1);
@@ -167,10 +167,12 @@ test('SCM tools work at desktop and mobile sizes without sending user data',asyn
    assert.ok(await page.locator('[data-wiki-topic]:visible a[href="scm-network-operations.html#marketplace-replenishment"]').isVisible());
    await page.getByLabel('Поиск по указателю тем').fill('сверка 3pl');
    assert.ok(await page.locator('[data-wiki-topic]:visible a[href="scm-reading-practice.html#three-pl-data-integration"]').isVisible());
+   await page.getByLabel('Поиск по указателю тем').fill('смешивание прослеживаемость');
+   assert.ok(await page.locator('[data-wiki-topic]:visible a[href="scm-reading-practice.html#produce-lot-traceability"]').isVisible());
    await page.getByLabel('Поиск по указателю тем').fill('несуществующая тема');
    assert.equal(await page.locator('#wiki-search-empty').isVisible(),true);
    await page.getByLabel('Поиск по указателю тем').clear();
-   assert.equal(await page.locator('[data-wiki-topic]:visible').count(),140);
+   assert.equal(await page.locator('[data-wiki-topic]:visible').count(),143);
    assert.equal(await page.locator('.wiki-planned').evaluate(el=>el.open),false);
    await page.locator('.wiki-planned summary').click();
    assert.equal(await page.locator('.wiki-planned').evaluate(el=>el.open),true);

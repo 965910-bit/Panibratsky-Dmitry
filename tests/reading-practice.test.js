@@ -25,3 +25,11 @@ test('new sector applications make operational boundaries and unknowns explicit'
  assert.equal(80-78,2);assert.equal(12/15,.8);assert.equal(70/100,.7);
  for(const url of ['https://www.gs1.org/standards/gs1-system-architecture-document/100','https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.1305.pdf','https://www.prosci.com/methodology/adkar','full-report/component-8.html']) assert(p.includes(url),url);
 });
+
+test('sector scenarios identify evidence, limitations and sources',()=>{
+ const page=fs.readFileSync('scm-reading-practice.html','utf8'),wiki=fs.readFileSync('wiki.html','utf8');
+ for(const id of ['us-import-preparation','recruitment-labor-risk','produce-lot-traceability']){assert(page.includes(`id="${id}"`));assert(wiki.includes(`scm-reading-practice.html#${id}`));}
+ for(const text of ['не заменяет решение таможни','не оценка для всех работников подрядчика','распределение A по получателям неизвестно','не доказывает полноту записей']) assert(page.includes(text),text);
+ for(const source of ['https://www.trade.gov/harmonized-system-hs-codes','https://www.ilo.org/ilo-helpdesk-questions-and-answers-business-and-labour-migration','https://www.gs1.org/standards/fresh-fruit-and-vegetable-traceability-guideline/current-standard']) assert(page.includes(source),source);
+ assert.equal(100-98,2);assert.equal(8/40,.2);assert.equal(60+40,90+10);
+});
