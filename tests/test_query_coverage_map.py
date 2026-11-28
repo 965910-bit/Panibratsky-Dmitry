@@ -24,7 +24,7 @@ class QueryCoverageMapTest(unittest.TestCase):
             source = {row['Фраза для проверки']: row for row in csv.DictReader(f)}
         with (ROOT / 'audit/СОПОСТАВЛЕНИЕ-ЗАПРОСОВ-И-СТРАНИЦ.csv').open(encoding='utf-8', newline='') as f:
             rows = list(csv.DictReader(f))
-        self.assertGreaterEqual(len(rows), 30)
+        self.assertEqual(len(rows), len(source))
         seen = set()
         for row in rows:
             phrase = row['Гипотеза запроса']
@@ -45,3 +45,10 @@ class QueryCoverageMapTest(unittest.TestCase):
                     parser = IDs()
                     parser.feed(path.read_text(encoding='utf-8'))
                     self.assertIn(url.fragment, parser.ids)
+
+    def test_commercial_intent_is_not_confused_with_offered_services(self):
+        with (ROOT / 'audit/СОПОСТАВЛЕНИЕ-ЗАПРОСОВ-И-СТРАНИЦ.csv').open(encoding='utf-8', newline='') as f:
+            rows = {row['Гипотеза запроса']: row for row in csv.DictReader(f)}
+        self.assertIn('не услуга подбора', rows['найти директора по логистике']['Граница соответствия'])
+        self.assertIn('не подтверждено', rows['корпоративное обучение SCM']['Граница соответствия'])
+        self.assertIn('не полная фактическая себестоимость', rows['как рассчитать стоимость перевозки']['Граница соответствия'])
