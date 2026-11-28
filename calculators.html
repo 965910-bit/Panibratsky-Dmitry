@@ -1058,11 +1058,11 @@
             const result = SCMInventoryMetrics.fillRate(values, 'shortage');
             if (result === null) {
                 hideInventoryResult('fill-rate-result');
-                alert('Укажите положительный конечный спрос и конечную неотрицательную нехватку не больше спроса.');
+                alert('Укажите положительный конечный спрос и конечную неотрицательную нехватку не больше спроса; слишком малое различие может быть недоступно для расчёта.');
                 return;
             }
-            document.getElementById('fill-rate-value').textContent = `${result > 0 && result < 0.005 ? result.toExponential(2) : result.toFixed(2)}%`;
-            document.getElementById('fill-rate-explanation').textContent = 'Доля единиц спроса, немедленно удовлетворённых из запаса, округлена до двух знаков (очень малые значения — экспоненциально). Это не доля полных заказов и не OTIF; поздние отгрузки не учитываются как немедленные.';
+            document.getElementById('fill-rate-value').textContent = `${SCMInventoryMetrics.formatFillRate(result)}%`;
+            document.getElementById('fill-rate-explanation').textContent = 'Доля единиц спроса, немедленно удовлетворённых из запаса, обычно округлена до двух знаков; очень малые значения показаны экспоненциально, значения близкие к 100% — без округления до 100%. Это не доля полных заказов и не OTIF; поздние отгрузки не учитываются как немедленные.';
             showResult('fill-rate-result');
         }
 
