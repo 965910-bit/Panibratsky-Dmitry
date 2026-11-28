@@ -156,3 +156,12 @@ test('unified SCM navigation and additional guides are indexable and locally con
  for(const part of ['id="academy-measurement-practice"','href="#academy-measurement-practice"','нулевой знаменатель','7 / 10 × 100% = 70%','3 из 4 завершённых — 75%','60 000 ₽','не доказательство']) assert(html.includes(part),part);
  assert.equal(7/10*100,70); assert.equal(3/4*100,75); assert.equal((180000-120000)/120000*100,50);
  });
+
+test('end-to-end logistics audit distinguishes evidence from assumptions and warehouse-only review',()=>{
+ const guide=fs.readFileSync('scm-practical-guides.html','utf8');
+ const wiki=fs.readFileSync('wiki.html','utf8');
+ const article=guide.split('id="logistics-audit"')[1].split('</article>')[0];
+ for(const term of ['поставщика и приёмку','подтверждение доставки','не позволяет оценить частоту во всей совокупности','не доказательство двух несостоявшихся доставок','Результат повторной проверки заранее неизвестен','не является сертификацией']) assert(guide.includes(term),term);
+ assert(article.includes('https://asq.org/training/auditing--cqa--fundamentals-i-af1jpr'));
+ assert(wiki.includes('сквозная проверка логистики поставка перевозка'));
+});
