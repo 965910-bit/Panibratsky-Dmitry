@@ -76,6 +76,33 @@ class LibraryFactcheckTests(unittest.TestCase):
         self.assertIn('не измеряет степень соблюдения SLA', text)
         self.assertIn('если он положителен', text)
 
+    def test_new_measure_cards_have_consistent_units_and_limits(self):
+        for label, fragments in {
+            'Один вариант по заказам:': ('по заказам', 'не обязательно вызвана перевозчиком'),
+            'Damage Rate': ('той же когорты', 'ответственность'),
+            'Stockout Rate': ('наблюдавшиеся дни', 'не равна доле неудовлетворённого спроса'),
+            'Inventory Accuracy': ('проверенных позиций', 'абсолютной величины расхождений'),
+            'Transport Utilization': ('осевые нагрузки', 'отношение сумм'),
+            'Net Promoter Score (NPS)': ('9–10', '0–6', 'не доказанное поведение', 'универсальный показатель удовлетворённости CSI'),
+        }.items():
+            _, text = self.card(label)
+            for fragment in fragments:
+                self.assertIn(fragment, text, (label, fragment))
+        self.assertNotIn('Customer Satisfaction Index (CSI) / NPS', self.library)
+
+    def test_platform_metrics_do_not_restore_misleading_old_formulas(self):
+        page = (ROOT/'scm-platform/library.html').read_text(encoding='utf-8')
+        for obsolete in ('(Выручка – Логистические расходы) / Выручка',
+                         'Кол-во доставленных единиц с первой попытки',
+                         'Количество отгруженных единиц (или тонно-километры)',
+                         'Customer Satisfaction Index (CSI) / NPS',
+                         '(1 – Дефекты на миллион / 1 000 000)'):
+            self.assertNotIn(obsolete, page)
+        for corrected in ('сопоставимым базам',
+                          'Это не первая попытка доставки', 'не прибыль и не рентабельность',
+                          'не обязательно весь след', 'не CSI или подтверждённое поведение'):
+            self.assertIn(corrected, page)
+
     def test_removed_unverified_effects_are_not_repeated_on_related_pages(self):
         pages = ['library.html', 'scm-platform/library.html', 'scm-platform/inventory-methodology.html']
         for name in pages:
