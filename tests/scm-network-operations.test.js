@@ -375,3 +375,12 @@ test('actual transport cost example distinguishes cost bases and pricing', () =>
   assert.equal(Math.round(955000 / 9000 * 100) / 100, 106.11);
   assert.equal(Math.round(955000 / 8000 * 100) / 100, 119.38);
 });
+
+test('marketplace supply separates transit, acceptance and uninspected returns',()=>{
+ const page=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ const wiki=fs.readFileSync(path.join(root,'wiki.html'),'utf8');
+ const section=page.split('id="marketplace-replenishment"')[1].split('</section>')[0];
+ for(const text of ['Отправка не равна приёмке','возврат без проверки не равен доступному товару','60 − 25 − 10 = 25','округления — 36','не инструкция конкретной площадки']) assert.ok(section.includes(text),text);
+ assert.ok(wiki.includes('scm-network-operations.html#marketplace-replenishment'));
+ assert.equal(60-25-10,25);assert.equal(Math.ceil(25/12)*12,36);
+});
