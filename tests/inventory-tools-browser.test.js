@@ -17,7 +17,7 @@ async function checkAccessibility(page) {
     await page.locator('.executive-theme').click();
   }
 }
-const files = new Set(['scm-reading-practice.html','js/reading-catalog-search.js','inventory-turnover-calculator.html','safety-stock-calculator.html','reorder-point-calculator.html','scm-diagnostic.html','css/calculator-directory.css','css/inventory-tools.css','css/executive-pages.css','js/executive-theme.js','js/executive-pages.js','js/inventory-models.js','js/inventory-metrics.js','js/inventory-tools.js','js/scm-diagnostic.js','scm-knowledge.html','css/scm-knowledge.css','js/scm-knowledge.js','scm-encyclopedia.html','scm-metrics.html','js/scm-metrics-search.js','js/scm-metrics-practice.js','css/scm-metrics.css','css/scm-encyclopedia.css','js/scm-encyclopedia.js','js/otif.js','js/public-otif.js','js/wiki-topic-search.js','scm-practical-guides.html','scm-academy.html','scm-internal-academy.html','scm-navigator.html','scm-advanced-practice.html','scm-case-lab.html','css/scm-case-lab.css','js/scm-case-model.js','js/scm-case-lab.js','scm-leader-map.html','js/scm-leader-map.js','scm-sector-cases.html','wiki.html','css/style.css','css/vendor/font-awesome-6.4.0/css/all.min.css','images/photo-left.jpg','images/photo-right.jpg','images/photo-left-320.webp','images/photo-left-480.webp','images/photo-left-640.webp','images/photo-right-320.webp','images/photo-right-480.webp','images/photo-right-640.webp']);
+const files = new Set(['calculators.html','js/transport-estimate.js','scm-reading-practice.html','js/reading-catalog-search.js','inventory-turnover-calculator.html','safety-stock-calculator.html','reorder-point-calculator.html','scm-diagnostic.html','css/calculator-directory.css','css/inventory-tools.css','css/executive-pages.css','js/executive-theme.js','js/executive-pages.js','js/inventory-models.js','js/inventory-metrics.js','js/inventory-tools.js','js/scm-diagnostic.js','scm-knowledge.html','css/scm-knowledge.css','js/scm-knowledge.js','scm-encyclopedia.html','scm-metrics.html','js/scm-metrics-search.js','js/scm-metrics-practice.js','css/scm-metrics.css','css/scm-encyclopedia.css','js/scm-encyclopedia.js','js/otif.js','js/public-otif.js','js/wiki-topic-search.js','scm-practical-guides.html','scm-academy.html','scm-internal-academy.html','scm-navigator.html','scm-advanced-practice.html','scm-case-lab.html','css/scm-case-lab.css','js/scm-case-model.js','js/scm-case-lab.js','scm-leader-map.html','js/scm-leader-map.js','scm-sector-cases.html','wiki.html','css/style.css','css/vendor/font-awesome-6.4.0/css/all.min.css','images/photo-left.jpg','images/photo-right.jpg','images/photo-left-320.webp','images/photo-left-480.webp','images/photo-left-640.webp','images/photo-right-320.webp','images/photo-right-480.webp','images/photo-right-640.webp']);
 
 test('SCM tools work at desktop and mobile sizes without sending user data',async()=>{
  const requests=[];
@@ -43,6 +43,14 @@ test('SCM tools work at desktop and mobile sizes without sending user data',asyn
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
     await checkAccessibility(page);
    }
+   await page.goto(`${base}/calculators.html`);
+   await page.locator('#fill-total-demand').fill('100');
+   await page.locator('#fill-stockouts').fill('0.001');
+   await page.locator('#fill-rate-calculator button[onclick="calculateFillRate()"]').click();
+   assert.equal(await page.locator('#fill-rate-value').innerText(),'99.999%');
+   await page.locator('#fill-stockouts').fill('0');
+   await page.locator('#fill-rate-calculator button[onclick="calculateFillRate()"]').click();
+   assert.equal(await page.locator('#fill-rate-value').innerText(),'100.00%');
    await page.goto(`${base}/scm-diagnostic.html`);
    await page.locator('#stock').selectOption('yes');await page.locator('#supply').selectOption('unknown');await page.locator('#safety').selectOption('review');await page.locator('#service').selectOption('yes');
    await page.getByRole('button',{name:'Показать вопросы для проверки'}).click();

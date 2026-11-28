@@ -20,6 +20,17 @@ test('period turnover and unit fill use strict inputs, finite results and distin
   assert.equal(m.fillRate(['100','0'],'fulfilled'),0);
   assert.equal(m.fillRate(['100','0'],'shortage'),100);
   assert.equal(m.fillRate(['100','100'],'shortage'),0);
+  assert.equal(m.fillRate(['100','1e-20'],'shortage'),null);
+  assert.equal(m.fillRate(['100','99.999999999999999999'],'fulfilled'),null);
+  assert.equal(m.fillRate(['100','99.999999999999999999'],'shortage'),null);
+  assert.equal(m.fillRate(['100.00','1e2'],'fulfilled'),100);
+  assert.equal(m.fillRate(['100.00','1e2'],'shortage'),0);
+  assert.equal(m.formatFillRate(m.fillRate(['100','0.001'],'shortage')),'99.999');
+  assert.equal(m.formatFillRate(m.fillRate(['100','99.999'],'fulfilled')),'99.999');
+  assert.equal(m.formatFillRate(100),'100.00');
+  assert.equal(m.formatFillRate(0),'0.00');
+  assert.equal(m.formatFillRate(0.00001),'1.00e-5');
+  assert.equal(m.formatFillRate(NaN),null);
   for(const a of [[],['','100','90'],['1x','100','90'],['-1','100','90'],['100','0','90'],['100','1','0'],['100','1','1.1'],['100','1','Infinity'],['1e308','1e-308','90'],['1e-300','1e300','90'],['1e-400','1','1']]) assert.equal(m.turnover(a),null,JSON.stringify(a));
   assert.equal(m.turnoverDays(['1e-300','1','1e9']),null);
   for(const a of [[],['0','0'],['','0'],['100',''],['100','-1'],['100','101'],['Infinity','1'],['1e308','1e-300'],['1e-400','0']]) assert.equal(m.fillRate(a,'fulfilled'),null,JSON.stringify(a));
@@ -47,6 +58,11 @@ test('SCM rejects invalid values, isolates legacy results and does not send KPI'
     document.getElementById(Object.keys(values)[0]).value='';ctx.updateAllCalculators();ctx.handleSave(event);
     assert.match(nodes.get(`result_${id}`).innerHTML,/Проверьте ввод/);assert.equal(JSON.parse(map.get(key)).length,1);
   }
+  document.getElementById('fill_ordered').value='100';
+  document.getElementById('fill_shipped').value='99.999';
+  ctx.updateAllCalculators();assert.match(nodes.get('result_fill_rate').innerHTML,/99\.999/);
+  ctx.handleSave({currentTarget:{getAttribute:k=>k==='data-id'?'fill_rate':'fillrate'}});
+  assert.equal(JSON.parse(map.get('calc_fill_rate_metric_v1_default')).at(-1).result,99.999);
   assert.deepEqual(sends,[]);assert.match(page,/src="\.\.\/js\/inventory-metrics.js"/);
 });
 test('public page uses period and hides prior results on changes and invalid input',()=>{
@@ -60,7 +76,9 @@ test('public page uses period and hides prior results on changes and invalid inp
   node('turnover-period-days').listeners.input();assert.equal(node('turnover-result').style.display,'none');
   node('turnover-period-days').value='0';ctx.calculateInventoryTurnover();assert.equal(node('turnover-result').style.display,'none');
   node('turnover-period-days').value='90';node('turnover-cogs').value='0';ctx.calculateInventoryTurnover();assert.match(node('turnover-value').textContent,/не определены/);
+  node('fill-stockouts').value='0.001';ctx.calculateFillRate();assert.equal(node('fill-rate-value').textContent,'99.999%');
+  node('fill-stockouts').value='1e-20';ctx.calculateFillRate();assert.equal(node('fill-rate-result').style.display,'none');
   node('fill-stockouts').listeners.input();assert.equal(node('fill-rate-result').style.display,'none');
   node('fill-stockouts').value='101';ctx.calculateFillRate();assert.equal(node('fill-rate-result').style.display,'none');
-  assert.equal(alerts.length,2);assert.match(page,/src="js\/inventory-metrics.js"/);
+  assert.equal(alerts.length,3);assert.match(page,/src="js\/inventory-metrics.js"/);
 });
