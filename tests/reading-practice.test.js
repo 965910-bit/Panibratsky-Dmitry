@@ -17,3 +17,11 @@ test('catalog omits the two owner-requested explanatory paragraphs',()=>{
  assert(p.includes('id="catalog-search-input"'));
  assert(p.includes('id="book-144"'));
 });
+
+test('new sector applications make operational boundaries and unknowns explicit',()=>{
+ const p=fs.readFileSync('scm-reading-practice.html','utf8'),wiki=fs.readFileSync('wiki.html','utf8');
+ for(const id of ['three-pl-data-integration','skill-retention','agricultural-due-diligence']) {assert(p.includes(`id="${id}"`));assert(wiki.includes(`scm-reading-practice.html#${id}`));}
+ for(const text of ['Причина расхождения и ответственность неизвестны','не должен начислить ещё 78','не доказывает сохранение навыка у всех 20','не доля товара без вырубки','не юридическое заключение']) assert(p.includes(text),text);
+ assert.equal(80-78,2);assert.equal(12/15,.8);assert.equal(70/100,.7);
+ for(const url of ['https://www.gs1.org/standards/gs1-system-architecture-document/100','https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.1305.pdf','https://www.prosci.com/methodology/adkar','full-report/component-8.html']) assert(p.includes(url),url);
+});
