@@ -33,3 +33,11 @@ test('sector scenarios identify evidence, limitations and sources',()=>{
  for(const source of ['https://www.trade.gov/harmonized-system-hs-codes','https://www.ilo.org/ilo-helpdesk-questions-and-answers-business-and-labour-migration','https://www.gs1.org/standards/fresh-fruit-and-vegetable-traceability-guideline/current-standard']) assert(page.includes(source),source);
  assert.equal(100-98,2);assert.equal(8/40,.2);assert.equal(60+40,90+10);
 });
+
+test('financial, forecast and EU import scenarios state boundaries',()=>{
+ const page=fs.readFileSync('scm-reading-practice.html','utf8'),wiki=fs.readFileSync('wiki.html','utf8');
+ for(const id of ['inventory-nrv','forecast-cohort-review','eu-import-preparation']){assert(page.includes(`id="${id}"`));assert(wiki.includes(`scm-reading-practice.html#${id}`));}
+ for(const text of ['не автоматический процент уценки','WAPE не определён','страна отправления и страна происхождения не обязательно совпадают','не бухгалтерская консультация']) assert(page.includes(text),text);
+ for(const source of ['https://www.ifrs.org/issued-standards/list-of-standards/ias-2-inventories/','https://otexts.com/fpp3/accuracy.html','https://trade.ec.europa.eu/access-to-markets/en/content/tariffs-1']) assert(page.includes(source),source);
+ assert.equal(95-12,83);assert.equal(100-83,17);assert.equal(Math.abs(100-80)+Math.abs(50-70),40);assert.equal(40/150*100,26.666666666666668);
+});
