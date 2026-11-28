@@ -105,6 +105,18 @@ class LibraryFactcheckTests(unittest.TestCase):
             for fragment in fragments:
                 self.assertIn(fragment, text, (label, fragment))
 
+    def test_procurement_and_tender_metrics_use_consistent_cohorts(self):
+        for label, fragments in {
+            'Spend Under Management': ('стоимость закупок', 'разные базы не сравнимы'),
+            'Maverick Spend (Нерегламентированные закупки)': ('по стоимости', 'не обязательно дополнение до 100%'),
+            'Supplier Defect Rate': ('проверенные единицы', 'выборочный контроль'),
+            'Вариант по заявкам:': ('с известным итоговым решением', 'не обязательно означает подписанный договор'),
+            'Bid-to-Win Ratio': ('той же когорты', 'не смешивайте заявки'),
+        }.items():
+            _, text = self.card(label)
+            for fragment in fragments:
+                self.assertIn(fragment.lower(), text.lower(), (label, fragment))
+
     def test_platform_metrics_do_not_restore_misleading_old_formulas(self):
         page = (ROOT/'scm-platform/library.html').read_text(encoding='utf-8')
         for obsolete in ('(Выручка – Логистические расходы) / Выручка',
