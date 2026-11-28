@@ -172,3 +172,10 @@ test('retail replenishment and warehouse productivity retain units and assumptio
  for(const text of ['180 − 40 − 20 = 120','30 × 3 + 15 = 105','max(0, 105 − 120) = 0','1 000 / 40 = 25','не доказывает улучшение','При нулевых часах показатель не определён']) assert(page.includes(text),text);
  assert.equal(180-40-20,120);assert.equal(30*3+15,105);assert.equal(Math.max(0,105-120),0);assert.equal((400+600)/(20+20),25);
 });
+
+test('risk management separates scenario estimates from verified facts and ensures wiki discovery',()=>{
+ const page=fs.readFileSync('scm-practical-guides.html','utf8'), wiki=fs.readFileSync('wiki.html','utf8');
+ for(const text of ['id="supply-risk-management"','не фактическая вероятность или денежный ущерб','не доказывает нулевой риск','второй источник нельзя считать немедленно работающим']) assert(page.includes(text),text);
+ assert(wiki.includes('scm-practical-guides.html#supply-risk-management'));
+ assert.equal(1200/100,12);assert.equal(15-12,3);
+});
