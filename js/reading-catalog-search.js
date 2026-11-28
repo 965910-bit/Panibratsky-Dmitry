@@ -18,7 +18,8 @@
     if (terms.length && !previousOpen) previousOpen = sections.map(section => section.open);
     let count = 0;
     for (const entry of entries) {
-      const text = normalize(entry.id.replace(/^book-/, '') + ' ' + entry.textContent);
+      const number = entry.id.replace(/^book-/, '');
+      const text = normalize(number + ' ' + number.padStart(2, '0') + ' ' + entry.textContent);
       const match = terms.every(term => text.includes(term));
       entry.hidden = !match;
       if (match) count++;

@@ -19,6 +19,7 @@ test('catalog search filters locally, restores sections and reveals deep links',
  input.value='<img src=x>';handlers.input();assert.equal(empty.hidden,false);
  win.location.hash='#book-1';winHandlers.hashchange();assert.equal(input.value,'');assert.equal(a.hidden,false);assert.equal(first.open,true);assert.equal(second.open,true);
  input.value='richards';handlers.input();assert.equal(b.hidden,true);input.value='';handlers.input();assert.equal(b.hidden,false);assert.equal(second.open,true);
+ input.value='01';handlers.input();assert.equal(a.hidden,false);assert.equal(b.hidden,true);
  input.value='2';handlers.input();assert.equal(a.hidden,true);assert.equal(b.hidden,false);
  const code=fs.readFileSync('js/reading-catalog-search.js','utf8');assert.doesNotMatch(code,/innerHTML|fetch\(|localStorage|sessionStorage|XMLHttpRequest|\.ym\(|\.gtag\(/);
 });
