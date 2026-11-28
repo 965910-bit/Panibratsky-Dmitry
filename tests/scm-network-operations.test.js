@@ -361,3 +361,17 @@ test('heat stress guidance links prevention, emergency response and limited read
   for (const pattern of [/влажност/i, /защитную одежду/i, /экстренную медицинскую помощь/i, /не давайте пить/i, /9 из 12 зон = 75%/, /не измеряет фактическое использование/i, /не нормы РФ/i, /cdc\.gov\/niosh/, /osha\.gov/]) assert.match(section[1], pattern);
   assert.equal(9 / 12 * 100, 75);
 });
+
+test('actual transport cost example distinguishes cost bases and pricing', () => {
+  const page = fs.readFileSync(path.join(root, 'scm-network-operations.html'), 'utf8');
+  const calculator = fs.readFileSync(path.join(root, 'calculators.html'), 'utf8');
+  const wiki = fs.readFileSync(path.join(root, 'wiki.html'), 'utf8');
+  for (const text of ['id="transport-cost-per-km"', '1 000 000 / 10 000 = 100', '1 000 000 / 8 000 = 125', '955 000 / 9 000 ≈ 106,11', 'сокращение пробега не гарантирует такой экономии', 'При нулевом знаменателе показатель не определён']) assert.ok(page.includes(text), text);
+  assert.ok(calculator.includes('scm-network-operations.html#transport-cost-per-km'));
+  assert.ok(calculator.includes('Не является ставкой за тонно-километр или расчётом фактической себестоимости'));
+  assert.ok(wiki.includes('себестоимость километр пробег cpk'));
+  assert.equal((450000 + 300000 + 50000 + 200000) / 10000, 100);
+  assert.equal(1000000 / 8000, 125);
+  assert.equal(Math.round(955000 / 9000 * 100) / 100, 106.11);
+  assert.equal(Math.round(955000 / 8000 * 100) / 100, 119.38);
+});
