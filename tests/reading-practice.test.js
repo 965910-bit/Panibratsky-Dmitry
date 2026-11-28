@@ -9,3 +9,11 @@ test('catalog retains all positions and distinguishes published practices from f
  assert(map.includes('https://scm-news.ru/scm-reading-practice.html'));assert(w.includes('отдельные прикладные разборы ещё предстоит разработать'));
  assert(Math.abs((30/200-18/150)/(30/200)-.2)<1e-9);assert.equal(500000+300000-(350000+400000),50000);assert(Math.abs(2*Math.sqrt(200)-28.28)<.01);assert.equal(1200-1300,-100);assert.equal(14-8,6);assert.equal(8*2*3,4*4*3);assert.equal(85/100,.85);assert.equal(35/40,.875);assert.equal((100+90)/1000,.19);assert.equal((10+20)/2,15);assert.equal((-10+20)/2,5);assert.equal(100*20*.05,100);assert.equal(60/10+2,8);assert.equal(60/5+2,14);assert.equal(6+2+1,9);assert.equal(1000*3/60,50);assert.equal(120000/(50*600-10000),6);assert.equal(16/20,.8);assert.equal(90+50,140);assert.equal(40+35-30,45);assert.equal(100000*.01,1000);assert.equal(45/50,.9);assert.equal(20*5+40,140);assert.equal(110+30-10,130);assert.equal(10000+3000-(12000+500),500);
 });
+
+test('catalog omits the two owner-requested explanatory paragraphs',()=>{
+ const p=fs.readFileSync('scm-reading-practice.html','utf8');
+ assert(!p.includes('Номера сохранены из рабочего каталога.'));
+ assert(!p.includes('Для дополнительных ресурсов издателя может потребоваться'));
+ assert(p.includes('id="catalog-search-input"'));
+ assert(p.includes('id="book-144"'));
+});
