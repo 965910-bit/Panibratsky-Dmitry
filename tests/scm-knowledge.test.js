@@ -165,3 +165,10 @@ test('end-to-end logistics audit distinguishes evidence from assumptions and war
  assert(article.includes('https://asq.org/training/auditing--cqa--fundamentals-i-af1jpr'));
  assert(wiki.includes('сквозная проверка логистики поставка перевозка'));
 });
+
+test('retail replenishment and warehouse productivity retain units and assumptions',()=>{
+ const page=fs.readFileSync('scm-practical-guides.html','utf8'), wiki=fs.readFileSync('wiki.html','utf8');
+ for(const id of ['retail-fmcg-replenishment','warehouse-productivity']) assert(wiki.includes(`scm-practical-guides.html#${id}`));
+ for(const text of ['180 − 40 − 20 = 120','30 × 3 + 15 = 105','max(0, 105 − 120) = 0','1 000 / 40 = 25','не доказывает улучшение','При нулевых часах показатель не определён']) assert(page.includes(text),text);
+ assert.equal(180-40-20,120);assert.equal(30*3+15,105);assert.equal(Math.max(0,105-120),0);assert.equal((400+600)/(20+20),25);
+});
