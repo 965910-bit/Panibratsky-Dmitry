@@ -97,10 +97,9 @@ test('book 142 integration practice covers partial shipments and preserves scope
  assert.equal(10-5-3,2);assert.equal(8-5-3,0);
 });
 
-test('author manuscripts yield an eight-stage practice with safety and boundaries',()=>{
- const page=fs.readFileSync('scm-reading-practice.html','utf8'),wiki=fs.readFileSync('wiki.html','utf8');
- for(const phrase of ['id="bridge-leadership-practice"','самостоятельная сжатая адаптация','Безопасность — номер 0','не для всех клиентов','не докажет причинность','не все упражнения, приложения и детали']) assert(page.includes(phrase),phrase);
- for(let i=1;i<=8;i++) assert(page.includes(`<h3>${i}. `));
- assert(wiki.includes('scm-reading-practice.html#bridge-leadership-practice'));
- assert.equal(8/40,.2);
+test('passenger service plan retains a catalog subject and separates service metrics',()=>{
+ const p=fs.readFileSync('scm-reading-practice.html','utf8'),w=fs.readFileSync('wiki.html','utf8');
+ for(const text of ['id="passenger-service-plan"','не пересказ закрытых глав','не показывают всех людей','не весь необходимый парк','около 84,2%','не отраслевой норматив']) assert(p.includes(text),text);
+ assert(w.includes('scm-reading-practice.html#passenger-service-plan')); assert(!p.includes('приоритет ниже, если сайт сосредоточен'));assert(!p.includes('id="bridge-leadership-practice"'));
+ assert.equal(Math.ceil(70/15),5);assert.equal(95/100,.95);
 });
