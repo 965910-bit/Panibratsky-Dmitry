@@ -384,3 +384,10 @@ test('marketplace supply separates transit, acceptance and uninspected returns',
  assert.ok(wiki.includes('scm-network-operations.html#marketplace-replenishment'));
  assert.equal(60-25-10,25);assert.equal(Math.ceil(25/12)*12,36);
 });
+
+
+test('dock visit distinguishes waiting, occupancy, processing and open visits',()=>{
+ const page=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ for(const text of ['id="dock-visit-evidence"','продолжительность визита, не обязательно договорной оплачиваемый простой','Обработка 40 минут уже входит в 60 минут','среднее только завершённых может занижать задержку','не доказывает причинность','63199983-MIT.pdf','scm2020-buttgenbach-utilization-of-the-american-truck-driver.pdf']) assert.ok(page.includes(text),text);
+ assert.equal(30+60+15,105); assert.equal(40,60-10-10);
+});

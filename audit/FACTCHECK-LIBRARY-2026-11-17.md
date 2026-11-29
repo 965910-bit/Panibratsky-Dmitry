@@ -48,3 +48,8 @@
 ## Денежный цикл: исходные данные и границы
 
 В методике добавлен учебный пример за 90 дней, согласующиеся определения DIO, DSO и DPO и различие знаменателей DPO; глоссарии уточнены в обеих версиях. Использованы открытые учебники [OpenStax: Principles of Finance](https://openstax.org/books/principles-finance/pages/19-1-what-is-working-capital) и [Principles of Accounting](https://openstax.org/books/principles-financial-accounting/pages/10-5-examine-the-efficiency-of-inventory-management-using-financial-ratios). Пример не заменяет сверку бухгалтерских данных и не означает полного аудита всех KPI.
+
+
+## Планирование ворот: событийные данные и пилот
+
+Материал о воротах дополнен разбором визита и пилота на основе открытых работ MIT: [David O. Jackson, 2005](https://dspace.mit.edu/bitstream/handle/1721.1/34853/63199983-MIT.pdf?sequence=2&isAllowed=y) и [Mei Qing Zhang, Adam Buttgenbach, 2020](https://dspace.mit.edu/bitstream/handle/1721.1/126383/scm2020-buttgenbach-utilization-of-the-american-truck-driver.pdf?sequence=1&isAllowed=y). Числа примера самостоятельные; результаты источников не перенесены как нормы. Оплата простоя и применимые требования зависят от договора и юрисдикции.
