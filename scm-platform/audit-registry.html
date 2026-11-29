@@ -189,7 +189,7 @@
                 <select id="branchSelector"></select>
             </div>
         </div>
-        <p>Просмотр, удаление, экспорт, импорт и печать сохранённых аудитов и чек-листов для выбранной бизнес-единицы.</p>
+        <p>Просмотр, удаление, экспорт, импорт и печать сохранённых аудитов и чек-листов для выбранной бизнес-единицы. Доля отметок чек-листа отражает ввод пользователя, а не подтверждённое выполнение или соответствие требованиям.</p>
         <div class="btn-group">
             <button id="exportRegistryBtn">📎 Экспорт реестра (JSON)</button>
             <button id="importRegistryBtn" disabled>📂 Импорт реестра приостановлен</button>
@@ -274,12 +274,12 @@
                 const itemId = `${catName}_${i}`;
                 if (savedState[itemId] === true) completed++;
             }
-            const percent = items.length === 0 ? 0 : (completed / items.length) * 100;
+            const percent = items.length === 0 ? null : (completed / items.length) * 100;
             results.push({
                 id: `checklist_${catName}`,
                 type: 'Чек-лист',
                 name: catName,
-                date: localStorage.getItem(`checklist_last_modified_${catName}_${currentBranchId}`) || new Date().toISOString(),
+                date: localStorage.getItem(`checklist_last_modified_${catName}_${currentBranchId}`) || null,
                 totalPercent: percent,
                 items: items,
                 state: savedState
@@ -311,6 +311,15 @@
         } catch (error) {
             alert('Не удалось завершить удаление или обновить список. Проверьте реестр перед повтором.');
         }
+    }
+
+    function checklistDate(value) {
+        if (!value) return 'Не указана';
+        const date = new Date(value);
+        return Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Неизвестна (некорректное значение)';
+    }
+    function checklistPercent(value) {
+        return value === null ? 'Нет пунктов — доля не определена' : `${Math.round(value)}%`;
     }
 
     function renderAudits() {
@@ -361,13 +370,13 @@
             return;
         }
         const table = document.createElement('table'); table.className = 'registry-table';
-        table.innerHTML = `<thead><tr><th>Название</th><th>Дата</th><th>Выполнение</th><th>Действия</th><tr></thead><tbody></tbody>`;
+        table.innerHTML = `<thead><tr><th>Название</th><th>Дата изменения (если сохранена)</th><th>Доля отметок</th><th>Действия</th></tr></thead><tbody></tbody>`;
         const tbody = table.querySelector('tbody');
         checklists.forEach(cl => {
             const row = tbody.insertRow();
             row.insertCell(0).textContent = cl.name;
-            row.insertCell(1).textContent = new Date(cl.date).toLocaleString();
-            row.insertCell(2).textContent = `${Math.round(cl.totalPercent)}%`;
+            row.insertCell(1).textContent = checklistDate(cl.date);
+            row.insertCell(2).textContent = checklistPercent(cl.totalPercent);
             const actions = row.insertCell(3);
             const viewBtn = document.createElement('button'); viewBtn.textContent = 'Просмотр'; viewBtn.className = 'small';
             viewBtn.onclick = () => showChecklistDetails(cl);
@@ -411,13 +420,13 @@
         cl.items.forEach((item, idx) => {
             const itemId = `${cl.name}_${idx}`;
             const checked = cl.state[itemId] === true;
-            itemsHtml += `<div class="nonconform-item">${escapeHtml(item)} — ${checked ? '✅ Выполнено' : '❌ Не выполнено'}</div>`;
+            itemsHtml += `<div class="nonconform-item">${escapeHtml(item)} — ${checked ? '✅ Отмечено пользователем' : 'Не отмечено'}</div>`;
         });
         modal.innerHTML = `
             <div class="modal-content">
                 <h3>Чек-лист: ${escapeHtml(cl.name)}</h3>
-                <p><strong>Дата:</strong> ${new Date(cl.date).toLocaleString()}</p>
-                <p><strong>Выполнение:</strong> ${Math.round(cl.totalPercent)}%</p>
+                <p><strong>Дата:</strong> ${checklistDate(cl.date)}</p>
+                <p><strong>Доля отметок:</strong> ${checklistPercent(cl.totalPercent)}. Отметки не подтверждают выполнение или соответствие.</p>
                 <p><strong>Пункты:</strong></p>
                 <div>${itemsHtml}</div>
                 <div style="margin-top: 16px;"><button class="print-checklist" data-name="${escapeHtml(cl.name)}">🖨️ Распечатать отчёт</button><button class="close-modal">Закрыть</button></div>
@@ -450,8 +459,9 @@
             ${audits.map(a => `<tr><td>${new Date(a.date).toLocaleString()}</td><td>${escapeHtml(a.type)}</td><td>${a.method === 'manual-responses-v1' ? 'Не рассчитывается' : `${escapeHtml(a.totalPercent)}% (не проверено)`}</td></tr>`).join('')}
             </tbody></table>
             <h2>Чек-листы</h2>
-            <table><thead><tr><th>Название</th><th>Дата</th><th>Выполнение</th></tr></thead><tbody>
-            ${checklists.map(c => `<tr><td>${escapeHtml(c.name)}</td><td>${new Date(c.date).toLocaleString()}</td><td>${Math.round(c.totalPercent)}%</td></tr>`).join('')}
+            <p>Доля отметок — ввод пользователя, не подтверждение выполнения или соответствия.</p>
+            <table><thead><tr><th>Название</th><th>Дата изменения (если сохранена)</th><th>Доля отметок</th></tr></thead><tbody>
+            ${checklists.map(c => `<tr><td>${escapeHtml(c.name)}</td><td>${checklistDate(c.date)}</td><td>${checklistPercent(c.totalPercent)}</td></tr>`).join('')}
             </tbody></table>
             </body></html>
         `);

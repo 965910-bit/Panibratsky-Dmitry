@@ -19,11 +19,17 @@ test('registry deletion fails closed for stale and duplicate records on phone an
    await page.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
    await page.goto(base+'/scm-platform/audit-registry.html');
    const audit={id:'a',type:'Плановый',date:'2025-01-01',totalPercent:50};
-   await page.evaluate(a=>{localStorage.setItem('audit_registry_default',JSON.stringify([a]));localStorage.setItem('scm_checklists_default',JSON.stringify({sample:['Пункт']}));localStorage.setItem('checklist_sample_default',JSON.stringify({sample_0:true}));},audit);
+   await page.evaluate(a=>{localStorage.setItem('audit_registry_default',JSON.stringify([a]));localStorage.setItem('scm_checklists_default',JSON.stringify({sample:['Пункт','Другой'],empty:[]}));localStorage.setItem('checklist_sample_default',JSON.stringify({sample_0:true}));},audit);
    await page.reload();
    assert.equal(await page.locator('#deleteAllBtn').isDisabled(),true);
-   assert.equal(await page.locator('#checklistsList button.danger').isDisabled(),true);
+   assert.equal(await page.locator('#checklistsList button.danger').first().isDisabled(),true);
    assert.match(await page.locator('.btn-group').innerText(),/не полная резервная копия/);
+   assert.match(await page.locator('#checklistsList').innerText(),/Не указана/);
+   assert.match(await page.locator('#checklistsList').innerText(),/Нет пунктов — доля не определена/);
+   await page.locator('#checklistsList button').filter({hasText:'Просмотр'}).first().click();
+   assert.match(await page.locator('.modal').innerText(),/Отмечено пользователем/);
+   assert.match(await page.locator('.modal').innerText(),/Не отмечено/);
+   await page.locator('.modal .close-modal').click();
    const changed=await page.evaluate(a=>{const raw=JSON.stringify([{...a,totalPercent:75}]);localStorage.setItem('audit_registry_default',raw);return raw;},audit);
    const accept=d=>d.accept();page.on('dialog',accept);
    await page.locator('#auditsList button.danger').click();
@@ -36,6 +42,12 @@ test('registry deletion fails closed for stale and duplicate records on phone an
    assert.equal(await page.evaluate(()=>localStorage.getItem('audit_registry_default')),'[]');
    assert.equal(await page.evaluate(()=>localStorage.getItem('checklist_sample_default')),'{"sample_0":true}');
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
+   await page.goto(base+'/scm-platform/report-generator.html?type=checklist&name=empty');
+   assert.match(await page.locator('#reportContent').innerText(),/Не определена: нет пунктов \(0\/0\)/);
+   await page.goto(base+'/scm-platform/report-generator.html?type=checklist&name=sample');
+   assert.match(await page.locator('#reportContent').innerText(),/Отмечено пользователем/);
+   assert.match(await page.locator('#reportContent').innerText(),/Не отмечено/);
+   assert.match(await page.locator('#reportContent').innerText(),/не подтверждают выполнение/);
    page.off('dialog',accept);await context.close();
   }
  } finally {if(browser)await browser.close();await new Promise(r=>server.close(r));}
