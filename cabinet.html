@@ -321,7 +321,7 @@
         <div id="subscribers" class="tab-pane">
             <div class="card">
                 <div class="card-title"><i class="fas fa-envelope-open-text"></i> Управление email-подписчиками</div>
-                <p>Здесь отображаются только данные, импортированные или добавленные в этом браузере. Автоматическая загрузка подписчиков сайта не настроена.</p>
+                <p>Здесь отображаются данные этого браузера. Автоматическая загрузка подписчиков сайта не настроена. Кнопка обновления отправит запрос внешнему источнику и может заменить весь локальный список только после отдельного подтверждения; права доступа и полнота ответа не проверены.</p>
                 <div class="flex-between">
                     <button id="exportSubscribersBtn" class="secondary">Экспорт CSV</button>
                     <button id="exportSubscribersJsonBtn" class="secondary">Экспорт JSON</button>
@@ -339,7 +339,7 @@
         <div id="leads" class="tab-pane">
             <div class="card">
                 <div class="card-title"><i class="fas fa-handshake"></i> Заявки на сотрудничество и HR</div>
-                <p>Здесь отображаются только данные этого браузера. Автоматическое получение заявок с сайта не настроено.</p>
+                <p>Здесь отображаются данные этого браузера. Автоматическое получение заявок с сайта не настроено. Кнопка обновления отправит запрос внешнему источнику и может заменить весь локальный список только после отдельного подтверждения; права доступа и полнота ответа не проверены.</p>
                 <div class="flex-between">
                     <button id="exportLeadsBtn" class="secondary">Экспорт CSV</button>
                     <button id="clearLeadsBtn" class="danger">Очистить список</button>
@@ -573,24 +573,39 @@
     }
 
     // ==================== Подписчики ====================
-    async function syncSubscribersFromBackend() {
+    const remoteRequests = new Set();
+    async function syncRemoteSection(type, key, label, render) {
+        if (!['subscribers', 'leads'].includes(type) || remoteRequests.has(type)) return;
+        if (!confirm(`Запросить «${label}» у внешнего источника? Источник получит сетевой запрос; права доступа и полнота данных не проверены. Локальные данные пока не изменятся.`)) return;
+        remoteRequests.add(type);
+        let snapshot, records;
         try {
-            const response = await fetch(`${BACKEND_URL}?type=subscribers`);
-            if (!response.ok) throw new Error('HTTP error');
+            snapshot = localStorage.getItem(key);
+            const response = await fetch(`${BACKEND_URL}?type=${type}`, {credentials: 'omit'});
+            if (!response.ok) throw new Error('HTTP');
             const data = await response.json();
-            if (Array.isArray(data)) {
-                const subscribers = data.map(row => ({
-                    email: row.email,
-                    timestamp: row.timestamp,
-                    source: row.source || 'backend'
-                }));
-                localStorage.setItem(STORAGE.subscribers, JSON.stringify(subscribers));
-                renderSubscribers();
-                console.log(`Загружено ${subscribers.length} подписчиков из Google Sheets`);
-            }
-        } catch (err) {
-            console.error('Ошибка загрузки подписчиков с бэкенда:', err);
+            const fields = type === 'subscribers' ? ['email','source'] : ['name','email','phone','type','message','status'];
+            if (!Array.isArray(data) || data.length > 10000 || data.some(row => {
+                if (!row || typeof row !== 'object' || Array.isArray(row)) return true;
+                if (fields.some(field => row[field] != null && typeof row[field] !== 'string')) return true;
+                if (row.timestamp != null && typeof row.timestamp !== 'string' && !(typeof row.timestamp === 'number' && Number.isFinite(row.timestamp))) return true;
+                return type === 'subscribers' ? typeof row.email !== 'string' || !row.email.trim() : ![row.name, row.email, row.phone].some(value => typeof value === 'string' && value.trim());
+            })) throw new Error('format');
+            records = type === 'subscribers' ? data.map(row => ({email:row.email, timestamp:row.timestamp, source:row.source || 'backend'})) : data;
+            if (!confirm(`Получено записей: ${records.length}. Заменить ими весь локальный раздел «${label}»? Данные не объединяются; пустой ответ очистит раздел.`)) return;
+            if (localStorage.getItem(key) !== snapshot) { alert('Локальный раздел изменился во время запроса. Замена отменена; начните заново.'); return; }
+            localStorage.setItem(key, JSON.stringify(records));
+        } catch (_) {
+            alert('Не удалось получить, проверить или записать данные. Проверьте локальный раздел перед повтором.');
+            return;
+        } finally {
+            remoteRequests.delete(type);
         }
+        try { render(); alert('Локальный раздел заменён полученными данными.'); }
+        catch (_) { alert('Данные записаны, но список не обновился. Обновите страницу и проверьте раздел перед повтором.'); }
+    }
+    async function syncSubscribersFromBackend() {
+        await syncRemoteSection('subscribers', STORAGE.subscribers, 'email-подписчики', renderSubscribers);
     }
 
     function renderSubscribers() {
@@ -668,18 +683,7 @@
 
     // ==================== Заявки ====================
     async function loadLeadsFromBackend() {
-        try {
-            const response = await fetch(`${BACKEND_URL}?type=leads`);
-            if (!response.ok) throw new Error('HTTP error');
-            const data = await response.json();
-            if (Array.isArray(data)) {
-                localStorage.setItem(STORAGE.leads, JSON.stringify(data));
-                renderLeads();
-                console.log(`Загружено ${data.length} заявок из Google Sheets`);
-            }
-        } catch (err) {
-            console.error('Ошибка загрузки заявок:', err);
-        }
+        await syncRemoteSection('leads', STORAGE.leads, 'заявки', renderLeads);
     }
 
     function renderLeads() {

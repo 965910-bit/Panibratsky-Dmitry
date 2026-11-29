@@ -48,3 +48,23 @@ test('single-section import validates, confirms and rejects changed snapshots wi
  ctx.importSection({size:20},keys.manualNews,'Новости',()=>{});reader.onerror();assert.equal(writes,1);
  storage.setItem=()=>{throw Error('quota')};run(keys.manualNews,'[]');assert.match(alerts.at(-1),/Проверьте раздел/);assert.equal(map.get(keys.manualNews),'[{"title":"old"}]');
 });
+test('remote refresh requires consent, validates, and rejects changed local snapshot',async()=>{
+ const key='subscribers',data=new Map([[key,'[{"email":"old"}]']]),alerts=[];
+ let approvals=[],fetches=0,writes=0,rendered=0,resolveFetch,mode='ok';
+ const ctx={BACKEND_URL:'https://example.test/api',localStorage:{getItem:k=>data.get(k)??null,setItem:(k,v)=>{writes++;data.set(k,v)}},alert:s=>alerts.push(s),confirm:()=>approvals.shift(),fetch:async(_url,options)=>{fetches++;assert.equal(options.credentials,'omit');if(mode==='pending')return new Promise(resolve=>{resolveFetch=resolve});if(mode==='error')throw Error('network');return {ok:true,json:async()=>mode==='bad'?[null]:[{email:'new@example.com',timestamp:'2020',ignored:'x'}]}}};
+ vm.createContext(ctx);const remote=page.match(/^    async function syncRemoteSection\([^\n]*\) \{[\s\S]*?\n    \}/m);assert.ok(remote);vm.runInContext('const remoteRequests = new Set();\n'+remote[0],ctx);
+ const run=()=>ctx.syncRemoteSection('subscribers',key,'подписчики',()=>rendered++);
+ approvals=[false];await run();assert.equal(fetches,0);assert.equal(writes,0);
+ approvals=[true];mode='bad';await run();assert.equal(writes,0);assert.match(alerts.at(-1),/проверить/);
+ approvals=[true,false];mode='ok';await run();assert.equal(writes,0);
+ approvals=[true,true];mode='pending';const p=run();data.set(key,'[{"email":"edited"}]');resolveFetch({ok:true,json:async()=>[{email:'new@example.com'}]});await p;assert.equal(writes,0);assert.match(alerts.at(-1),/изменился/);
+ approvals=[true,true];mode='ok';await run();assert.equal(writes,1);assert.equal(rendered,1);assert.equal(JSON.parse(data.get(key))[0].email,'new@example.com');assert.equal(JSON.parse(data.get(key))[0].ignored,undefined);
+ approvals=[true];mode='error';await run();assert.equal(writes,1);assert.match(alerts.at(-1),/Проверьте локальный раздел/);
+});
+test('remote response validates leads and double requests are suppressed',async()=>{
+ const data=new Map([['leads','[{"name":"old"}]']]),alerts=[];let resolveFetch,writes=0,fetches=0;
+ const ctx={BACKEND_URL:'https://example.test/api',localStorage:{getItem:k=>data.get(k)??null,setItem:(k,v)=>{writes++;data.set(k,v)}},alert:s=>alerts.push(s),confirm:()=>true,fetch:()=>{fetches++;return new Promise(resolve=>resolveFetch=resolve)}};
+ vm.createContext(ctx);vm.runInContext('const remoteRequests = new Set();\n'+page.match(/^    async function syncRemoteSection\([^\n]*\) \{[\s\S]*?\n    \}/m)[0],ctx);
+ const first=ctx.syncRemoteSection('leads','leads','заявки',()=>{});await ctx.syncRemoteSection('leads','leads','заявки',()=>{});assert.equal(fetches,1);
+ resolveFetch({ok:true,json:async()=>[{name:'x',status:{}}]});await first;assert.equal(writes,0);assert.equal(data.get('leads'),'[{"name":"old"}]');
+});
