@@ -111,7 +111,9 @@ test('inline application scripts parse', () => {
 test('meeting protocol blocks legacy edit and view saves without writing records or tasks', () => {
   const source=fs.readFileSync('scm-platform/meeting-protocol.htm','utf8');
   const list=page('meetings-list');
-  assert.match(list,/viewBtn\.disabled = true/);
+  assert.match(list,/viewBtn\.onclick.*meeting-protocol\.htm\?view=/);
+  assert.match(source,/protocolForm'\)\.hidden = true/);
+  assert.match(source,/branchSelector'\)\.disabled = true/);
   assert.match(list,/editBtn\.disabled = true/);
   assert.match(source,/type="button" class="delete-issue btn-icon"/);
   assert.match(source,/type="button" class="delete-decision btn-icon"/);

@@ -138,7 +138,7 @@
             <select id="branchSelector"></select>
         </div>
         <h1>📝 Протокол совещания</h1>
-        <p role="status">Сохранение создаёт новый протокол и поручения по заполненным решениям. Просмотр и редактирование существующих протоколов временно приостановлены; старые записи и поручения не изменяются.</p>
+        <p role="status">Сохранение создаёт новый протокол и поручения по заполненным решениям. Просмотр сохранённого протокола доступен без изменения данных. Редактирование временно приостановлено; старые записи и поручения не изменяются.</p>
 
         <div class="tabs">
             <button class="tab active" data-type="operational">Оперативное совещание (логистика/закупки)</button>
@@ -499,7 +499,7 @@
         const protocolsKey = `meeting_protocols_${currentBranchId}`;
         const protocols = JSON.parse(localStorage.getItem(protocolsKey) || '[]');
         const protocol = protocols.find(p => p.id === protocolId);
-        if (!protocol) return;
+        if (!protocol) return false;
         document.getElementById('meetingDate').value = protocol.date;
         document.getElementById('meetingTime').value = protocol.time || '';
         document.getElementById('meetingPlace').value = protocol.place || '';
@@ -522,6 +522,7 @@
             document.getElementById('financialPlan').value = protocol.financialPlan || '';
             document.getElementById('balancedPlan').value = protocol.balancedPlan || '';
         }
+        return true;
     }
 
     function init() {
@@ -534,7 +535,20 @@
         loadOpenTasksFromRegistry();
         const urlParams = new URLSearchParams(window.location.search);
         const editId = urlParams.get('edit');
-        if (editId) loadProtocolForEdit(editId);
+        const viewId = urlParams.get('view');
+        if (urlParams.has('view')) {
+            // Lock before reading: missing or ambiguous IDs must never become a new editable record.
+            document.getElementById('openTasksContainer').textContent = 'Текущий реестр поручений не является снимком на дату совещания; откройте реестр отдельно.';
+            document.getElementById('branchSelector').disabled = true;
+            document.querySelectorAll('#protocolForm input, #protocolForm textarea, #protocolForm select, #addCriticalIssueBtn, #addDecisionBtn, #refreshOpenTasksBtn, #saveProtocolBtn').forEach(el => { el.disabled = true; });
+            if (!viewId || urlParams.has('edit') || !loadProtocolForEdit(viewId)) {
+                document.getElementById('protocolForm').hidden = true;
+                alert('Протокол не найден в выбранной бизнес-единице; данные не изменены.');
+                return;
+            }
+            // Dynamic decision controls are rendered during loading.
+            document.querySelectorAll('#protocolForm input, #protocolForm textarea, #protocolForm select, .tabs button, .delete-issue, .delete-decision').forEach(el => { el.disabled = true; });
+        } else if (editId) loadProtocolForEdit(editId);
     }
     init();
 })();
