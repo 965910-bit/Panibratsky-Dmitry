@@ -138,7 +138,7 @@
             <select id="branchSelector"></select>
         </div>
         <h1>📝 Протокол совещания</h1>
-        <p role="status">Сохранение создаёт новый протокол и поручения по заполненным решениям. Просмотр сохранённого протокола доступен без изменения данных. Редактирование временно приостановлено; старые записи и поручения не изменяются.</p>
+        <p role="status">Сохранение создаёт новый протокол и поручения по заполненным решениям. После нажатия проверьте результат в реестрах до повторного создания: запись нескольких разделов не является единой транзакцией. Просмотр сохранённого протокола доступен без изменения данных. Редактирование временно приостановлено; старые записи и поручения не изменяются.</p>
 
         <div class="tabs">
             <button class="tab active" data-type="operational">Оперативное совещание (логистика/закупки)</button>
@@ -390,13 +390,20 @@
         savePlannerTasks(plannerTasks, currentBranchId);
     }
 
+    let protocolSaveLocked = false;
     function saveProtocol() {
+        if (protocolSaveLocked) return;
         const params = new URLSearchParams(window.location.search);
         if (params.has('edit') || params.has('view')) {
             alert('Сохранение существующего протокола временно приостановлено; записи и поручения не изменены.');
             return;
         }
-        const protocolId = 'mtg_' + Date.now();
+        // Storage writes to protocol, registry and planner are separate and can fail partway.
+        // Never retry automatically or from this form after an uncertain result.
+        protocolSaveLocked = true;
+        document.getElementById('saveProtocolBtn').disabled = true;
+        try {
+        const protocolId = 'mtg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
         const protocolData = {
             id: protocolId,
             type: meetingType,
@@ -422,6 +429,7 @@
         }
         const protocolsKey = `meeting_protocols_${currentBranchId}`;
         let protocols = JSON.parse(localStorage.getItem(protocolsKey) || '[]');
+        if (!Array.isArray(protocols) || protocols.some(p => p && p.id === protocolId)) throw new Error('invalid or duplicate protocol');
         protocols.push(protocolData);
         localStorage.setItem(protocolsKey, JSON.stringify(protocols));
         let createdCount = 0;
@@ -439,7 +447,10 @@
                 createdCount++;
             }
         }
-        alert(`Протокол сохранён. Создано поручений: ${createdCount}`);
+        alert(`Протокол сохранён. Создано поручений: ${createdCount}. Для нового протокола откройте новую форму.`);
+        } catch (error) {
+            alert('Сохранение прервано: протокол или часть поручений могли уже записаться. Проверьте оба реестра и планер до повторного создания; эта форма заблокирована.');
+        }
     }
 
     window.printProtocolWithLogo = function() {
