@@ -407,3 +407,27 @@ test('audit additions give bounded worked examples for five catalog topics', () 
  assert.equal(80*2+60*1,220);assert.equal(60*5+80*4,620);
  assert.ok(Math.abs(1.645*Math.sqrt(800)-46.528)<.01);assert.equal((20+10)/(100+90)*100,15.789473684210526);
 });
+
+test('second audited batch supplies dated balances and explicit model limits',()=>{
+ const p=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ const cases={
+  'make-or-buy-3pl':'неизбежных затрат и перехода','logistics-operator-contract':'Паспорт SLA и спорные события',
+  'bullwhip-effect':'Одинаковый ряд при разных интервалах','multi-echelon-inventory':'Движение между уровнями по дням',
+  'inventory-review-policies':'Пример точки заказа и периодического уровня','demand-lead-variability':'Открытые заказы и смещение срока',
+  'collaborative-replenishment':'Почему итог недели не показывает ранний дефицит','consignment-inventory':'Сверка события и отчёта на одну дату',
+  'forecast-hierarchy':'Неделя на границе месяцев и версия структуры','capacity-planning':'Укрупнённая и детальная проверка: RCCP и CRP'};
+ for(const [id,text] of Object.entries(cases)){
+  const m=p.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));assert.ok(m,id);assert.ok(m[1].includes(text),id);assert.match(m[1],/href="https:\/\//,id);
+ }
+ assert.equal(70+40-100,10);assert.equal(70-20*4,-10);assert.equal(100+40-30-10,100);assert.equal(70*3/7,30);assert.equal(90/100,.9);
+ assert.ok(Math.abs((40+1.645*2*Math.sqrt(4))-46.58)<1e-8);
+ assert.ok(Math.abs((90+1.645*2*Math.sqrt(9))-99.87)<1e-8);
+});
+
+test('supplier and operating audit additions retain boundaries and examples',()=>{
+ const p=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ for(const [id,phrase] of Object.entries({'mro-spare-parts':'Разделение исправного фонда и ремонта','supplier-qualification':'Допуск по площадке и версии','supplier-development':'Сопоставимая проверка развития','indirect-procurement':'Подтверждение услуги и спорная сумма','supplier-material-change':'Переход между версиями и партиями','supplier-concentration':'Общий узел и неизвестное происхождение','procurement-commercial-terms':'Срок оплаты и сопоставимые денежные потоки','contract-obligations':'Когорта обязательств и уведомление','kanban':'Расчёт карточек и время полного цикла','takt-cycle-lead':'Параллельные рабочие места и интервал выпуска'})){
+  const m=p.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));assert.ok(m,id);assert.ok(m[1].includes(phrase),id);
+ }
+ assert.equal(2+1+1+1,5);assert.equal(2+0+2+1,5);assert.equal(Math.ceil((30*3+11)/25),5);assert.equal(480/240,2);
+});
