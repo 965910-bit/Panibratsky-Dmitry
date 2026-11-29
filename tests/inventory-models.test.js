@@ -61,3 +61,10 @@ test('public page clears prior inventory result on invalid input and on edits',(
   }
   assert.match(page,/addEventListener\('input', \(\) => hideInventoryResult\(resultId\)\)/);assert.match(page,/src="js\/inventory-models.js"/);
 });
+
+test('classical EOQ interface rejects zero demand or zero order cost explicitly',()=>{
+ assert.equal(SCMInventory.eoq(['0','100','6']),null);
+ assert.equal(SCMInventory.eoq(['1200','0','6']),null);
+ assert.equal(SCMInventory.eoq(['1200','100','0']),null);
+ assert.equal(SCMInventory.eoq(['1200','100','6']),200);
+});
