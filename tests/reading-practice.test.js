@@ -103,3 +103,12 @@ test('passenger service plan retains a catalog subject and separates service met
  assert(w.includes('scm-reading-practice.html#passenger-service-plan')); assert(!p.includes('приоритет ниже, если сайт сосредоточен'));assert(!p.includes('id="bridge-leadership-practice"'));
  assert.equal(Math.ceil(70/15),5);assert.equal(95/100,.95);
 });
+
+test('all five requested directions have visible starting cards, with remaining work retained',()=>{
+ const page=fs.readFileSync('scm-reading-practice.html','utf8'), wiki=fs.readFileSync('wiki.html','utf8');
+ for(const id of ['direction-digital','direction-sustainable','direction-change','direction-international','direction-adjacent']){
+  assert(page.includes(`id="${id}"`));assert(wiki.includes(`scm-reading-practice.html#${id}`));
+ }
+ for(const phrase of ['не означают, что содержание всех книг','Технология сама по себе эффекта не гарантирует','не доказывают применение навыка','не таможенное или юридическое заключение']) assert(page.includes(phrase),phrase);
+ assert(wiki.includes('Темы для будущих материалов'));
+});
