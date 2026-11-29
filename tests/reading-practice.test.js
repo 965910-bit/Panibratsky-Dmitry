@@ -49,3 +49,10 @@ test('handoffs, returns and promotion reviews preserve decision boundaries',()=>
  for(const source of ['https://www.ahrq.gov/teamstepps-program/curriculum/communication/tools/handoff.html','https://ref.gs1.org/sme-guidance/2d-retail-systems-playbook/','https://otexts.com/fpptr/judgmental-adjustments.html']) assert(page.includes(source),source);
  assert.equal(60+20+10+10,100);assert.equal(Math.abs(1200-1000),200);assert.equal(Math.abs(1200-1300),100);
 });
+
+test('warehouse query practice has bounded examples and navigation',()=>{
+ const page=fs.readFileSync('scm-practical-guides.html','utf8'),wiki=fs.readFileSync('wiki.html','utf8');
+ for(const id of ['picking-error-reduction','food-warehouse-operations','cost-per-fulfilled-order']){assert(page.includes(`id="${id}"`));assert(wiki.includes(`scm-practical-guides.html#${id}`));}
+ for(const text of ['не доля ошибочных заказов','не доказывает верное количество','Одного температурного режима для всех продуктов нет','при нулевом числе заказов показатель не определён','не тождественен второй метрике APQC']) assert(page.includes(text),text);
+ assert.equal(8/200,.04);assert.equal(70+20+10,100);assert.equal((60000+40000)/1000,100);
+});
