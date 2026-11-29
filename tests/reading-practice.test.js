@@ -72,3 +72,11 @@ test('retail distribution and partner continuity distinguish evidence and assump
  assert(fs.readFileSync('scm-reading-practice.html','utf8').includes('Повторно проводить все 20 нельзя'));
  assert.equal(60+50-90,20);assert.equal(90/100,.9);assert.equal(20-15,5);
 });
+
+
+test('reorder data practice makes demand and arrival limitations actionable',()=>{
+ const page=fs.readFileSync('scm-reading-practice.html','utf8');
+ for(const text of ['id="reorder-data-quality"','незавершённые поставки','Не подменяйте неизвестный потерянный спрос нулём','срок до первой частичной поставки не равен','90 + 40 − 30 = 100','вероятность цикла без дефицита и доля удовлетворённого спроса','https://ddu.ext.unb.ca/4690/Lecture_notes/Lec2.pdf','https://openstax.org/books/introduction-business-2e/pages/10-4-pulling-it-together-resource-planning']) assert(page.includes(text),text);
+ assert.equal(90+40-30,100);
+ for(const file of ['reorder-point-calculator.html','safety-stock-calculator.html']) assert(fs.readFileSync(file,'utf8').includes('scm-reading-practice.html#reorder-data-quality'));
+});
