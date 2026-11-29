@@ -88,7 +88,7 @@ test('SCM tools work at desktop and mobile sizes without sending user data',asyn
    await checkAccessibility(page);
    await page.goto(`${base}/wiki.html`);
    assert.equal(await page.locator('.wiki-featured a').count(),34);
-   assert.equal(await page.locator('[data-wiki-topic]:visible').count(),155);
+   assert.equal(await page.locator('[data-wiki-topic]:visible').count(),158);
    await page.getByLabel('Поиск по указателю тем').fill('погрузчик безопасность');
    assert.equal(await page.locator('[data-wiki-topic]:visible').count(),2);
    assert.equal(await page.locator('[data-wiki-topic]:visible a[href="scm-internal-academy.html#shift-safety-dialogue"]').count(),1);
@@ -177,10 +177,12 @@ test('SCM tools work at desktop and mobile sizes without sending user data',asyn
    assert.ok(await page.locator('[data-wiki-topic]:visible a[href="scm-practical-guides.html#food-warehouse-operations"]').isVisible());
    await page.getByLabel('Поиск по указателю тем').fill('двойник ворота');
    assert.ok(await page.locator('[data-wiki-topic]:visible a[href="scm-academy.html#warehouse-digital-twin"]').isVisible());
+   await page.getByLabel('Поиск по указателю тем').fill('кибербезопасность партнёр');
+   assert.ok(await page.locator('[data-wiki-topic]:visible a[href="scm-reading-practice.html#partner-cyber-continuity"]').isVisible());
    await page.getByLabel('Поиск по указателю тем').fill('несуществующая тема');
    assert.equal(await page.locator('#wiki-search-empty').isVisible(),true);
    await page.getByLabel('Поиск по указателю тем').clear();
-   assert.equal(await page.locator('[data-wiki-topic]:visible').count(),155);
+   assert.equal(await page.locator('[data-wiki-topic]:visible').count(),158);
    assert.equal(await page.locator('.wiki-planned').evaluate(el=>el.open),false);
    await page.locator('.wiki-planned summary').click();
    assert.equal(await page.locator('.wiki-planned').evaluate(el=>el.open),true);
