@@ -427,7 +427,7 @@
         <div id="import" class="tab-pane">
             <div class="card">
                 <div class="card-title"><i class="fas fa-database"></i> Резервное копирование</div>
-                <p>JSON содержит только шесть перечисленных в инструменте разделов этого браузера, а не полную резервную копию сайта или всех хранилищ. Он может содержать личные данные. Импорт всех разделов приостановлен: при ошибке или неподходящем файле прежний импорт мог частично перезаписать данные. Отдельные импорты разделов работают независимо и также заменяют данные.</p>
+                <p>JSON содержит только шесть перечисленных в инструменте разделов этого браузера, а не полную резервную копию сайта или всех хранилищ. Он может содержать личные данные. Импорт всех разделов приостановлен: при ошибке или неподходящем файле прежний импорт мог частично перезаписать данные. Отдельные импорты разделов заменяют данные после проверки структуры и подтверждения; операции не объединяют записи и не являются полным восстановлением.</p>
                 <div class="flex-between"><button id="exportAllBtn">Экспорт разделов кабинета</button><button id="importAllBtn" class="secondary" disabled>Импорт всех разделов приостановлен</button></div>
                 <div id="importStatus" style="margin-top: 20px;"></div>
             </div>
@@ -531,6 +531,47 @@
         catch (_) { return ''; }
     }
 
+    // Each section import replaces exactly one key; it is not an atomic compare-and-swap.
+    function importSection(file, key, label, render) {
+        let snapshot;
+        try { snapshot = localStorage.getItem(key); }
+        catch (_) { alert('Хранилище недоступно; импорт отменён.'); return; }
+        if (!file || file.size > 5 * 1024 * 1024) { alert('Файл отсутствует или больше 5 МБ; импорт отменён.'); return; }
+        const reader = new FileReader();
+        reader.onerror = () => alert('Не удалось прочитать файл; данные не изменены.');
+        reader.onload = function(e) {
+            let imported;
+            try {
+                imported = JSON.parse(e.target.result);
+                if (!Array.isArray(imported) || imported.length > 10000) throw new Error('Ожидается массив не более 10000 записей');
+                const stringFields = {
+                    [STORAGE.subscribers]: ['email','userId','phone','source'],
+                    [STORAGE.maxChannels]: ['name','url','createdDate'],
+                    [STORAGE.maxSubscribers]: ['email','userId','phone','channel'],
+                    [STORAGE.manualNews]: ['title','description','link','category','source','lang']
+                };
+                const fields = stringFields[key];
+                if (!fields || imported.some(item => {
+                    if (!item || typeof item !== 'object' || Array.isArray(item)) return true;
+                    if (fields.some(field => item[field] != null && typeof item[field] !== 'string')) return true;
+                    if (['timestamp','pubDate'].some(field => item[field] != null && typeof item[field] !== 'string' && !(typeof item[field] === 'number' && Number.isFinite(item[field])))) return true;
+                    if (key === STORAGE.maxChannels && item.subscribers != null && typeof item.subscribers !== 'string' && !(typeof item.subscribers === 'number' && Number.isFinite(item.subscribers))) return true;
+                    if (key === STORAGE.manualNews && item.isExternal != null && typeof item.isExternal !== 'boolean') return true;
+                    return false;
+                })) throw new Error('Некорректный тип записи или поля');
+            } catch (error) { alert('Импорт отменён: ' + error.message); return; }
+            if (!confirm(`Заменить раздел «${label}» целиком? В файле записей: ${imported.length}. Прежние записи будут удалены из этого раздела; файл не объединяется с ними.`)) return;
+            try {
+                if (localStorage.getItem(key) !== snapshot) { alert('Раздел изменился во время импорта. Данные не заменены; начните заново.'); return; }
+                localStorage.setItem(key, JSON.stringify(imported));
+            } catch (_) { alert('Не удалось записать данные. Проверьте раздел перед повтором.'); return; }
+            try { render(); alert('Импорт выполнен.'); }
+            catch (_) { alert('Данные записаны, но отображение не обновилось. Обновите страницу и проверьте раздел перед повтором.'); }
+        };
+        try { reader.readAsText(file); }
+        catch (_) { alert('Не удалось начать чтение файла; данные не изменены.'); }
+    }
+
     // ==================== Подписчики ====================
     async function syncSubscribersFromBackend() {
         try {
@@ -616,19 +657,7 @@
         downloadFile('subscribers.json', JSON.stringify(subs, null, 2));
     }
     function importSubscribers(file) {
-        const reader = new FileReader();
-        reader.onload = function(e) {
-            try {
-                const imported = JSON.parse(e.target.result);
-                if (!Array.isArray(imported)) throw new Error('Не массив');
-                localStorage.setItem(STORAGE.subscribers, JSON.stringify(imported));
-                renderSubscribers();
-                alert('Импорт выполнен');
-            } catch(err) {
-                alert('Ошибка импорта: ' + err.message);
-            }
-        };
-        reader.readAsText(file);
+        importSection(file, STORAGE.subscribers, 'email-подписчики', renderSubscribers);
     }
     function clearSubscribers() {
         if (confirm('Удалить всех email-подписчиков?')) {
@@ -799,19 +828,7 @@
     }
 
     function importMaxChannels(file) {
-        const reader = new FileReader();
-        reader.onload = function(e) {
-            try {
-                const imported = JSON.parse(e.target.result);
-                if (!Array.isArray(imported)) throw new Error('Не массив');
-                localStorage.setItem(STORAGE.maxChannels, JSON.stringify(imported));
-                renderMaxChannels();
-                alert('Импорт каналов выполнен');
-            } catch(err) {
-                alert('Ошибка импорта: ' + err.message);
-            }
-        };
-        reader.readAsText(file);
+        importSection(file, STORAGE.maxChannels, 'каналы MAX', renderMaxChannels);
     }
 
     function renderMaxSubscribers() {
@@ -885,19 +902,7 @@
     }
 
     function importMaxSubscribers(file) {
-        const reader = new FileReader();
-        reader.onload = function(e) {
-            try {
-                const imported = JSON.parse(e.target.result);
-                if (!Array.isArray(imported)) throw new Error('Не массив');
-                localStorage.setItem(STORAGE.maxSubscribers, JSON.stringify(imported));
-                renderMaxSubscribers();
-                alert('Импорт подписчиков MAX выполнен');
-            } catch(err) {
-                alert('Ошибка импорта: ' + err.message);
-            }
-        };
-        reader.readAsText(file);
+        importSection(file, STORAGE.maxSubscribers, 'подписчики MAX', renderMaxSubscribers);
     }
 
     function clearMaxSubscribers() {
@@ -1110,19 +1115,7 @@
     }
 
     function importManualNews(file) {
-        const reader = new FileReader();
-        reader.onload = function(e) {
-            try {
-                const imported = JSON.parse(e.target.result);
-                if (!Array.isArray(imported)) throw new Error('Не массив');
-                localStorage.setItem(STORAGE.manualNews, JSON.stringify(imported));
-                renderManualNews();
-                alert('Импорт выполнен');
-            } catch(err) {
-                alert('Ошибка импорта: ' + err.message);
-            }
-        };
-        reader.readAsText(file);
+        importSection(file, STORAGE.manualNews, 'ручные новости', renderManualNews);
     }
 
     function clearManualNews() {
@@ -1133,7 +1126,10 @@
     }
 
     // ==================== Общие кнопки ====================
+    let buttonsBound = false;
     function bindButtons() {
+        if (buttonsBound) return;
+        buttonsBound = true;
         document.getElementById('addPageBtn').onclick = () => { let pages = JSON.parse(localStorage.getItem(STORAGE.seoPages)); pages.push({ url:'new.html', title:'Новая страница', description:'Описание' }); localStorage.setItem(STORAGE.seoPages, JSON.stringify(pages)); renderSeo(); };
         document.getElementById('exportAllBtn').onclick = () => { const data={}; for(let k in STORAGE) data[STORAGE[k]] = JSON.parse(localStorage.getItem(STORAGE[k])); downloadFile(`backup_${Date.now()}.json`, JSON.stringify(data,null,2)); };
         document.getElementById('exportSubscribersBtn')?.addEventListener('click', exportSubscribersCSV);

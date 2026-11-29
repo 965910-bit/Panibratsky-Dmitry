@@ -120,7 +120,7 @@ test('site copy states current geography and relocation conditions without chang
 });
 test('manual news seed is valid empty array and compatible with the local importer',()=>{
  assert.deepEqual(JSON.parse(fs.readFileSync('data/manual_news.json','utf8')),[]);
- assert.match(fs.readFileSync('cabinet.html','utf8'),/if \(!Array\.isArray\(imported\)\)/);
+ assert.match(fs.readFileSync('cabinet.html','utf8'),/if \(!Array\.isArray\(imported\)/);
 });
 test('hidden legacy portraits have local responsive variants and lazy loading',()=>{
  for(const name of ['wiki.html','tools.html','calculators.html','projects.html','certificates.html']) {
