@@ -27,6 +27,8 @@ test('meeting view displays the saved protocol without modifying tasks or other 
    assert.equal(await page.getByRole('button',{name:'Редактировать протокол'}).isEnabled(),true);
    await page.getByRole('button',{name:'Просмотр протокола'}).click();
    assert.match(page.url(),/meeting-protocol\.htm\?view=saved/);
+   // Navigation can expose the form before its initialization has loaded the saved data.
+   await page.waitForFunction(value=>document.getElementById('agenda')?.value===value,seed.agenda);
    assert.equal(await page.locator('#agenda').inputValue(),seed.agenda);
    assert.equal(await page.locator('#salesForecast').inputValue(),'Прогноз');
    assert.equal(await page.locator('#sopBlock').isVisible(),true);
