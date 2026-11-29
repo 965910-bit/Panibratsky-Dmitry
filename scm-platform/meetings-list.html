@@ -267,7 +267,7 @@
             const actions = row.insertCell(5);
             const viewBtn = document.createElement('button'); viewBtn.innerHTML = '<i class="fas fa-eye"></i>'; viewBtn.className = 'btn-icon'; viewBtn.title = 'Просмотр'; viewBtn.setAttribute('aria-label', 'Просмотр протокола'); viewBtn.onclick = () => window.location.href = `meeting-protocol.htm?view=${encodeURIComponent(m.id)}`;
             const editBtn = document.createElement('button'); editBtn.innerHTML = '<i class="fas fa-edit"></i>'; editBtn.className = 'btn-icon'; editBtn.title = 'Редактировать'; editBtn.setAttribute('aria-label', 'Редактировать протокол'); editBtn.onclick = () => window.location.href = `meeting-protocol.htm?edit=${encodeURIComponent(m.id)}`;
-            const deleteBtn = document.createElement('button'); deleteBtn.innerHTML = '<i class="fas fa-trash-alt"></i>'; deleteBtn.className = 'btn-icon'; deleteBtn.style.color = '#dc2626'; deleteBtn.title = 'Удалить'; deleteBtn.onclick = () => deleteMeeting(m.id, displayedBranchId, snapshot);
+            const deleteBtn = document.createElement('button'); deleteBtn.innerHTML = '<i class="fas fa-trash-alt"></i>'; deleteBtn.className = 'btn-icon'; deleteBtn.style.color = '#dc2626'; deleteBtn.title = 'Удалить'; deleteBtn.setAttribute('aria-label', 'Удалить протокол'); deleteBtn.onclick = () => deleteMeeting(m.id, displayedBranchId, snapshot);
             actions.appendChild(viewBtn);
             actions.appendChild(editBtn);
             actions.appendChild(deleteBtn);
