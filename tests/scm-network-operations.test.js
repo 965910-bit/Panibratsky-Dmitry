@@ -431,3 +431,12 @@ test('supplier and operating audit additions retain boundaries and examples',()=
  }
  assert.equal(2+1+1+1,5);assert.equal(2+0+2+1,5);assert.equal(Math.ceil((30*3+11)/25),5);assert.equal(480/240,2);
 });
+
+test('audit additions for topics 26 to 80 are present and retain concrete cases',()=>{
+ const p=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ const ids=['bom-engineering-change','maintenance-reliability','first-pass-yield','fmea','root-cause-five-whys','work-in-process','picking-methods','warehouse-capacity-design','dock-scheduling','packaging-protection','warehouse-automation','return-to-supplier','omnichannel-fulfilment','third-party-inventory','freight-modes','multimodal-handoffs','vehicle-route-planning','freight-documents','cargo-claims','cargo-insurance-liability','freight-forwarder-selection','container-terminal-operations','last-mile-delivery','customs-classification-origin-value','tir-cmr-ecmr','dangerous-perishable-goods','northern-seasonal-supply','repair-refurbishment','warranty-returns','returns-cost-availability','returnable-packaging','customer-complaint-sla','scm-systems-boundaries','integration-events','edi-asn','epcis-traceability','control-tower','wms-cutover','supply-chain-access','ai-forecast-documents','continuity','subtier-supplier-risk','loading-dock-safety','driver-safety','transport-emissions-scopes','waste-circularity','labour-due-diligence','cost-to-serve','inventory-carrying-cost','investment-business-case','sla-kpi-data-quality','measurement-improvement','shift-skills-matrix','shift-handover','change-implementation-project'];
+ assert.equal(ids.length,55);
+ for(const id of ids){const m=p.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));assert.ok(m,id);assert.match(m[1],/Учебный разбор/,id);assert.match(m[1],/href="https:\/\//,id);}
+ assert.equal(40*2-20,60);assert.equal(60*3-30,150);assert.equal(640+280+80,1000);
+ assert.equal(1000+40-30,1010);assert.equal(100-20-30,50);assert.equal(600000/1.1+600000/1.1**2-1000000 > 41000,true);
+});
