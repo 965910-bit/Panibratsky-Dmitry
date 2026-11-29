@@ -75,3 +75,17 @@ test('loading audit asks before replacing visible answers and registry link is h
   assert.equal(nodes.status_a.value,'yes'); assert.equal(nodes.fact_a.value,'2'); assert.equal(saves,1);
   assert.match(src,/new URLSearchParams\(window\.location\.search\)\.get\('load'\)/);
 });
+
+test('checklist reports distinguish marks from verified compliance and keep unknown dates unknown',()=>{
+ const registry=page('audit-registry'),report=page('report-generator');
+ const localStorage=storage({scm_checklists_default:JSON.stringify({sample:['A','B'],empty:[]}),checklist_last_modified_sample_default:'not-a-date'});
+ const ctx={localStorage,SCMData:{loadChecklist:()=>({sample_0:true})},Date};vm.createContext(ctx);
+ vm.runInContext('let currentBranchId="default";\n'+['getChecklistResults','checklistDate','checklistPercent'].map(n=>extract(registry,n)).join('\n'),ctx);
+ const rows=ctx.getChecklistResults();assert.equal(rows[0].totalPercent,50);assert.equal(rows[1].totalPercent,null);assert.equal(rows[1].date,null);
+ assert.match(ctx.checklistDate(rows[0].date),/некорректное/);assert.equal(ctx.checklistDate(null),'Не указана');assert.match(ctx.checklistPercent(null),/не определена/);
+ const rctx={};vm.createContext(rctx);vm.runInContext(extract(report,'escapeHtml')+'\n'+extract(report,'renderChecklistReport')+'\n'+extract(report,'renderAuditReport'),rctx);
+ const html=rctx.renderChecklistReport('sample',['A','B'],{sample_0:true});
+ assert.match(html,/50% \(1\/2\)/);assert.match(html,/Отмечено пользователем/);assert.match(html,/Не отмечено/);assert.doesNotMatch(html,/❌ Не выполнено/);assert.match(html,/не подтверждают выполнение/);
+ assert.match(rctx.renderChecklistReport('empty',[],{}),/Не определена: нет пунктов \(0\/0\)/);
+ assert.match(rctx.renderAuditReport({date:'2025-01-01',type:'x',sectionScores:{},nonConformances:[]}),/не подтверждает их отсутствие/);
+});
