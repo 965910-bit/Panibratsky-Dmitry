@@ -384,3 +384,34 @@ test('calculator directory is usable on desktop and mobile with working methods 
   await ctx.close();
  }}finally{await browser.close();}
 });
+
+
+test('inventory methodology tools handle numbers accessibly on mobile and desktop',async()=>{
+ const browser=await chromium.launch({executablePath:chrome,headless:true,args});
+ try {for(const width of [375,1280]) {
+  const ctx=await browser.newContext({viewport:{width,height:900}}),page=await ctx.newPage();
+  await page.route('**/*',async route=>{
+   const url=new URL(route.request().url());if(url.hostname!=='scm-news.ru')return route.abort();
+   const file=path.resolve(root,'.'+url.pathname);if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile())return route.fulfill({status:404,body:''});
+   const type=file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css':file.endsWith('.js')?'application/javascript':'application/octet-stream';
+   return route.fulfill({status:200,contentType:type,body:fs.readFileSync(file)});
+  });
+  await page.goto('https://scm-news.ru/inventory-methodology.html');
+  await page.getByLabel('Валовая прибыль за период (руб):').fill('1e-300');
+  await page.getByLabel('Средний остаток в закупочных ценах (руб):').fill('1');
+  await page.getByRole('button',{name:'Рассчитать GMROI'}).click();
+  assert.match(await page.locator('#gmroi_result').textContent(),/1\.000e-300/);
+  await page.getByLabel('Доля невыполнения по обнулению (0..1):').fill('1.0000000000000001');
+  await page.getByLabel('Максимальная премия (руб):').fill('100');
+  await page.getByLabel('Доля невыполнения по мёртвому запасу (0..1):').fill('0');
+  await page.getByLabel('Коэффициент снижения затрат (0..1):').fill('0');
+  await page.getByRole('button',{name:'Рассчитать учебную сумму'}).click();
+  assert.match(await page.locator('#mot_result').textContent(),/Введите/);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await ctx.close();
+ }
+ const ctx=await browser.newContext({javaScriptEnabled:false});const page=await ctx.newPage();
+ await page.route('**/*',async route=>route.request().url()==='https://scm-news.ru/inventory-methodology.html'?route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:fs.readFileSync('inventory-methodology.html')}):route.abort());
+ await page.goto('https://scm-news.ru/inventory-methodology.html');assert.equal(await page.getByRole('button',{name:'Рассчитать GMROI'}).isDisabled(),true);await ctx.close();
+ }finally{await browser.close();}
+});

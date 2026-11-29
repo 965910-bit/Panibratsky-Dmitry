@@ -24,16 +24,16 @@ test('inventory audit removes unsupported universal thresholds and mixed-base KS
 test('inventory calculators do not classify thresholds and reject invalid inputs', () => {
   const {get} = calculator();
   get('gmroi_profit').value='500000'; get('gmroi_avg_stock').value='250000'; get('calc_gmroi').click();
-  assert.match(get('gmroi_result').innerHTML, /GMROI = 2\.00/);
-  assert.doesNotMatch(get('gmroi_result').innerHTML, /отлично|норма|плохо/);
-  get('gmroi_avg_stock').value='-1'; get('calc_gmroi').click(); assert.match(get('gmroi_result').innerHTML, /корректные/);
+  assert.match(get('gmroi_result').textContent, /GMROI = 2\.00/);
+  assert.doesNotMatch(get('gmroi_result').textContent, /отлично|норма|плохо/);
+  get('gmroi_avg_stock').value='-1'; get('calc_gmroi').click(); assert.match(get('gmroi_result').textContent, /корректные/);
   get('depth_stock').value='100'; get('depth_sales_per_day').value='1'; get('calc_depth').click();
-  assert.match(get('depth_result').innerHTML, /100\.0 дней/);
-  assert.doesNotMatch(get('depth_result').innerHTML, /норм|неликвид/);
-  get('depth_stock').value='-1'; get('calc_depth').click(); assert.match(get('depth_result').innerHTML, /корректные/);
+  assert.match(get('depth_result').textContent, /100\.0 дней/);
+  assert.doesNotMatch(get('depth_result').textContent, /норм|неликвид/);
+  get('depth_stock').value='-1'; get('calc_depth').click(); assert.match(get('depth_result').textContent, /корректные/);
   get('mot_bonus').value='70000'; get('mot_obn').value=''; get('mot_mert').value='0.1'; get('mot_cost').value='1'; get('calc_motivation').click();
   assert.match(get('mot_result').textContent, /Введите/);
-  get('mot_obn').value='0.2'; get('calc_motivation').click(); assert.match(get('mot_result').innerHTML, /Учебный результат/);
+  get('mot_obn').value='0.2'; get('calc_motivation').click(); assert.match(get('mot_result').textContent, /Учебный результат/);
 });
 
 test('KPI center rejects missing and invalid values, never saves them, and permits negative cash cycle', () => {
@@ -100,4 +100,17 @@ test('library KPI cards retain consistent units, endpoints and model assumptions
   assert.equal(80000 / 1000000 * 100, 8);
   assert.ok(Math.abs(1.645 * 5 * Math.sqrt(4) - 16.45) < 1e-10);
   assert.ok(Math.abs(Math.sqrt(2 * 10000 * 200 / 5) - 894) < 1);
+});
+
+test('inventory inline tools reject underflow and do not display small nonzero results as zero',()=>{
+ const {get}=calculator();
+ get('gmroi_profit').value='1e-400';get('gmroi_avg_stock').value='1';get('calc_gmroi').click();assert.match(get('gmroi_result').textContent,/корректные/);
+ get('gmroi_profit').value='1e-300';get('calc_gmroi').click();assert.match(get('gmroi_result').textContent,/1\.000e-300/);
+ get('gmroi_profit').value='1e-300';get('gmroi_avg_stock').value='1e300';get('calc_gmroi').click();assert.match(get('gmroi_result').textContent,/корректные/);
+ get('depth_stock').value='1e-300';get('depth_sales_per_day').value='1';get('calc_depth').click();assert.match(get('depth_result').textContent,/1\.000e-300/);
+ get('mot_bonus').value='100';get('mot_obn').value='1.0000000000000001';get('mot_mert').value='0';get('mot_cost').value='0';get('calc_motivation').click();assert.match(get('mot_result').textContent,/Введите/);
+ get('mot_obn').value='0.99999999999999999';get('calc_motivation').click();assert.match(get('mot_result').textContent,/Введите/);
+ get('mot_obn').value='1.00e0';get('calc_motivation').click();assert.match(get('mot_result').textContent,/Учебный результат = 40\.00/);
+ get('mot_cost').value='5e-324';get('calc_motivation').click();assert.match(get('mot_result').textContent,/численного диапазона/);
+ for(const id of ['gmroi_profit','gmroi_avg_stock','depth_stock','depth_sales_per_day','mot_bonus','mot_obn','mot_mert','mot_cost']) assert(html.includes(`for="${id}"`));
 });
