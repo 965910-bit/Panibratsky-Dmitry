@@ -42,3 +42,11 @@ test('forms initialise only when present; result clears on input and never uses 
   assert.match(formHtml,/<button type="submit" disabled>/);assert.match(formHtml,/role="status" aria-live="polite"/);
  }
 });
+
+
+test('cash cycle example defines consistent components and limits',()=>{
+ const p=fs.readFileSync('scm-metrics.html','utf8');
+ for(const t of ['id="cash-cycle-components"','чистые продажи в кредит','сопоставимые закупки в кредит','20 + 15 − 30 = 5 дней','соответствующее отношение не определено','не бухгалтерская консультация','https://openstax.org/books/principles-finance/pages/19-1-what-is-working-capital']) assert(p.includes(t),t);
+ assert.equal(200000/900000*90,20); assert.equal(300000/1800000*90,15); assert.equal(200000/600000*90,30);
+ for(const file of ['library.html','scm-platform/library.html']) assert(fs.readFileSync(file,'utf8').includes('а не фактический срок каждой операции; может быть отрицательным'));
+});
