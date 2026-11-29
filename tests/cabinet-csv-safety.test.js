@@ -22,5 +22,29 @@ test('multi-key import is paused and export is not advertised as full backup',()
  assert.match(page,/id="importAllBtn" class="secondary" disabled/);
  assert.doesNotMatch(page,/getElementById\('importFile'\)/);
  assert.match(page,/не полную резервную копию сайта/);
- assert.match(page,/Отдельные импорты разделов работают независимо и также заменяют данные/);
+ assert.match(page,/Отдельные импорты разделов заменяют данные после проверки структуры и подтверждения/);
+});
+test('single-section import validates, confirms and rejects changed snapshots without dropping fields',()=>{
+ const keys={subscribers:'subscribers',maxChannels:'channels',maxSubscribers:'maxSubs',manualNews:'news'};
+ const map=new Map([['subscribers','[{"email":"old"}]'],['channels','[{"name":"old"}]'],['maxSubs','[{"userId":"old"}]'],['news','[{"title":"old"}]']]);
+ let reader,alerts=[],writes=0,approve=true,rendered=0;
+ class Reader{constructor(){reader=this}readAsText(file){this.file=file}}
+ const storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>{writes++;map.set(k,v)}};
+ const ctx={STORAGE:keys,localStorage:storage,FileReader:Reader,alert:s=>alerts.push(s),confirm:()=>approve};vm.createContext(ctx);vm.runInContext(fn('importSection'),ctx);
+ const run=(key,payload)=>{ctx.importSection({size:20},key,'Раздел',()=>rendered++);reader.onload({target:{result:payload}})};
+ for(const key of Object.values(keys)){
+  const initial=map.get(key);
+  run(key,'[null]');assert.equal(map.get(key),initial);
+  run(key,'{}');assert.equal(map.get(key),initial);
+  approve=false;run(key,'[]');approve=true;assert.equal(map.get(key),initial);
+  assert.equal(writes,0);
+ }
+ run(keys.manualNews,'[{"title":{"evil":true}}]');assert.equal(writes,0);
+ run(keys.maxChannels,'[{"name":"A","subscribers":{},"url":"x"}]');assert.equal(writes,0);
+ ctx.importSection({size:20},keys.subscribers,'Раздел',()=>rendered++);map.set('subscribers','[{"email":"updated"}]');reader.onload({target:{result:'[]'}});assert.equal(writes,0);assert.match(alerts.at(-1),/изменился/);
+ run(keys.subscribers,'[{"email":"new","timestamp":"2020-01-01","extra":"preserved"}]');
+ assert.equal(writes,1);assert.equal(JSON.parse(map.get('subscribers'))[0].extra,'preserved');assert.equal(rendered,1);
+ const before=reader;ctx.importSection({size:6*1024*1024},keys.subscribers,'Раздел',()=>{});assert.equal(reader,before);
+ ctx.importSection({size:20},keys.manualNews,'Новости',()=>{});reader.onerror();assert.equal(writes,1);
+ storage.setItem=()=>{throw Error('quota')};run(keys.manualNews,'[]');assert.match(alerts.at(-1),/Проверьте раздел/);assert.equal(map.get(keys.manualNews),'[{"title":"old"}]');
 });
