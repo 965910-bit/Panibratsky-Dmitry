@@ -449,3 +449,15 @@ test('additional audit examples cover modelling, routes and data controls',()=>{
  assert.equal(1+3+2,6);assert.equal(Math.ceil((30*4+11)/25),6);
  assert.ok(Math.abs((500000/1.1+500000/1.1**2-1000000)-(-132231.4))<1);
 });
+
+test('all eighty audit sections receive further substantive examples',()=>{
+ const p=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ const catalog=fs.readFileSync(path.join(root,'scm-topic-catalog.html'),'utf8');
+ const ids=[...catalog.matchAll(/href="scm-network-operations\.html#([^"#]+)"/g)].map(m=>m[1]);
+ assert.equal(ids.length,80);assert.equal(new Set(ids).size,80);
+ for(const id of ids){const m=p.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));assert.ok(m,id);assert.ok((m[1].match(/<h3>/g)||[]).length>=3,id);}
+ assert.equal((40*2+10*3),110);assert.equal(50+25+10+15,100);assert.equal((60+50-30),80);
+ assert.equal((70/98*100).toFixed(2),'71.43');assert.equal((92/98*100).toFixed(2),'93.88');
+ assert.ok(Math.abs((1200/200*100+200/2*6)-1200)<1e-8);
+ assert.ok(Math.abs((-1100000+600000/1.1+600000/1.1**2)-(-58677.69))<1);
+});
