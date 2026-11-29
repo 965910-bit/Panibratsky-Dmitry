@@ -120,7 +120,22 @@ test('meeting protocol blocks legacy edit and view saves without writing records
   for(const search of ['?edit=old','?view=old','?edit=']) {
     const localStorage=storage({meeting_protocols_default:'[{"id":"old"}]',tasks_registry_default:'[{"id":"old"}]'}),alerts=[];
     const ctx={window:{location:{search}},URLSearchParams,localStorage,alert:s=>alerts.push(s)};vm.createContext(ctx);
-    vm.runInContext(extract(source,'saveProtocol'),ctx);
+    vm.runInContext('let protocolSaveLocked=false;\n'+extract(source,'saveProtocol'),ctx);
     ctx.saveProtocol();assert.deepEqual(localStorage.writes,[]);assert.match(alerts[0],/приостановлено/);
+  }
+});
+
+test('meeting creation locks after success or partial failure and never silently retries', () => {
+  const source=fs.readFileSync('scm-platform/meeting-protocol.htm','utf8');
+  for (const fail of [false,true]) {
+    const nodes=new Map(), alerts=[], localStorage=storage({tasks_registry_default:'[]'}); let calls=0;
+    const document={getElementById:id=>{if(!nodes.has(id))nodes.set(id,{value:'',disabled:false});return nodes.get(id);}};
+    const ctx={document,localStorage,URLSearchParams,window:{location:{search:''}},alert:x=>alerts.push(x),Date,Math,addTaskToRegistry:()=>{calls++;if(fail)throw Error('quota');}};
+    vm.createContext(ctx);vm.runInContext("let protocolSaveLocked=false,currentBranchId='default',meetingType='operational',criticalIssues=[],decisions=[{decided:'Решение',assignee:'',dueDate:''}];\n"+extract(source,'saveProtocol'),ctx);
+    ctx.saveProtocol();ctx.saveProtocol();
+    assert.equal(calls,1);assert.equal(JSON.parse(localStorage.getItem('meeting_protocols_default')).length,1);
+    assert.equal(nodes.get('saveProtocolBtn').disabled,true);
+    assert.match(alerts[0],fail?/могли уже записаться/:/Протокол сохранён/);
+    assert.equal(alerts.length,1);
   }
 });

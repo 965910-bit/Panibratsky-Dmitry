@@ -21,9 +21,9 @@ test('meeting view displays the saved protocol without modifying tasks or other 
    await page.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
    await page.goto(base+'/scm-platform/meetings-list.html');
    const seed={id:'saved',type:'sop',date:'2025-06-05',time:'10:10',chairperson:'Председатель',attendees:'Участник',agenda:'Повестка <img src=x>',salesForecast:'Прогноз',decisions:[{listened:'Данные',spoke:'Команда',decided:'Решение <b>',assignee:'Ответственный',dueDate:'2025-07-01'}]};
-   await page.evaluate(seed=>{localStorage.setItem('meeting_protocols_default',JSON.stringify([seed]));localStorage.setItem('tasks_registry_default','[{"id":"existing","text":"Задача","status":"new"}]');localStorage.setItem('planner_tasks_default','{"old":[]}');localStorage.setItem('meeting_protocols_other','[{"id":"other"}]');},seed);
+   await page.evaluate(seed=>{localStorage.setItem('meeting_protocols_default',JSON.stringify([seed]));localStorage.setItem('tasks_registry_default','[{"id":"existing","text":"Задача","status":"new"}]');localStorage.setItem('scm_planner_tasks_v5_default','{"old":[]}');localStorage.setItem('meeting_protocols_other','[{"id":"other"}]');},seed);
    await page.reload();
-   const before=await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(meeting_protocols|tasks_registry|planner_tasks)_/.test(k))));
+   const before=await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(meeting_protocols|tasks_registry|scm_planner_tasks_v5)_/.test(k))));
    assert.equal(await page.getByRole('button',{name:'Редактирование временно недоступно'}).isDisabled(),true);
    await page.getByRole('button',{name:'Просмотр протокола'}).click();
    assert.match(page.url(),/meeting-protocol\.htm\?view=saved/);
@@ -36,11 +36,23 @@ test('meeting view displays the saved protocol without modifying tasks or other 
    assert.equal(await page.locator('#decisionsContainer input').nth(2).inputValue(),'Решение <b>');
    assert.equal(await page.locator('#decisionsContainer input').nth(2).isDisabled(),true);
    assert.match(await page.locator('#openTasksContainer').innerText(),/не является снимком/);
-   assert.deepEqual(await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(meeting_protocols|tasks_registry|planner_tasks)_/.test(k)))),before);
+   assert.deepEqual(await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(meeting_protocols|tasks_registry|scm_planner_tasks_v5)_/.test(k)))),before);
    page.once('dialog',dialog=>dialog.accept());
    await page.goto(base+'/scm-platform/meeting-protocol.htm?view=missing');
    assert.equal(await page.locator('#protocolForm').isHidden(),true);
-   assert.deepEqual(await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(meeting_protocols|tasks_registry|planner_tasks)_/.test(k)))),before);
+   assert.deepEqual(await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(meeting_protocols|tasks_registry|scm_planner_tasks_v5)_/.test(k)))),before);
+   // Simulate a failure writing the planner after the protocol and task registry were saved.
+   await page.goto(base+'/scm-platform/meeting-protocol.htm');
+   await page.locator('#addDecisionBtn').click();
+   await page.locator('#decisionsContainer input[data-field="decided"]').fill('Новое решение');
+   await page.locator('#decisionsContainer input[data-field="decided"]').blur();
+   await page.evaluate(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k==='scm_planner_tasks_v5_default')throw new Error('simulated quota');return original.call(this,k,v);};});
+   let message='';page.once('dialog',d=>{message=d.message();return d.accept();});
+   await page.locator('#saveProtocolBtn').click();
+   assert.match(message,/могли уже записаться/);
+   assert.equal(await page.locator('#saveProtocolBtn').isDisabled(),true);
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('meeting_protocols_default')).length),2);
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('tasks_registry_default')).length),2);
    await context.close();
   }
  } finally {if(browser)await browser.close();await new Promise(r=>server.close(r));}
