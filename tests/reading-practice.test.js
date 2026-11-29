@@ -56,3 +56,11 @@ test('warehouse query practice has bounded examples and navigation',()=>{
  for(const text of ['не доля ошибочных заказов','не доказывает верное количество','Одного температурного режима для всех продуктов нет','при нулевом числе заказов показатель не определён','не тождественен второй метрике APQC']) assert(page.includes(text),text);
  assert.equal(8/200,.04);assert.equal(70+20+10,100);assert.equal((60000+40000)/1000,100);
 });
+
+test('digital warehouse scenarios define model, cohort and financial limits',()=>{
+ const wiki=fs.readFileSync('wiki.html','utf8');
+ for(const [file,id] of [['scm-network-operations.html','warehouse-automation-evaluation'],['scm-academy.html','warehouse-digital-twin'],['scm-practical-guides.html','ecommerce-warehouse-flow']]){const p=fs.readFileSync(file,'utf8');assert(p.includes(`id="${id}"`));assert(wiki.includes(`${file}#${id}`));}
+ const n=fs.readFileSync('scm-network-operations.html','utf8'),a=fs.readFileSync('scm-academy.html','utf8'),g=fs.readFileSync('scm-practical-guides.html','utf8');
+ assert(n.includes('не равна подтверждённой экономии денег'));assert(n.includes('не наступает'));assert(a.includes('расчёт мощности, а не работающий цифровой двойник'));assert(g.includes('зарезервировать оба полностью нельзя'));
+ assert.equal(240000/(100000-40000),4);assert.equal(2*8,16);assert.equal(100-20-10,70);
+});
