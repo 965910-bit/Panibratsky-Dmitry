@@ -391,3 +391,19 @@ test('dock visit distinguishes waiting, occupancy, processing and open visits',(
  for(const text of ['id="dock-visit-evidence"','продолжительность визита, не обязательно договорной оплачиваемый простой','Обработка 40 минут уже входит в 60 минут','среднее только завершённых может занижать задержку','не доказывает причинность','63199983-MIT.pdf','scm2020-buttgenbach-utilization-of-the-american-truck-driver.pdf']) assert.ok(page.includes(text),text);
  assert.equal(30+60+15,105); assert.equal(40,60-10-10);
 });
+
+test('audit additions give bounded worked examples for five catalog topics', () => {
+ const p=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ const topics={
+  'network-design':['Матрица распределения спроса','не доказывает глобального оптимума','ocw.mit.edu/courses/15-066j'],
+  'service-segmentation':['Как разделить стоимость обслуживания','аренда не изменится','apqc.org/What-Is-Profitability-Analysis'],
+  'inventory-centralization':['Сравнение резерва при разных сроках','не 95% fill rate','dspace.mit.edu/handle/1721.1/126496'],
+  'process-raci':['Матрица решений при задержке','отдельно, а не обозначают фиктивным I','atlassian.com/work-management/project-management/raci-chart'],
+  'promotion-new-product-forecast':['Проверка промопрогноза по сохранённым версиям','оценивает ошибку к продажам','otexts.com/fpp3/tscv.html']
+ };
+ for(const [id,terms] of Object.entries(topics)){
+  const m=p.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));assert.ok(m,id);for(const t of terms)assert.ok(m[1].includes(t),`${id}: ${t}`);
+ }
+ assert.equal(80*2+60*1,220);assert.equal(60*5+80*4,620);
+ assert.ok(Math.abs(1.645*Math.sqrt(800)-46.528)<.01);assert.equal((20+10)/(100+90)*100,15.789473684210526);
+});
