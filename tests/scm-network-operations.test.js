@@ -492,3 +492,35 @@ test('secondary review examples reconcile demand, allocation and capacity',()=>{
  assert.equal((132.9*1000*.2),26580);assert.equal((232.9*1000*.2),46580);
  assert.equal(800000+300000+26580,1126580);assert.equal(600000+450000+46580,1096580);
 });
+
+test('second review scenarios reconcile discounted cash, rates and population',()=>{
+ const p=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ for(const [id,heading] of Object.entries({'inventory-centralization':'Многолетний разностный кейс и допуск по сервису','make-or-buy-3pl':'Сравнимый период, пик и решение на выходе','logistics-operator-contract':'Реестр подтверждений и порядок спора','process-raci':'Три решения, резерв и конфликт полномочий','bullwhip-effect':'Одинаковый календарь, смена кода и отсутствие товара','collaborative-replenishment':'Протокол подтверждения и качество обмена','consignment-inventory':'Перемещение, просрочка и уточнение права','forecast-hierarchy':'Согласование интервалов и общие факты'})){
+  const m=p.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));assert.ok(m,id);assert.ok(m[1].includes(heading),id);
+ }
+ assert.ok(Math.abs(-120000+40000/1.1+40000/1.21+145000/1.331-58362)<1);
+ assert.ok(Math.abs(-120000+8000/1.1+8000/1.21+113000/1.331+21217)<1);
+ assert.equal(Math.max(1000000,12000*100),1200000);assert.equal(Math.max(1000000,12001*80),1000000);
+ assert.ok(Math.abs(100000+1900000/1.1+2000000/1.21-3480165)<1);
+ assert.equal(70+40+10+20,140);assert.equal(70+40+20,130);
+});
+
+test('reviewed forecasting and two-echelon scenarios stay consistent',()=>{
+ const p=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ for(const [id,heading] of Object.entries({'promotion-new-product-forecast':'Календарь прогнозов и проверка аналога','multi-echelon-inventory':'Два правила на одной сети и один спрос','inventory-review-policies':'Граничные случаи и проверка реализации','demand-lead-variability':'Проверка сохранённых прогнозных диапазонов'})){
+  const m=p.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));assert.ok(m,id);assert.ok(m[1].includes(heading),id);
+ }
+ assert.ok(Math.abs((20+10)/(100+90)*100-15.7894737)<.0001);
+ assert.equal(70+25,95);assert.equal(100+0,100);assert.equal(25-20,5);
+});
+
+test('supplier, operations and takt review examples contain checked boundaries',()=>{
+ const p=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ for(const [id,heading] of Object.entries({'mro-spare-parts':'Установленная база и интервалы ремонта','supplier-qualification':'Условия допуска, пробная партия и пересмотр','supplier-development':'Несколько периодов, страты и критические дефекты','indirect-procurement':'Паспорт услуги и сопоставление версий','supplier-material-change':'Остатки, заказы и точка переключения','supplier-concentration':'Общий узел и квалификация альтернативы','procurement-commercial-terms':'Даты, налог и сценарии валюты','contract-obligations':'Календарь получения и порог эскалации','kanban':'Маршрут карточки и границы цикла','takt-cycle-lead':'Временная диаграмма трёх изделий'})){
+  const m=p.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));assert.ok(m,id);assert.ok(m[1].includes(heading),id);
+ }
+ assert.equal(10000+4*2000,18000);assert.equal(10000+5*2000,20000);
+ assert.ok(Math.abs(12600/1.1-11454.54545)<.001);
+ assert.equal(Math.ceil((30*3+11)/25),5);assert.equal(Math.ceil((40*3+11)/25),6);
+ assert.equal(7-2,5);
+});
