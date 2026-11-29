@@ -169,6 +169,7 @@
     </aside>
 
     <main class="main-content">
+        <p role="status">Изменения здесь сохраняются только в реестре поручений. Автоматическая перестройка планера приостановлена: ранее она могла перезаписать связанные записи. Сверяйте планер вручную; данные хранятся в этом браузере и не являются резервной копией.</p>
         <div class="theme-switch" id="themeToggle"><i class="fas fa-moon"></i> <span>Тёмная тема</span></div>
         <div class="registry-header">
             <h1>📋 Реестр поручений SCM</h1>
@@ -264,40 +265,6 @@
 
     // ---- Хранилище поручений ----
     function getStorageKey() { return `tasks_registry_${currentBranchId}`; }
-    function loadTasksFromStorage() {
-        const data = localStorage.getItem(getStorageKey());
-        return data ? JSON.parse(data) : [];
-    }
-    function saveTasksToStorage(tasks) {
-        localStorage.setItem(getStorageKey(), JSON.stringify(tasks));
-    }
-
-    // ---- Синхронизация с планером ----
-    function syncWithPlanner(tasks) {
-        const plannerTasks = getPlannerTasks(currentBranchId);
-        for (let date in plannerTasks) {
-            plannerTasks[date] = plannerTasks[date].filter(t => t.source !== 'registry');
-        }
-        for (let task of tasks) {
-            const targetDate = task.dueDate ? task.dueDate : 'backlog';
-            if (!plannerTasks[targetDate]) plannerTasks[targetDate] = [];
-            plannerTasks[targetDate].push({
-                id: `reg_${task.id}`,
-                text: task.text,
-                completed: task.status === 'done',
-                priority: task.priority,
-                category: task.theme || 'Поручения',
-                source: 'registry',
-                originalId: task.id,
-                dueDate: task.dueDate,
-                assignee: task.assignee,
-                status: task.status,
-                branchId: currentBranchId
-            });
-        }
-        savePlannerTasks(plannerTasks, currentBranchId);
-    }
-
     // ---- Рендер таблицы ----
     let allTasks = [];
     function renderTasks() {
@@ -340,50 +307,82 @@
             row.insertCell(8).textContent = t.meetingLink || '—';
             row.insertCell(9).textContent = t.theme || '—';
             const actions = row.insertCell(10);
-            const editBtn = document.createElement('button'); editBtn.innerHTML = '<i class="fas fa-edit"></i>'; editBtn.className = 'btn-icon'; editBtn.onclick = () => openEditModal(t.id);
-            const deleteBtn = document.createElement('button'); deleteBtn.innerHTML = '<i class="fas fa-trash-alt"></i>'; deleteBtn.className = 'btn-icon'; deleteBtn.onclick = () => { if(confirm('Удалить поручение?')) deleteTask(t.id); };
+            const editBtn = document.createElement('button'); editBtn.innerHTML = '<i class="fas fa-edit"></i>'; editBtn.className = 'btn-icon'; editBtn.setAttribute('aria-label', 'Редактировать поручение'); editBtn.onclick = () => openEditModal(t.id);
+            const deleteBtn = document.createElement('button'); deleteBtn.innerHTML = '<i class="fas fa-trash-alt"></i>'; deleteBtn.className = 'btn-icon'; deleteBtn.setAttribute('aria-label', 'Удалить поручение'); deleteBtn.onclick = () => { if(confirm('Удалить только поручение из реестра? Записи в планере и протоколе останутся; сверьте их вручную.')) deleteTask(t.id); };
             actions.appendChild(editBtn);
             actions.appendChild(deleteBtn);
         }
     }
 
+    let loadedSnapshot = null;
+    let loadedBranchId = null;
     function loadTasks() {
-        allTasks = loadTasksFromStorage();
+        loadedBranchId = currentBranchId;
+        loadedSnapshot = localStorage.getItem(getStorageKey());
+        allTasks = loadedSnapshot ? JSON.parse(loadedSnapshot) : [];
         renderTasks();
     }
 
-    function saveTasksAndSync() {
-        saveTasksToStorage(allTasks);
-        syncWithPlanner(allTasks);
-        renderTasks();
+    // Compare before a single registry write. localStorage does not provide atomic CAS.
+    function commitTasks(next, id, creating) {
+        try {
+            const key = `tasks_registry_${loadedBranchId}`;
+            const raw = localStorage.getItem(key);
+            if (currentBranchId !== loadedBranchId || getCurrentBranch() !== loadedBranchId || raw !== loadedSnapshot) {
+                alert('Реестр или подразделение изменились. Сохранение отменено; обновите страницу и проверьте данные.');
+                return false;
+            }
+            const previous = JSON.parse(raw || '[]');
+            if (typeof id !== 'string' || !id.trim() || !Array.isArray(previous) ||
+                previous.filter(t => t && t.id === id).length !== (creating ? 0 : 1)) {
+                alert('Поручение не найдено или идентификатор некорректен/повторяется. Данные не изменены.');
+                return false;
+            }
+            localStorage.setItem(key, JSON.stringify(next));
+        } catch (_) {
+            alert('Не удалось сохранить реестр. Проверьте данные перед повтором; планер не изменялся.');
+            return false;
+        }
+        try { loadTasks(); }
+        catch (_) { alert('Реестр записан, но список не обновился. Обновите страницу и сверьте данные перед повтором.'); }
+        return true;
     }
 
     function addTask(task) {
-        const newId = Date.now().toString();
-        const newTask = { id: newId, ...task, createdAt: new Date().toISOString() };
-        allTasks.push(newTask);
-        saveTasksAndSync();
+        const id = Date.now().toString() + '_' + Math.random().toString(36).slice(2, 10);
+        return commitTasks([...allTasks, { id, ...task, createdAt: new Date().toISOString() }], id, true);
     }
 
     function updateTask(id, updates) {
-        const index = allTasks.findIndex(t => t.id === id);
-        if (index !== -1) {
-            allTasks[index] = { ...allTasks[index], ...updates, updatedAt: new Date().toISOString() };
-            if (updates.status === 'done') allTasks[index].completedDate = new Date().toISOString().split('T')[0];
-            saveTasksAndSync();
+        if (typeof id !== 'string' || allTasks.filter(t => t && t.id === id).length !== 1) {
+            alert('Поручение не найдено или идентификатор повторяется. Данные не изменены.'); return false;
         }
+        const next = allTasks.map(t => {
+            if (!t || t.id !== id) return t;
+            const result = { ...t, ...updates, updatedAt: new Date().toISOString() };
+            if (updates.status === 'done' && t.status !== 'done') result.completedDate = new Date().toISOString().split('T')[0];
+            return result;
+        });
+        return commitTasks(next, id, false);
     }
 
     function deleteTask(id) {
-        allTasks = allTasks.filter(t => t.id !== id);
-        saveTasksAndSync();
+        return commitTasks(allTasks.filter(t => !t || t.id !== id), id, false);
     }
 
     // ---- Модальное окно ----
     let editId = null;
+    let modalBranchId = null;
+    let modalSnapshot = null;
     function openEditModal(id) {
         editId = id;
-        const task = allTasks.find(t => t.id === id);
+        const matches = id === null ? [] : allTasks.filter(t => t && t.id === id);
+        if (id !== null && (typeof id !== 'string' || !id.trim() || matches.length !== 1)) {
+            editId = null;
+            alert('Поручение не найдено или идентификатор некорректен/повторяется.');
+            return;
+        }
+        const task = matches[0];
         if (task) {
             document.getElementById('modalTitle').innerText = 'Редактировать поручение';
             document.getElementById('taskText').value = task.text;
@@ -406,10 +405,15 @@
             document.getElementById('taskTheme').value = '';
             document.getElementById('taskMeetingLink').value = '';
         }
+        modalBranchId = loadedBranchId;
+        modalSnapshot = loadedSnapshot;
         document.getElementById('taskModal').style.display = 'flex';
     }
-    function closeModal() { document.getElementById('taskModal').style.display = 'none'; editId = null; }
+    function closeModal() { document.getElementById('taskModal').style.display = 'none'; editId = null; modalBranchId = null; modalSnapshot = null; }
     function saveModal() {
+        if (modalBranchId === null || modalBranchId !== loadedBranchId || modalSnapshot !== loadedSnapshot || getCurrentBranch() !== modalBranchId) {
+            alert('Подразделение или список изменились после открытия формы. Закройте её и откройте заново.'); return;
+        }
         const text = document.getElementById('taskText').value.trim();
         if (!text) { alert('Введите содержание'); return; }
         const taskData = {
@@ -422,12 +426,8 @@
             theme: document.getElementById('taskTheme').value,
             meetingLink: document.getElementById('taskMeetingLink').value.trim()
         };
-        if (editId) {
-            updateTask(editId, taskData);
-        } else {
-            addTask(taskData);
-        }
-        closeModal();
+        const saved = editId !== null ? updateTask(editId, taskData) : addTask(taskData);
+        if (saved) closeModal();
     }
 
     document.getElementById('addTaskBtn').addEventListener('click', () => openEditModal(null));
