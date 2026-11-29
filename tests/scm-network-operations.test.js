@@ -440,3 +440,12 @@ test('audit additions for topics 26 to 80 are present and retain concrete cases'
  assert.equal(40*2-20,60);assert.equal(60*3-30,150);assert.equal(640+280+80,1000);
  assert.equal(1000+40-30,1010);assert.equal(100-20-30,50);assert.equal(600000/1.1+600000/1.1**2-1000000 > 41000,true);
 });
+
+test('additional audit examples cover modelling, routes and data controls',()=>{
+ const p=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ const checks={'network-design':'Два SKU и проверка вариантов сети','service-segmentation':'Две политики и проверка полного заказа','inventory-centralization':'Корреляция и объединение независимых запасов','make-or-buy-3pl':'Дисконтирование и порог перехода','logistics-operator-contract':'Минимальное начисление и контроль допусков','bullwhip-effect':'Сравнение с разными средними и лагом','promotion-new-product-forecast':'Перенос спроса и контрольная группа','collaborative-replenishment':'Календарь данных, версий и подтверждения','forecast-hierarchy':'Неравномерные веса и сравнение методов','capacity-planning':'Маршрут операций и узкое место','bom-engineering-change':'Многоуровневый состав и дата запуска','vehicle-route-planning':'Два маршрута и проверка окон','integration-events':'Матрица испытаний повторов','investment-business-case':'Сценарии и проверка чувствительности','measurement-improvement':'Проверка тренда до пилота','inventory-review-policies':'Редкий спрос: дискретная политика вместо нормального приближения','demand-lead-variability':'Цензурирование: оценка доли незавершённых','mro-spare-parts':'Редкий отказ и ремонтный оборот','supplier-concentration':'Общие звенья и ограничение переключения','kanban':'Сбой поставки и неделимые контейнеры','first-pass-yield':'Разветвление и повторная проверка изделий','work-in-process':'Конечный период и открытые заказы','edi-asn':'Цепочка документов и ошибки упаковки','cost-to-serve':'Ступенчатая стоимость и освободившаяся мощность','inventory-carrying-cost':'Динамический запас и состав ставки'};
+ for(const [id,text] of Object.entries(checks)){const m=p.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));assert.ok(m,id);assert.ok(m[1].includes(text),id);}
+ assert.equal(275/300*100,91.66666666666666);assert.equal(180*3/.9-100-50,450);assert.equal(70*4/10,28);assert.equal(.75*.5,.375);
+ assert.equal(1+3+2,6);assert.equal(Math.ceil((30*4+11)/25),6);
+ assert.ok(Math.abs((500000/1.1+500000/1.1**2-1000000)-(-132231.4))<1);
+});
