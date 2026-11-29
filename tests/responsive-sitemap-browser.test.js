@@ -36,7 +36,7 @@ test('sitemap pages fit mobile, tablet and desktop viewport without document ove
     assert.equal(await page.locator('[data-wiki-topic]:visible').count(),118);
     await page.getByLabel('Найти инструмент или задачу').fill('срок окупаемости');
     assert((await page.locator('[data-wiki-topic]:visible').count())>0);
-    assert.match(await page.locator('#wiki-search-status').innerText(),/Показано тем/);
+    assert.match(await page.locator('#wiki-search-status').innerText(),/Показано ссылок указателя/);
     await page.getByLabel('Найти инструмент или задачу').fill('<img src=x>');
     assert.equal(await page.locator('#wiki-search-empty').isVisible(),true);
     await page.getByLabel('Найти инструмент или задачу').clear();
