@@ -88,3 +88,11 @@ test('forecast backtest preserves information available at decision time',()=>{
  assert.equal(Math.abs(100-80)+Math.abs(40-60),40);assert.equal(Math.abs(100-90)+Math.abs(40-50),20);
  assert(fs.readFileSync('scm-advanced-practice.html','utf8').includes('scm-reading-practice.html#forecast-vintage-test'));
 });
+
+test('book 142 integration practice covers partial shipments and preserves scope',()=>{
+ const page=fs.readFileSync('scm-reading-practice.html','utf8'),wiki=fs.readFileSync('wiki.html','utf8');
+ for(const phrase of ['id="order-warehouse-integration"','не пересказ закрытых глав','Принятое сообщение — не подтверждение резерва','Частичная отгрузка не означает закрытие всего заказа','данные различаются','по исходному заказу не исполнено 2','доступность неизвестна','не гарантирует экономию'])assert(page.includes(phrase),phrase);
+ assert(wiki.includes('scm-reading-practice.html#order-warehouse-integration'));
+ assert(wiki.includes('Цифровая интеграция SCM: расширение на другие процессы и технологии.'));
+ assert.equal(10-5-3,2);assert.equal(8-5-3,0);
+});
