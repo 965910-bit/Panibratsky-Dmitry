@@ -7,6 +7,7 @@ from knowledge_inventory import ROOT, build
 
 # Narrow evidence references: partial means selected elements only, not a whole-page audit.
 PARTIAL = {
+    'scm-platform/tasks-registry.html': 'audit/СОДЕРЖАТЕЛЬНЫЙ-АУДИТ-НАЧАЛО.md',
     'cabinet.html': 'audit/СОДЕРЖАТЕЛЬНЫЙ-АУДИТ-НАЧАЛО.md',
     'scm-platform/audit-registry.html': 'audit/СОДЕРЖАТЕЛЬНЫЙ-АУДИТ-НАЧАЛО.md',
     'scm-platform/meeting-protocol.htm': 'audit/СОДЕРЖАТЕЛЬНЫЙ-АУДИТ-НАЧАЛО.md',
