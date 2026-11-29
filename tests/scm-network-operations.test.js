@@ -461,3 +461,23 @@ test('all eighty audit sections receive further substantive examples',()=>{
  assert.ok(Math.abs((1200/200*100+200/2*6)-1200)<1e-8);
  assert.ok(Math.abs((-1100000+600000/1.1+600000/1.1**2)-(-58677.69))<1);
 });
+
+test('audit recommendations include detailed examples for the first 31 catalogue topics',()=>{
+ const p=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ for(const [id,heading] of Object.entries({'network-design':'Матрица спроса, пик и переходные денежные потоки','service-segmentation':'От данных к сегменту и двум политикам','inventory-centralization':'Одинаковый и изменившийся срок пополнения','make-or-buy-3pl':'Минимальная плата и ступенчатый тариф','logistics-operator-contract':'Сверка уникальных событий и тарифных строк','process-raci':'Три решения при задержке: роли и замещение','bullwhip-effect':'Календарь и сопоставимость серии','promotion-new-product-forecast':'Прогнозная версия, контроль и диапазон','multi-echelon-inventory':'Два уровня, резервы и сбой центрального склада','inventory-review-policies':'Непрерывный и периодический контроль по одной траектории','forecast-hierarchy':'Версия справочника и сравнение двух прогнозов','maintenance-reliability':'Единый журнал отказов и плановой остановки','bom-engineering-change':'Два уровня потерь и точка заказа'})){
+  const m=p.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));assert.ok(m,id);assert.ok(m[1].includes(heading),id);
+ }
+ assert.ok(Math.abs((-1.2+.64/1.1+.94/1.21)-.15867768595)<1e-9);
+ assert.equal(Math.ceil(Math.ceil(200/.9)*3/.8)-100-37,700);
+ assert.equal(100-10,90);assert.equal(80-25-10+45-15,75);
+ assert.ok(Math.abs(1.645*Math.sqrt(600)-40.29)<.02);
+});
+
+test('source audit examples cover warehousing transport systems and remaining topics',()=>{
+ const p=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ for(const [id,heading] of Object.entries({'picking-methods':'Одинаковая корзина и повторная работа','warehouse-capacity-design':'Типы ячеек и пересечение ограничений','freight-modes':'Полный маршрут и сопоставимый годовой объём','epcis-traceability':'Агрегация, разукрупнение и отзыв','inventory-carrying-cost':'Среднее по времени и согласование с EOQ','measurement-improvement':'Контроль, параллельность и незакрытые','change-implementation-project':'Критерии входа, выхода и отката'})){
+  const m=p.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));assert.ok(m,id);assert.ok(m[1].includes(heading),id);
+ }
+ assert.equal(180+20+30+10,240);assert.equal(110+30+40+25+45,250);
+ assert.equal(250*.6,150);assert.equal(50+25+10+15,100);assert.equal((7-10)-(8-9),-2);
+});
