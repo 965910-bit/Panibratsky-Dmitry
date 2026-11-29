@@ -96,3 +96,11 @@ test('book 142 integration practice covers partial shipments and preserves scope
  assert(wiki.includes('Цифровая интеграция SCM: расширение на другие процессы и технологии.'));
  assert.equal(10-5-3,2);assert.equal(8-5-3,0);
 });
+
+test('author manuscripts yield an eight-stage practice with safety and boundaries',()=>{
+ const page=fs.readFileSync('scm-reading-practice.html','utf8'),wiki=fs.readFileSync('wiki.html','utf8');
+ for(const phrase of ['id="bridge-leadership-practice"','самостоятельная сжатая адаптация','Безопасность — номер 0','не для всех клиентов','не докажет причинность','не все упражнения, приложения и детали']) assert(page.includes(phrase),phrase);
+ for(let i=1;i<=8;i++) assert(page.includes(`<h3>${i}. `));
+ assert(wiki.includes('scm-reading-practice.html#bridge-leadership-practice'));
+ assert.equal(8/40,.2);
+});
