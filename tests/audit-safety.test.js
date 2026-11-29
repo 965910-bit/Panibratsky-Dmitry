@@ -157,3 +157,13 @@ test('meeting edit updates one protocol only and refuses a stale registry', () =
     assert.equal(localStorage.getItem('tasks_registry_default'),'[{"id":"task"}]');assert.equal(localStorage.getItem('scm_planner_tasks_v5_default'),'{"old":[]}');
   }
 });
+
+test('protocol email composes form values and decisions as text and excludes live registry', () => {
+  const source=fs.readFileSync('scm-platform/meeting-protocol.htm','utf8');
+  const values={meetingDate:'2025-01-02',meetingTime:'10:00',agenda:'<script>alert(1)</script>',chairperson:'А',salesForecast:'42'};
+  const document={getElementById:id=>({value:values[id]||''})};const ctx={document};vm.createContext(ctx);
+  vm.runInContext("let meetingType='sop',criticalIssues=[],decisions=[{decided:'Решение & проверка',assignee:'Б'}];\n"+extract(source,'buildProtocolEmailText'),ctx);
+  const text=ctx.buildProtocolEmailText();assert.match(text,/2025-01-02/);assert.match(text,/<script>alert\(1\)<\/script>/);assert.match(text,/Прогноз продаж: 42/);assert.match(text,/Решение & проверка/);
+  assert.match(source,/encodeURIComponent\(buildProtocolEmailText\(\)\)/);assert.match(source,/Проверьте адресата и конфиденциальные данные/);
+  assert.match(source,/if \(!printWindow\) \{ alert\('Окно печати заблокировано/);
+});
