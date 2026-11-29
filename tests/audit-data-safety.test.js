@@ -13,22 +13,31 @@ function storage(initial) {
   const data=new Map(Object.entries(initial)), writes=[];
   return {data,writes,getItem:k=>data.get(k)??null,setItem:(k,v)=>{writes.push(['set',k]);data.set(k,v)},removeItem:k=>{writes.push(['remove',k]);data.delete(k)}};
 }
-test('legacy deletion never removes expanded form, templates, other branches or colliding category state', () => {
+test('multi-key deletion is disabled and does not touch stored records', () => {
   const src=page('audit-registry');
-  const data={scm_checklists_default:JSON.stringify({old:['x'],current_form:['x'],last_modified_old:['x']}),audit_registry_default:'[{"id":"1"}]',checklist_old_default:'old',checklist_last_modified_old_default:'shared',checklist_current_form_default:'current',checklist_custom_items_default:'custom',checklist_templates_default:'templates',checklist_old_other:'other'};
-  const localStorage=storage(data);
-  const ctx={localStorage,confirm:()=>true}; vm.createContext(ctx);
-  vm.runInContext('let currentBranchId="default"; let renderAudits=()=>{},renderChecklists=()=>{};\n'+['saveAuditRegistry','removeLegacyChecklistState','deleteAll'].map(n=>extract(src,n)).join('\n'),ctx);
-  ctx.removeLegacyChecklistState('old',{last_modified_old:['x']});
-  assert.equal(localStorage.getItem('checklist_last_modified_old_default'),'shared');
-  localStorage.setItem('checklist_old_default','old');
-  ctx.deleteAll();
-  assert.equal(localStorage.getItem('checklist_old_default'),null);
-  assert.equal(localStorage.getItem('checklist_current_form_default'),'current');
-  assert.equal(localStorage.getItem('checklist_custom_items_default'),'custom');
-  assert.equal(localStorage.getItem('checklist_templates_default'),'templates');
-  assert.equal(localStorage.getItem('checklist_old_other'),'other');
-  assert.equal(localStorage.getItem('audit_registry_default'),'[]');
+  const localStorage=storage({scm_checklists_default:'{"old":["x"]}',audit_registry_default:'[{"id":"1"}]',checklist_old_default:'old',checklist_current_form_default:'current'});
+  const messages=[],ctx={localStorage,alert:s=>messages.push(s)};vm.createContext(ctx);
+  vm.runInContext(extract(src,'deleteAll'),ctx);ctx.deleteAll();
+  assert.deepEqual(localStorage.writes,[]);assert.match(messages[0],/приостановлено/);
+  assert.match(src,/id="deleteAllBtn" class="danger" disabled/);
+  assert.match(src,/deleteBtn.disabled = true/);
+  assert.match(src,/не полная резервная копия/);
+});
+
+test('audit deletion rejects stale snapshot, duplicate ID and branch changes', () => {
+  const src=page('audit-registry'), snapshot='[{"id":"a"},{"id":"b"}]';
+  const localStorage=storage({audit_registry_default:snapshot,scm_current_branch:'default',scm_checklists_default:'keep'});
+  let messages=[],refresh=0,approve=true;
+  const ctx={localStorage,alert:s=>messages.push(s),confirm:()=>approve,getCurrentBranch:()=>localStorage.getItem('scm_current_branch')||'default',renderAudits:()=>refresh++};
+  vm.createContext(ctx);vm.runInContext(extract(src,'deleteAudit'),ctx);
+  ctx.deleteAudit('a','default',snapshot);assert.equal(localStorage.getItem('audit_registry_default'),'[{"id":"b"}]');assert.equal(refresh,1);assert.equal(localStorage.getItem('scm_checklists_default'),'keep');
+  localStorage.data.set('audit_registry_default',snapshot);localStorage.writes.length=0;
+  approve=false;ctx.deleteAudit('a','default',snapshot);approve=true;assert.equal(localStorage.writes.length,0);
+  localStorage.data.set('audit_registry_default','[{"id":"a","changed":true}]');ctx.deleteAudit('a','default',snapshot);assert.equal(localStorage.writes.length,0);assert.match(messages.at(-1),/изменились/);
+  const dup='[{"id":"a"},{"id":"a"}]';localStorage.data.set('audit_registry_default',dup);ctx.deleteAudit('a','default',dup);assert.equal(localStorage.writes.length,0);
+  ctx.deleteAudit('', 'default',dup);assert.equal(localStorage.writes.length,0);
+  localStorage.data.set('audit_registry_default',snapshot);localStorage.data.set('scm_current_branch','other');ctx.deleteAudit('a','default',snapshot);assert.equal(localStorage.writes.length,0);
+  localStorage.data.set('scm_current_branch','default');localStorage.setItem=()=>{throw new Error('quota')};ctx.deleteAudit('a','default',snapshot);assert.equal(localStorage.getItem('audit_registry_default'),snapshot);assert.match(messages.at(-1),/Проверьте реестр/);
 });
 
 test('checklist export includes hidden answers without writing storage', () => {
