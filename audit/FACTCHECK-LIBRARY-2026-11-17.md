@@ -43,3 +43,8 @@
 ## Подготовка данных для точки заказа
 
 В учебном разделе дополнены ограничения отгрузок как наблюдения спроса, сроков до полной доступности и сопоставимости периодов; пример позиции проверен арифметически. Использованы открытые [лекционные материалы Donglei Du](https://ddu.ext.unb.ca/4690/Lecture_notes/Lec2.pdf) и [учебник OpenStax](https://openstax.org/books/introduction-business-2e/pages/10-4-pulling-it-together-resource-planning). Это самостоятельная адаптация, а не проверка всех моделей или оценка поисковой видимости.
+
+
+## Денежный цикл: исходные данные и границы
+
+В методике добавлен учебный пример за 90 дней, согласующиеся определения DIO, DSO и DPO и различие знаменателей DPO; глоссарии уточнены в обеих версиях. Использованы открытые учебники [OpenStax: Principles of Finance](https://openstax.org/books/principles-finance/pages/19-1-what-is-working-capital) и [Principles of Accounting](https://openstax.org/books/principles-financial-accounting/pages/10-5-examine-the-efficiency-of-inventory-management-using-financial-ratios). Пример не заменяет сверку бухгалтерских данных и не означает полного аудита всех KPI.
