@@ -481,3 +481,14 @@ test('source audit examples cover warehousing transport systems and remaining to
  assert.equal(180+20+30+10,240);assert.equal(110+30+40+25+45,250);
  assert.equal(250*.6,150);assert.equal(50+25+10+15,100);assert.equal((7-10)-(8-9),-2);
 });
+
+test('secondary review examples reconcile demand, allocation and capacity',()=>{
+ const p=fs.readFileSync(path.join(root,'scm-network-operations.html'),'utf8');
+ for(const [id,heading] of Object.entries({'network-design':'Проверочная таблица направлений и резервной мощности','service-segmentation':'Проверка правил сегмента, единиц и дефицита','inventory-centralization':'Сопоставление стоимости, пути и сервиса двух регионов','capacity-planning':'Маршрут, окно и пересмотр нормы'})){
+  const m=p.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));assert.ok(m,id);assert.ok(m[1].includes(heading),id);
+ }
+ assert.equal(60+10+40+20,130);assert.equal(70+10,80);assert.equal(30+20,50);
+ assert.equal(4*100+2*300+400,1400);assert.equal(2*100+300+200,700);assert.equal(1400+700,2100);
+ assert.equal((132.9*1000*.2),26580);assert.equal((232.9*1000*.2),46580);
+ assert.equal(800000+300000+26580,1126580);assert.equal(600000+450000+46580,1096580);
+});
