@@ -231,9 +231,9 @@
         </div>
 
         <div class="btn-group" style="margin-top: 16px;">
-            <p role="note">Данные хранятся только в этом браузере и могут исчезнуть при очистке. Не вводите конфиденциальную информацию.</p>
+            <p role="note">Данные хранятся только в этом браузере и могут исчезнуть при очистке. Не вводите конфиденциальную информацию. Дневные изменения сохраняются отдельно и больше не изменяют реестр поручений или общий список планера; сверяйте их вручную. При открытии дня общие задачи добавляются для просмотра, поэтому удалённая из дня общая задача может появиться снова. Синхронизация статусов приостановлена.</p>
             <button id="saveAllBtn">💾 Сохранить весь день</button>
-            <button id="syncWithRegistryBtn">🔄 Синхронизировать с реестром поручений</button>
+            <button id="syncWithRegistryBtn" disabled>🔄 Синхронизация статусов приостановлена</button>
         </div>
     </main>
 </div>
@@ -281,21 +281,16 @@
     function renderKPIWidget() {
         const container = document.getElementById('kpiWidget');
         const kpis = [
-            { id: 'otd', label: 'OTD (%)', target: 96, lowerBetter: false },
-            { id: 'fillrate', label: 'Fill Rate (%)', target: 95, lowerBetter: false },
-            { id: 'turnover', label: 'Оборачиваемость (раз)', target: 5, lowerBetter: false },
-            { id: 'pickErrors', label: 'Ошибки сборки (%)', target: 0.8, lowerBetter: true }
+            { id: 'otd', label: 'OTD (%)' },
+            { id: 'fillrate', label: 'Fill Rate (%)' },
+            { id: 'turnover', label: 'Оборачиваемость (раз)' },
+            { id: 'pickErrors', label: 'Ошибки сборки (%)' }
         ];
-        let html = '';
+        let html = '<p>Сохранённые значения без автоматической оценки: проверьте период, определения и исходные данные.</p>';
         for (let k of kpis) {
-            let val = SCMData.loadKPI(k.id, currentBranchId);
-            let value = val ? val.result : '—';
-            let color = '';
-            if (value !== '—') {
-                if (k.lowerBetter) color = value <= k.target ? 'kpi-good' : 'kpi-bad';
-                else color = value >= k.target ? 'kpi-good' : 'kpi-bad';
-            }
-            html += `<div class="kpi-item"><div class="value ${color}">${escapeHtml(value)}</div><div class="label">${k.label}</div></div>`;
+            const val = SCMData.loadKPI(k.id, currentBranchId);
+            const value = val && val.result != null ? val.result : '—';
+            html += `<div class="kpi-item"><div class="value">${escapeHtml(value)}</div><div class="label">${k.label}</div></div>`;
         }
         container.innerHTML = html;
     }
@@ -316,9 +311,16 @@
         return `daily_planner_${currentBranchId}_${dateStr}`;
     }
 
+    let daySnapshot = null;
+    let daySnapshotKey = null;
+    let daySnapshotBranch = null;
+    let dayWriteBlocked = false;
     function loadDayData() {
         const key = getStorageKey();
         const saved = localStorage.getItem(key);
+        daySnapshot = saved;
+        daySnapshotKey = key;
+        daySnapshotBranch = currentBranchId;
         if (saved) {
             dayData = JSON.parse(saved);
         } else {
@@ -352,38 +354,24 @@
     }
 
     function saveDayData() {
-        const key = getStorageKey();
-        localStorage.setItem(key, JSON.stringify(dayData));
-        const plannerTasks = getPlannerTasks(currentBranchId);
-        const dateStr = currentDate.toISOString().split('T')[0];
-        if (!plannerTasks[dateStr]) plannerTasks[dateStr] = [];
-        for (let task of dayData.tasks) {
-            const existingIndex = plannerTasks[dateStr].findIndex(t => t.id === task.id);
-            const plannerTask = {
-                id: task.id,
-                text: task.text,
-                completed: task.completed,
-                priority: task.priority,
-                category: task.category,
-                frog: task.frog,
-                elephant: task.elephant,
-                parentId: task.parentId,
-                subtasks: task.subtasks,
-                source: task.source || 'daily',
-                originalId: task.registryId,
-                date: dateStr,
-                branchId: currentBranchId
-            };
-            if (existingIndex !== -1) {
-                plannerTasks[dateStr][existingIndex] = plannerTask;
-            } else {
-                plannerTasks[dateStr].push(plannerTask);
-            }
+        if (dayWriteBlocked) {
+            alert('Сохранение заблокировано после ошибки или конфликта. Скопируйте несохранённые изменения, обновите страницу и проверьте данные.'); return false;
         }
-        const currentIds = new Set(dayData.tasks.map(t => t.id));
-        plannerTasks[dateStr] = plannerTasks[dateStr].filter(t => currentIds.has(t.id));
-        savePlannerTasks(plannerTasks, currentBranchId);
-        alert('День сохранён');
+        try {
+            const key = getStorageKey();
+            if (key !== daySnapshotKey || currentBranchId !== daySnapshotBranch || getCurrentBranch() !== daySnapshotBranch || localStorage.getItem(key) !== daySnapshot) {
+                dayWriteBlocked = true;
+                alert('День или подразделение изменились в другом окне. Сохранение отменено. Скопируйте несохранённые изменения, обновите страницу и проверьте данные.'); return false;
+            }
+            const serialized = JSON.stringify(dayData);
+            localStorage.setItem(key, serialized);
+            daySnapshot = serialized;
+            alert('День сохранён только в дневном планере; реестр и общий список не изменены.');
+            return true;
+        } catch (_) {
+            dayWriteBlocked = true;
+            alert('Не удалось подтвердить сохранение дня. Скопируйте изменения, обновите страницу и проверьте данные перед повтором; реестр и общий список не изменялись.'); return false;
+        }
     }
 
     function renderEvents() {
@@ -530,9 +518,9 @@
             }
         }
         if (imported) {
-            saveDayData();
+            const saved = saveDayData();
             renderCategoryTasks();
-            alert(`Импортировано ${imported} поручений`);
+            if (saved) alert(`В дневной планер скопировано ${imported} поручений. Реестр не изменён.`);
         } else {
             alert('Все поручения уже добавлены');
         }
@@ -635,25 +623,7 @@
     });
 
     document.getElementById('syncWithRegistryBtn').addEventListener('click', () => {
-        const registryKey = `tasks_registry_${currentBranchId}`;
-        let registryTasks = JSON.parse(localStorage.getItem(registryKey) || '[]');
-        let updated = 0;
-        for (let task of dayData.tasks) {
-            if (task.registryId) {
-                const regTask = registryTasks.find(rt => rt.id === task.registryId);
-                if (regTask && regTask.status !== (task.completed ? 'done' : 'new')) {
-                    regTask.status = task.completed ? 'done' : 'new';
-                    updated++;
-                }
-            }
-        }
-        if (updated) {
-            localStorage.setItem(registryKey, JSON.stringify(registryTasks));
-            alert(`Обновлено ${updated} поручений в реестре`);
-        } else {
-            alert('Нет изменений для синхронизации');
-        }
-        saveDayData();
+        alert('Синхронизация статусов приостановлена. Реестр не изменён; проверьте поручения вручную.');
     });
 
     document.getElementById('saveAllBtn').addEventListener('click', () => {
