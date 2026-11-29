@@ -50,3 +50,10 @@ test('cash cycle example defines consistent components and limits',()=>{
  assert.equal(200000/900000*90,20); assert.equal(300000/1800000*90,15); assert.equal(200000/600000*90,30);
  for(const file of ['library.html','scm-platform/library.html']) assert(fs.readFileSync(file,'utf8').includes('а не фактический срок каждой операции; может быть отрицательным'));
 });
+
+ test('investment example distinguishes end-year flows from interpolation and inventory edge cases',()=>{
+ const p=fs.readFileSync('scm-metrics.html','utf8');
+ for(const t of ['два чистых дополнительных потока','возвращается к концу второго года','линейная интерполяция даст примерно 1,67 года','это уже другое допущение о времени потоков','при положительной себестоимости и нулевом среднем запасе арифметически даёт ноль','MIT15_401F08_lec02.pdf']) assert(p.includes(t),t);
+ assert(Math.abs(-100000+60000/1.1+60000/1.1**2-4132.2314)<0.001);
+ assert.equal(60000<100000,true); assert.equal(120000>=100000,true);
+});
