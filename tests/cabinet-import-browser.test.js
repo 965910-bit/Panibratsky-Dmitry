@@ -31,6 +31,13 @@ test('section import validates and confirms replacement without stacking handler
    assert.equal(dialogs.filter(x=>x.type==='confirm').length,1);assert.match(dialogs[0].message,/Заменить раздел/);
    assert.match(await page.locator('#subscribersList').innerText(),/new@example.com/);
    assert.equal(await page.locator('#importAllBtn').isDisabled(),true);
+   // The external source is simulated: no real personal data or endpoint is queried.
+   await page.route('https://script.google.com/**',r=>r.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify([{email:'remote@example.com'}])}));
+   dialogs=[];await page.locator('#refreshSubscribersBtn').click();
+   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('subscribers'))[0].email==='remote@example.com');
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('subscribers'))[0].email),'remote@example.com');
+   assert.equal(dialogs.filter(x=>x.type==='confirm').length,2);
+   assert.match(dialogs[1].message,/Заменить ими весь локальный раздел/);
    await context.close();
   }
  } finally {if(browser)await browser.close();await new Promise(r=>server.close(r));}
