@@ -194,7 +194,8 @@
             <button id="exportRegistryBtn">📎 Экспорт реестра (JSON)</button>
             <button id="importRegistryBtn" disabled>📂 Импорт реестра приостановлен</button>
             <p>Импорт приостановлен до безопасного восстановления нескольких разделов. Экспорт и сохранённые данные доступны.</p>
-            <button id="deleteAllBtn" class="danger">🗑️ Удалить всё</button>
+            <button id="deleteAllBtn" class="danger" disabled>🗑️ Массовое удаление приостановлено</button>
+            <p>Удаление чек-листов и массовое удаление приостановлены: сведения хранятся в нескольких записях без атомарного удаления. Экспорт — отчёт выбранного раздела, не полная резервная копия; импорт отключён. JSON может содержать конфиденциальные данные.</p>
             <button id="printAllBtn" class="warning">🖨️ Печать сводного отчёта</button>
         </div>
 
@@ -262,10 +263,6 @@
         const key = `audit_registry_${currentBranchId}`;
         return JSON.parse(localStorage.getItem(key) || '[]');
     }
-    function saveAuditRegistry(registry) {
-        const key = `audit_registry_${currentBranchId}`;
-        localStorage.setItem(key, JSON.stringify(registry));
-    }
     function getChecklistResults() {
         const results = [];
         const categoriesKey = `scm_checklists_${currentBranchId}`;
@@ -291,8 +288,35 @@
         return results;
     }
 
+    function deleteAudit(id, branchId, snapshot) {
+        if (typeof id !== 'string' || !id.trim()) {
+            alert('Некорректный идентификатор аудита. Удаление отменено.');
+            return;
+        }
+        if (!confirm('Удалить этот аудит? Действие необратимо.')) return;
+        try {
+            const key = `audit_registry_${branchId}`;
+            const raw = localStorage.getItem(key);
+            if (getCurrentBranch() !== branchId || raw !== snapshot) {
+                alert('Реестр или подразделение изменились. Удаление отменено; обновите список.');
+                return;
+            }
+            const records = JSON.parse(raw || '[]');
+            if (!Array.isArray(records) || records.filter(a => a && a.id === id).length !== 1) {
+                alert('Аудит не найден или его идентификатор повторяется. Удаление отменено.');
+                return;
+            }
+            localStorage.setItem(key, JSON.stringify(records.filter(a => !a || a.id !== id)));
+            renderAudits();
+        } catch (error) {
+            alert('Не удалось завершить удаление или обновить список. Проверьте реестр перед повтором.');
+        }
+    }
+
     function renderAudits() {
-        let audits = getAuditRegistry();
+        const displayedBranchId = currentBranchId;
+        const snapshot = localStorage.getItem(`audit_registry_${displayedBranchId}`);
+        let audits = JSON.parse(snapshot || '[]');
         const typeFilter = document.getElementById('filterAuditType').value;
         const dateFrom = document.getElementById('filterDateFrom').value;
         const dateTo = document.getElementById('filterDateTo').value;
@@ -323,23 +347,10 @@
             const printBtn = document.createElement('button'); printBtn.textContent = '🖨️ Печать'; printBtn.className = 'small warning';
             printBtn.onclick = () => { window.open(`report-generator.html?type=audit&id=${encodeURIComponent(audit.id)}`, '_blank'); };
             const deleteBtn = document.createElement('button'); deleteBtn.textContent = 'Удалить'; deleteBtn.className = 'small danger';
-            deleteBtn.onclick = () => { if(confirm('Удалить аудит?')) { let reg = getAuditRegistry(); reg = reg.filter(a => a.id !== audit.id); saveAuditRegistry(reg); renderAudits(); } };
+            deleteBtn.onclick = () => deleteAudit(audit.id, displayedBranchId, snapshot);
             actions.appendChild(viewBtn); actions.appendChild(loadBtn); actions.appendChild(printBtn); actions.appendChild(deleteBtn);
         });
         container.innerHTML = ''; container.appendChild(table);
-    }
-
-    // Expanded checklists share this historical prefix; never delete their state as legacy records.
-    function removeLegacyChecklistState(name, remainingCategories = {}) {
-        const protectedKeys = new Set(['current_form', 'custom_items', 'templates'].map(part => `checklist_${part}_${currentBranchId}`));
-        const remainingKeys = new Set();
-        for (const other of Object.keys(remainingCategories)) {
-            remainingKeys.add(`checklist_${other}_${currentBranchId}`);
-            remainingKeys.add(`checklist_last_modified_${other}_${currentBranchId}`);
-        }
-        for (const key of [`checklist_${name}_${currentBranchId}`, `checklist_last_modified_${name}_${currentBranchId}`]) {
-            if (!protectedKeys.has(key) && !remainingKeys.has(key)) localStorage.removeItem(key);
-        }
     }
 
     function renderChecklists() {
@@ -363,15 +374,8 @@
             const printBtn = document.createElement('button'); printBtn.textContent = '🖨️ Печать'; printBtn.className = 'small warning';
             printBtn.onclick = () => { window.open(`report-generator.html?type=checklist&name=${encodeURIComponent(cl.name)}`, '_blank'); };
             const deleteBtn = document.createElement('button'); deleteBtn.textContent = 'Удалить'; deleteBtn.className = 'small danger';
-            deleteBtn.onclick = () => {
-                if(confirm(`Удалить чек-лист "${cl.name}"?`)) {
-                    const categories = JSON.parse(localStorage.getItem(`scm_checklists_${currentBranchId}`) || '{}');
-                    delete categories[cl.name];
-                    localStorage.setItem(`scm_checklists_${currentBranchId}`, JSON.stringify(categories));
-                    removeLegacyChecklistState(cl.name, categories);
-                    renderChecklists();
-                }
-            };
+            deleteBtn.disabled = true;
+            deleteBtn.title = 'Удаление приостановлено до безопасной обработки связанных записей';
             actions.appendChild(viewBtn); actions.appendChild(printBtn); actions.appendChild(deleteBtn);
         });
         container.innerHTML = ''; container.appendChild(table);
@@ -466,13 +470,7 @@
     }
 
     function deleteAll() {
-        if (confirm('Удалить ВСЕ аудиты и результаты старых чек-листов для выбранной бизнес-единицы? Расширенная форма и её шаблоны сохранятся. Это действие необратимо.')) {
-            const categories = JSON.parse(localStorage.getItem(`scm_checklists_${currentBranchId}`) || '{}');
-            saveAuditRegistry([]);
-            localStorage.setItem(`scm_checklists_${currentBranchId}`, '{}');
-            for (const name of Object.keys(categories)) removeLegacyChecklistState(name);
-            renderAudits(); renderChecklists();
-        }
+        alert('Массовое удаление приостановлено. Данные не изменены.');
     }
 
     document.getElementById('exportRegistryBtn').addEventListener('click', exportRegistry);
