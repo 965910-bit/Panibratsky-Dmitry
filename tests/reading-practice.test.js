@@ -41,3 +41,11 @@ test('financial, forecast and EU import scenarios state boundaries',()=>{
  for(const source of ['https://www.ifrs.org/issued-standards/list-of-standards/ias-2-inventories/','https://otexts.com/fpp3/accuracy.html','https://trade.ec.europa.eu/access-to-markets/en/content/tariffs-1']) assert(page.includes(source),source);
  assert.equal(95-12,83);assert.equal(100-83,17);assert.equal(Math.abs(100-80)+Math.abs(50-70),40);assert.equal(40/150*100,26.666666666666668);
 });
+
+test('handoffs, returns and promotion reviews preserve decision boundaries',()=>{
+ const page=fs.readFileSync('scm-reading-practice.html','utf8'),wiki=fs.readFileSync('wiki.html','utf8');
+ for(const id of ['dispatch-handover','returns-disposition','promo-review']){assert(page.includes(`id="${id}"`));assert(wiki.includes(`scm-reading-practice.html#${id}`));}
+ for(const text of ['не считая молчание приёмом задачи','не доказывает успешного ремонта','не доказывает, что акция вызвала','не выданы за стандарт автоперевозок']) assert(page.includes(text),text);
+ for(const source of ['https://www.ahrq.gov/teamstepps-program/curriculum/communication/tools/handoff.html','https://ref.gs1.org/sme-guidance/2d-retail-systems-playbook/','https://otexts.com/fpptr/judgmental-adjustments.html']) assert(page.includes(source),source);
+ assert.equal(60+20+10+10,100);assert.equal(Math.abs(1200-1000),200);assert.equal(Math.abs(1200-1300),100);
+});
