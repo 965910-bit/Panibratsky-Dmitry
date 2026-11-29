@@ -20,7 +20,7 @@
       entry.hidden = !visible;
       if (visible) count++;
     }
-    status.textContent = 'Показано тем: ' + count + ' из ' + entries.length + '.';
+    status.textContent = 'Показано ссылок указателя: ' + count + ' из ' + entries.length + '.';
     empty.hidden = count !== 0;
   };
   input.addEventListener('input', update);
