@@ -138,6 +138,7 @@
             <select id="branchSelector"></select>
         </div>
         <h1>📝 Протокол совещания</h1>
+        <p role="status">Сохранение создаёт новый протокол и поручения по заполненным решениям. Просмотр и редактирование существующих протоколов временно приостановлены; старые записи и поручения не изменяются.</p>
 
         <div class="tabs">
             <button class="tab active" data-type="operational">Оперативное совещание (логистика/закупки)</button>
@@ -291,7 +292,7 @@
         container.innerHTML = criticalIssues.map((issue, idx) => `
             <div class="decision-row">
                 <input type="text" value="${escapeHtml(issue)}" data-idx="${idx}" data-field="issue" style="width:100%;">
-                <button class="delete-issue btn-icon" data-idx="${idx}"><i class="fas fa-trash-alt"></i></button>
+                <button type="button" class="delete-issue btn-icon" data-idx="${idx}"><i class="fas fa-trash-alt"></i></button>
             </div>
         `).join('');
         attachCriticalEvents();
@@ -326,7 +327,7 @@
                 <div><strong>ПОСТАНОВИЛИ:</strong> <input type="text" value="${escapeHtml(dec.decided)}" data-idx="${idx}" data-field="decided" style="width:100%; margin-bottom:8px;"></div>
                 <div><strong>Ответственный:</strong> <input type="text" value="${escapeHtml(dec.assignee || '')}" data-idx="${idx}" data-field="assignee" style="width:45%; display:inline-block; margin-right:8px;">
                 <strong>Срок:</strong> <input type="date" value="${escapeHtml(dec.dueDate || '')}" data-idx="${idx}" data-field="dueDate" style="width:45%; display:inline-block;"></div>
-                <button class="delete-decision btn-icon" data-idx="${idx}"><i class="fas fa-trash-alt"></i></button>
+                <button type="button" class="delete-decision btn-icon" data-idx="${idx}"><i class="fas fa-trash-alt"></i></button>
             </div>
         `).join('');
         attachDecisionEvents();
@@ -390,6 +391,11 @@
     }
 
     function saveProtocol() {
+        const params = new URLSearchParams(window.location.search);
+        if (params.has('edit') || params.has('view')) {
+            alert('Сохранение существующего протокола временно приостановлено; записи и поручения не изменены.');
+            return;
+        }
         const protocolId = 'mtg_' + Date.now();
         const protocolData = {
             id: protocolId,

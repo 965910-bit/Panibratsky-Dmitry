@@ -7,6 +7,8 @@ from knowledge_inventory import ROOT, build
 
 # Narrow evidence references: partial means selected elements only, not a whole-page audit.
 PARTIAL = {
+    'scm-platform/meeting-protocol.htm': 'audit/СОДЕРЖАТЕЛЬНЫЙ-АУДИТ-НАЧАЛО.md',
+    'scm-platform/meetings-list.html': 'audit/СОДЕРЖАТЕЛЬНЫЙ-АУДИТ-НАЧАЛО.md',
     'scm-platform/inventory-methodology.html': 'audit/СОДЕРЖАТЕЛЬНЫЙ-АУДИТ-НАЧАЛО.md',
     'scm-platform/processes.html': 'audit/СОДЕРЖАТЕЛЬНЫЙ-АУДИТ-НАЧАЛО.md',
     'scm-platform/planner.html': 'audit/СОДЕРЖАТЕЛЬНЫЙ-АУДИТ-НАЧАЛО.md',
@@ -33,6 +35,8 @@ def classify(page):
         return 'служебное подтверждение', 'P3'
     if page.startswith('scm-platform/'):
         return 'платформа: интерактивные данные и логика', 'P0'
+    if page in ('admin.html', 'analytics.html', 'auditor.html', 'cabinet.html', 'checklist.html', 'kpi-center.html', 'login.html', 'promotion.html', 'inventory-methodology.html'):
+        return 'приложение: данные, доступ или показатели', 'P0'
     if any(word in page for word in ('calculator', 'metrics', 'diagnostic', 'case-lab')):
         return 'расчёты и показатели', 'P0'
     if page in ('projects.html', 'career.html', 'business-plan.html', 'certificates.html'):

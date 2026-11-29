@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic structural inventory of every git-tracked HTML page, not a semantic audit."""
+"""Deterministic structural inventory of every git-tracked .html and .htm page, not a semantic audit."""
 import argparse
 import csv
 import hashlib
@@ -66,7 +66,7 @@ def tracked_files(pattern=None):
     return sorted(x.decode() for x in raw.split(b'\0') if x)
 
 def files():
-    return tracked_files('*.html')
+    return sorted(set(tracked_files('*.html')) | set(tracked_files('*.htm')))
 
 def build():
     paths = files()
@@ -108,7 +108,7 @@ def build():
                 dest = posixpath.join(dest, 'index.html')
             if dest in parsed and u.fragment and unquote(u.fragment) not in parsed[dest][1].ids:
                 issues.append((name, 'missing-fragment', href, str(line), dest))
-            elif dest not in parsed and dest.lower().endswith('.html'):
+            elif dest not in parsed and dest.lower().endswith(('.html', '.htm')):
                 issues.append((name, 'untracked-html-target', href, str(line), dest))
         inventory.append((name, hashlib.sha256(data).hexdigest(), 'yes' if name in sitemap else 'no', ' '.join(obj.title.split()), len(h1), len(obj.headings), len(obj.ids), external))
     return inventory, headings, sorted(issues)

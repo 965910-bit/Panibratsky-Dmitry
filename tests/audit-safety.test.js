@@ -107,3 +107,18 @@ test('inline application scripts parse', () => {
     assert.ok(scripts.length); for (const script of scripts) new vm.Script(script, {filename:name});
   }
 });
+
+test('meeting protocol blocks legacy edit and view saves without writing records or tasks', () => {
+  const source=fs.readFileSync('scm-platform/meeting-protocol.htm','utf8');
+  const list=page('meetings-list');
+  assert.match(list,/viewBtn\.disabled = true/);
+  assert.match(list,/editBtn\.disabled = true/);
+  assert.match(source,/type="button" class="delete-issue btn-icon"/);
+  assert.match(source,/type="button" class="delete-decision btn-icon"/);
+  for(const search of ['?edit=old','?view=old','?edit=']) {
+    const localStorage=storage({meeting_protocols_default:'[{"id":"old"}]',tasks_registry_default:'[{"id":"old"}]'}),alerts=[];
+    const ctx={window:{location:{search}},URLSearchParams,localStorage,alert:s=>alerts.push(s)};vm.createContext(ctx);
+    vm.runInContext(extract(source,'saveProtocol'),ctx);
+    ctx.saveProtocol();assert.deepEqual(localStorage.writes,[]);assert.match(alerts[0],/приостановлено/);
+  }
+});

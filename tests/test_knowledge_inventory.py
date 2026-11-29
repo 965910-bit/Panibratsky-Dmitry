@@ -23,6 +23,7 @@ class KnowledgeInventoryTests(unittest.TestCase):
     def test_all_tracked_html_is_enumerated_and_root_resolves(self):
         inv, heads, flags = mod.build()
         self.assertEqual([r[0] for r in inv], mod.files())
+        self.assertIn('scm-platform/meeting-protocol.htm', mod.files())
         self.assertTrue(heads)
         self.assertFalse(any(r[1] == 'untracked-html-target' and r[2] == '/' for r in flags))
 
