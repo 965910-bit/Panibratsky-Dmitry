@@ -284,7 +284,7 @@
     </div>
 
     <div id="dashboard" class="dashboard">
-        <p role="note">Локальный инструмент без защиты доступа. Не храните конфиденциальные данные.</p>
+        <p role="note">Локальный инструмент без защиты доступа. Не храните конфиденциальные данные. CSV предназначен для просмотра: поля получают апостроф, поэтому значения при импорте изменятся. Табличные программы могут по-разному обрабатывать формулы и удалять защитный префикс после сохранения; не открывайте недоверенные данные как формулы. Для неизменённых значений используйте доступный JSON-экспорт и защитите файлы от посторонних.</p>
         <div class="header">
             <h1><i class="fas fa-rocket"></i> Маркетинговый центр</h1>
             <div>
@@ -427,8 +427,8 @@
         <div id="import" class="tab-pane">
             <div class="card">
                 <div class="card-title"><i class="fas fa-database"></i> Резервное копирование</div>
-                <p>Экспортируйте все данные кабинета в JSON или импортируйте ранее сохранённый бэкап.</p>
-                <div class="flex-between"><button id="exportAllBtn">Экспорт всех данных</button><label for="importFile" class="secondary" style="background:#e2e8f0; padding:8px 16px; border-radius:30px; cursor:pointer;">Выбрать файл</label><input type="file" id="importFile" style="display:none;"><button id="importAllBtn" class="secondary">Импортировать</button></div>
+                <p>JSON содержит только шесть перечисленных в инструменте разделов этого браузера, а не полную резервную копию сайта или всех хранилищ. Он может содержать личные данные. Импорт всех разделов приостановлен: при ошибке или неподходящем файле прежний импорт мог частично перезаписать данные. Отдельные импорты разделов работают независимо и также заменяют данные.</p>
+                <div class="flex-between"><button id="exportAllBtn">Экспорт разделов кабинета</button><button id="importAllBtn" class="secondary" disabled>Импорт всех разделов приостановлен</button></div>
                 <div id="importStatus" style="margin-top: 20px;"></div>
             </div>
         </div>
@@ -452,6 +452,14 @@
     function escapeHtml(str) { if (!str) return ''; return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]); }
     function downloadFile(filename, content) { const a = document.createElement('a'); const blob = new Blob([content], {type: 'text/plain'}); a.href = URL.createObjectURL(blob); a.download = filename; a.click(); URL.revokeObjectURL(a.href); }
     function getData(key) { return JSON.parse(localStorage.getItem(key) || '[]'); }
+    // CSV is for viewing, not lossless interchange: apostrophes become part of the data.
+    // Spreadsheet applications differ and may remove this prefix after save/reopen.
+    function csvTextCell(value) {
+        return `"'${String(value ?? '').replace(/"/g, '""')}"`;
+    }
+    function csvForViewing(rows) {
+        return rows.map(row => row.map(csvTextCell).join(',')).join('\r\n');
+    }
 
     // ==================== Инициализация ====================
     function initAll() {
@@ -597,10 +605,10 @@
         const csvRows = [['Email', 'Дата подписки', 'Источник']];
         subs.forEach(s => {
             const email = s.email || s.userId || '';
-            const date = s.timestamp ? new Date(s.timestamp).toISOString() : '';
+            const date = s.timestamp ? (Number.isFinite(new Date(s.timestamp).getTime()) ? new Date(s.timestamp).toISOString() : String(s.timestamp)) : '';
             csvRows.push([email, date, s.source || '']);
         });
-        const csv = csvRows.map(row => row.map(cell => `"${cell}"`).join(',')).join('\n');
+        const csv = csvForViewing(csvRows);
         downloadFile('subscribers.csv', csv);
     }
     function exportSubscribersJSON() {
@@ -701,7 +709,7 @@
         leads.forEach(l => {
             csvRows.push([l.name, l.email, l.phone || '', l.type, l.message, l.timestamp, l.status]);
         });
-        const csv = csvRows.map(row => row.map(cell => `"${cell}"`).join(',')).join('\n');
+        const csv = csvForViewing(csvRows);
         downloadFile('leads.csv', csv);
     }
 
@@ -786,7 +794,7 @@
         const channels = getData(STORAGE.maxChannels);
         const csvRows = [['Название', 'Ссылка', 'Подписчики', 'Дата создания']];
         channels.forEach(ch => csvRows.push([ch.name, ch.url, ch.subscribers, ch.createdDate]));
-        const csv = csvRows.map(row => row.map(cell => `"${cell}"`).join(',')).join('\n');
+        const csv = csvForViewing(csvRows);
         downloadFile('max_channels.csv', csv);
     }
 
@@ -867,7 +875,7 @@
         const subs = getData(STORAGE.maxSubscribers);
         const csvRows = [['Идентификатор', 'Канал', 'Дата подписки']];
         subs.forEach(s => csvRows.push([s.userId || s.email || s.phone, s.channel || '', s.timestamp || '']));
-        const csv = csvRows.map(row => row.map(cell => `"${cell}"`).join(',')).join('\n');
+        const csv = csvForViewing(csvRows);
         downloadFile('max_subscribers.csv', csv);
     }
 
@@ -1128,8 +1136,6 @@
     function bindButtons() {
         document.getElementById('addPageBtn').onclick = () => { let pages = JSON.parse(localStorage.getItem(STORAGE.seoPages)); pages.push({ url:'new.html', title:'Новая страница', description:'Описание' }); localStorage.setItem(STORAGE.seoPages, JSON.stringify(pages)); renderSeo(); };
         document.getElementById('exportAllBtn').onclick = () => { const data={}; for(let k in STORAGE) data[STORAGE[k]] = JSON.parse(localStorage.getItem(STORAGE[k])); downloadFile(`backup_${Date.now()}.json`, JSON.stringify(data,null,2)); };
-        document.getElementById('importAllBtn').onclick = () => { document.getElementById('importFile').click(); };
-        document.getElementById('importFile').onchange = e => { if(e.target.files.length) { const reader = new FileReader(); reader.onload = ev => { try { const data = JSON.parse(ev.target.result); for(let key in data) if(Object.values(STORAGE).includes(key)) localStorage.setItem(key, JSON.stringify(data[key])); location.reload(); } catch(err) { document.getElementById('importStatus').innerHTML = '<span style="color:red;">Ошибка импорта</span>'; } }; reader.readAsText(e.target.files[0]); } };
         document.getElementById('exportSubscribersBtn')?.addEventListener('click', exportSubscribersCSV);
         document.getElementById('exportSubscribersJsonBtn')?.addEventListener('click', exportSubscribersJSON);
         document.getElementById('importSubscribersFile')?.addEventListener('change', (e) => { if(e.target.files.length) importSubscribers(e.target.files[0]); e.target.value = ''; });
