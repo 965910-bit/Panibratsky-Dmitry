@@ -80,3 +80,11 @@ test('reorder data practice makes demand and arrival limitations actionable',()=
  assert.equal(90+40-30,100);
  for(const file of ['reorder-point-calculator.html','safety-stock-calculator.html']) assert(fs.readFileSync(file,'utf8').includes('scm-reading-practice.html#reorder-data-quality'));
 });
+
+
+test('forecast backtest preserves information available at decision time',()=>{
+ const p=fs.readFileSync('scm-reading-practice.html','utf8');
+ for(const t of ['id="forecast-vintage-test"','исправленные остатки из будущего','не исключайте их только у проигрывающего метода','не установленный факт','40 — продажи, а не подтверждённый полный спрос','не доказывает лучшего прогноза реального спроса','https://dspace.mit.edu/handle/1721.1/117976']) assert(p.includes(t),t);
+ assert.equal(Math.abs(100-80)+Math.abs(40-60),40);assert.equal(Math.abs(100-90)+Math.abs(40-50),20);
+ assert(fs.readFileSync('scm-advanced-practice.html','utf8').includes('scm-reading-practice.html#forecast-vintage-test'));
+});

@@ -58,3 +58,8 @@
 ## Выборочная проверка документов, SLA и пересчёта
 
 Уточнены определения Documentation Accuracy, Total Supply Chain Cost, Supplier On-Time Delivery, Defect Rate и пяти SLA-показателей; синхронизированы четыре имеющиеся карточки платформы. Бессодержательное обобщение о нормативных минутах и часах ответа удалено. Источники: [APQC: документация](https://www.apqc.org/what-we-do/benchmarking/open-standards-benchmarking/measures/sales-order-accurate-documentation), [согласованный срок поставщика](https://www.apqc.org/what-we-do/benchmarking/open-standards-benchmarking/measures/percentage-supplier-time-delivery), [исходный запрос](https://www.apqc.org/what-we-do/benchmarking/open-standards-benchmarking/measures/percentage-supplier-orders-received), [затраты SCM](https://www.apqc.org/resources/benchmarking/open-standards-benchmarking/measures/total-supply-chain-management-cost). Руководство по пересчёту дополнено по [GAO](https://www.gao.gov/assets/gao-02-447g.pdf) и описанию [исследования MIT](https://dspace.mit.edu/entities/publication/cc584a6f-d384-46ab-8f1f-64ce8b318d7e); нормы конкретного учреждения не обобщаются. Это выборочный проход, не полный аудит.
+
+
+## Проверка прогнозов и исторических версий
+
+Добавлен самостоятельный сценарий сравнения прогнозов при дефиците; результаты относятся к наблюдаемым продажам, не к доказанному полному спросу. Источники для чтения: [MIT: работа Lila Fridley о данных интернет-торговли и цензурированном спросе](https://dspace.mit.edu/handle/1721.1/117976) и [Forecasting: Principles and Practice: временная перекрёстная проверка](https://otexts.com/fpp3/tscv.html). Текст и иллюстрации исследования не воспроизводятся.
