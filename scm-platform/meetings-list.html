@@ -140,7 +140,7 @@
     </aside>
 
     <main class="main-content">
-        <p role="status">При редактировании меняется только протокол. Существующие поручения и планер не изменяются; после правок проверьте их вручную.</p>
+        <p role="status">При редактировании или удалении меняется только протокол. Существующие поручения и планер не изменяются; после правок проверьте их вручную.</p>
         <div class="theme-switch" id="themeToggle"><i class="fas fa-moon"></i> <span>Тёмная тема</span></div>
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 20px;">
             <h1>📂 Список протоколов совещаний</h1>
@@ -213,13 +213,35 @@
         window.dispatchEvent(new CustomEvent('branch-changed', { detail: { branchId } }));
     }
 
-    function getMeetings() {
-        const key = `meeting_protocols_${currentBranchId}`;
-        return JSON.parse(localStorage.getItem(key) || '[]');
+    function deleteMeeting(id, branchId, snapshot) {
+        if (typeof id !== 'string' || !id.trim()) {
+            alert('У протокола нет корректного идентификатора. Удаление отменено; проверьте реестр.');
+            return;
+        }
+        if (!confirm('Удалить только протокол? Связанные поручения в реестре и планере останутся.')) return;
+        try {
+            const key = `meeting_protocols_${branchId}`;
+            const raw = localStorage.getItem(key);
+            if (getCurrentBranch() !== branchId || raw !== snapshot) {
+                alert('Реестр или подразделение изменились после отображения. Удаление отменено; обновите список.');
+                return;
+            }
+            const records = JSON.parse(raw || '[]');
+            if (!Array.isArray(records) || records.filter(p => p && p.id === id).length !== 1) {
+                alert('Протокол не найден или идентификатор повторяется. Удаление отменено; проверьте реестр.');
+                return;
+            }
+            localStorage.setItem(key, JSON.stringify(records.filter(p => !p || p.id !== id)));
+            loadMeetings();
+        } catch (error) {
+            alert('Не удалось завершить удаление или обновить список. Проверьте реестр перед повтором; поручения не изменялись.');
+        }
     }
 
     function loadMeetings() {
-        let meetings = getMeetings();
+        const displayedBranchId = currentBranchId;
+        const snapshot = localStorage.getItem(`meeting_protocols_${displayedBranchId}`);
+        let meetings = JSON.parse(snapshot || '[]');
         const typeFilter = document.getElementById('filterType').value;
         const dateFrom = document.getElementById('filterDateFrom').value;
         const dateTo = document.getElementById('filterDateTo').value;
@@ -245,7 +267,7 @@
             const actions = row.insertCell(5);
             const viewBtn = document.createElement('button'); viewBtn.innerHTML = '<i class="fas fa-eye"></i>'; viewBtn.className = 'btn-icon'; viewBtn.title = 'Просмотр'; viewBtn.setAttribute('aria-label', 'Просмотр протокола'); viewBtn.onclick = () => window.location.href = `meeting-protocol.htm?view=${encodeURIComponent(m.id)}`;
             const editBtn = document.createElement('button'); editBtn.innerHTML = '<i class="fas fa-edit"></i>'; editBtn.className = 'btn-icon'; editBtn.title = 'Редактировать'; editBtn.setAttribute('aria-label', 'Редактировать протокол'); editBtn.onclick = () => window.location.href = `meeting-protocol.htm?edit=${encodeURIComponent(m.id)}`;
-            const deleteBtn = document.createElement('button'); deleteBtn.innerHTML = '<i class="fas fa-trash-alt"></i>'; deleteBtn.className = 'btn-icon'; deleteBtn.style.color = '#dc2626'; deleteBtn.title = 'Удалить'; deleteBtn.onclick = () => { if(confirm('Удалить протокол? Связанные поручения в реестре останутся.')) { let ms = getMeetings(); ms = ms.filter(p => p.id !== m.id); localStorage.setItem(`meeting_protocols_${currentBranchId}`, JSON.stringify(ms)); loadMeetings(); } };
+            const deleteBtn = document.createElement('button'); deleteBtn.innerHTML = '<i class="fas fa-trash-alt"></i>'; deleteBtn.className = 'btn-icon'; deleteBtn.style.color = '#dc2626'; deleteBtn.title = 'Удалить'; deleteBtn.onclick = () => deleteMeeting(m.id, displayedBranchId, snapshot);
             actions.appendChild(viewBtn);
             actions.appendChild(editBtn);
             actions.appendChild(deleteBtn);

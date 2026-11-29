@@ -77,6 +77,24 @@ test('meeting view displays the saved protocol without modifying tasks or other 
    assert.equal(await page.locator('#saveProtocolBtn').isDisabled(),true);
    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('meeting_protocols_default')).length),2);
    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('tasks_registry_default')).length),2);
+   // A stale list must not delete an externally changed record; duplicates are refused too.
+   await page.goto(base+'/scm-platform/meetings-list.html');
+   const stale=await page.evaluate(()=>localStorage.getItem('meeting_protocols_default'));
+   const changed=await page.evaluate(()=>{const rows=JSON.parse(localStorage.getItem('meeting_protocols_default'));rows[0].agenda='Внешнее изменение';const value=JSON.stringify(rows);localStorage.setItem('meeting_protocols_default',value);return value;});
+   page.on('dialog',acceptDialogs);
+   await page.getByRole('button',{name:'Удалить протокол'}).first().click();
+   assert.equal(await page.evaluate(()=>localStorage.getItem('meeting_protocols_default')),changed);
+   assert.notEqual(changed,stale);
+   await page.evaluate(seed=>localStorage.setItem('meeting_protocols_default',JSON.stringify([seed,seed])),seed);
+   await page.reload();
+   await page.getByRole('button',{name:'Удалить протокол'}).first().click();
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('meeting_protocols_default')).length),2);
+   await page.evaluate(seed=>localStorage.setItem('meeting_protocols_default',JSON.stringify([seed])),seed);
+   await page.reload();
+   await page.getByRole('button',{name:'Удалить протокол'}).click();
+   assert.equal(await page.evaluate(()=>localStorage.getItem('meeting_protocols_default')),'[]');
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('tasks_registry_default')).length),2);
+   page.off('dialog',acceptDialogs);
    await context.close();
   }
  } finally {if(browser)await browser.close();await new Promise(r=>server.close(r));}
