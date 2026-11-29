@@ -64,3 +64,11 @@ test('digital warehouse scenarios define model, cohort and financial limits',()=
  assert(n.includes('не равна подтверждённой экономии денег'));assert(n.includes('не наступает'));assert(a.includes('расчёт мощности, а не работающий цифровой двойник'));assert(g.includes('зарезервировать оба полностью нельзя'));
  assert.equal(240000/(100000-40000),4);assert.equal(2*8,16);assert.equal(100-20-10,70);
 });
+
+test('retail distribution and partner continuity distinguish evidence and assumptions',()=>{
+ const wiki=fs.readFileSync('wiki.html','utf8');
+ for(const [file,id] of [['scm-practical-guides.html','retail-distribution-center'],['scm-network-operations.html','retail-fmcg-last-mile'],['scm-reading-practice.html','partner-cyber-continuity']]) {assert(fs.readFileSync(file,'utf8').includes(`id="${id}"`));assert(wiki.includes(`${file}#${id}`));}
+ assert(fs.readFileSync('scm-network-operations.html','utf8').includes('не доказательство утраты десяти коробов'));
+ assert(fs.readFileSync('scm-reading-practice.html','utf8').includes('Повторно проводить все 20 нельзя'));
+ assert.equal(60+50-90,20);assert.equal(90/100,.9);assert.equal(20-15,5);
+});
