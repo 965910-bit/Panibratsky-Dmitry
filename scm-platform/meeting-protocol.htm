@@ -138,7 +138,7 @@
             <select id="branchSelector"></select>
         </div>
         <h1>📝 Протокол совещания</h1>
-        <p role="status">Сохранение создаёт новый протокол и поручения по заполненным решениям. После нажатия проверьте результат в реестрах до повторного создания: запись нескольких разделов не является единой транзакцией. Просмотр сохранённого протокола доступен без изменения данных. Редактирование временно приостановлено; старые записи и поручения не изменяются.</p>
+        <p role="status">Сохранение создаёт новый протокол и поручения по заполненным решениям. После нажатия проверьте результат в реестрах до повторного создания: запись нескольких разделов не является единой транзакцией. Изменение протокола не изменяет и не создаёт поручения: сверяйте их вручную. Просмотр доступен без изменения данных.</p>
 
         <div class="tabs">
             <button class="tab active" data-type="operational">Оперативное совещание (логистика/закупки)</button>
@@ -391,11 +391,16 @@
     }
 
     let protocolSaveLocked = false;
+    let protocolEditContext = null;
     function saveProtocol() {
         if (protocolSaveLocked) return;
         const params = new URLSearchParams(window.location.search);
-        if (params.has('edit') || params.has('view')) {
-            alert('Сохранение существующего протокола временно приостановлено; записи и поручения не изменены.');
+        if (params.has('view')) {
+            alert('Режим просмотра: записи и поручения не изменены.');
+            return;
+        }
+        if (params.has('edit')) {
+            saveEditedProtocol(params);
             return;
         }
         // Storage writes to protocol, registry and planner are separate and can fail partway.
@@ -450,6 +455,52 @@
         alert(`Протокол сохранён. Создано поручений: ${createdCount}. Для нового протокола откройте новую форму.`);
         } catch (error) {
             alert('Сохранение прервано: протокол или часть поручений могли уже записаться. Проверьте оба реестра и планер до повторного создания; эта форма заблокирована.');
+        }
+    }
+
+    function saveEditedProtocol(params) {
+        const context = protocolEditContext;
+        if (!context || !params.get('edit') || params.getAll('edit').length !== 1 || params.get('edit') !== context.id || params.has('view')) {
+            alert('Протокол не загружен для изменения; данные не изменены.');
+            return;
+        }
+        if (!document.getElementById('meetingDate').value) {
+            alert('Укажите дату совещания.');
+            return;
+        }
+        if (!confirm('Изменить только протокол? Существующие поручения и планер не изменятся; сверьте их вручную.')) return;
+        protocolSaveLocked = true;
+        document.getElementById('saveProtocolBtn').disabled = true;
+        try {
+            const key = `meeting_protocols_${context.branchId}`;
+            const raw = localStorage.getItem(key);
+            if (getCurrentBranch() !== context.branchId || raw !== context.raw) {
+                alert('Реестр или выбранная бизнес-единица изменились после открытия. Сохранение отменено; откройте протокол заново.');
+                return;
+            }
+            const protocols = JSON.parse(raw);
+            if (!Array.isArray(protocols) || protocols.filter(p => p && p.id === context.id).length !== 1) throw new Error('ambiguous protocol');
+            const index = protocols.findIndex(p => p && p.id === context.id);
+            const updated = { ...protocols[index],
+                type: meetingType,
+                date: document.getElementById('meetingDate').value,
+                time: document.getElementById('meetingTime').value,
+                place: document.getElementById('meetingPlace').value,
+                chairperson: document.getElementById('chairperson').value,
+                secretary: document.getElementById('secretary').value,
+                attendees: document.getElementById('attendees').value,
+                agenda: document.getElementById('agenda').value,
+                criticalIssues, decisions,
+                updatedAt: new Date().toISOString()
+            };
+            if (meetingType === 'sop') {
+                for (const field of ['salesForecast', 'productionCapacity', 'inventoryManagement', 'financialPlan', 'balancedPlan']) updated[field] = document.getElementById(field).value;
+            }
+            protocols[index] = updated;
+            localStorage.setItem(key, JSON.stringify(protocols));
+            alert('Протокол обновлён. Поручения и планер не изменены; проверьте их вручную.');
+        } catch (error) {
+            alert('Не удалось подтвердить сохранение протокола. Проверьте реестр до повторного изменения; поручения и планер этим действием не изменялись.');
         }
     }
 
@@ -508,9 +559,14 @@
 
     function loadProtocolForEdit(protocolId) {
         const protocolsKey = `meeting_protocols_${currentBranchId}`;
-        const protocols = JSON.parse(localStorage.getItem(protocolsKey) || '[]');
-        const protocol = protocols.find(p => p.id === protocolId);
-        if (!protocol) return false;
+        const raw = localStorage.getItem(protocolsKey);
+        let protocols;
+        try { protocols = JSON.parse(raw); } catch (error) { return false; }
+        if (!Array.isArray(protocols)) return false;
+        const matching = protocols.filter(p => p && p.id === protocolId);
+        if (matching.length !== 1) return false;
+        const protocol = matching[0];
+        protocolEditContext = { id: protocolId, branchId: currentBranchId, raw };
         document.getElementById('meetingDate').value = protocol.date;
         document.getElementById('meetingTime').value = protocol.time || '';
         document.getElementById('meetingPlace').value = protocol.place || '';
@@ -552,14 +608,22 @@
             document.getElementById('openTasksContainer').textContent = 'Текущий реестр поручений не является снимком на дату совещания; откройте реестр отдельно.';
             document.getElementById('branchSelector').disabled = true;
             document.querySelectorAll('#protocolForm input, #protocolForm textarea, #protocolForm select, #addCriticalIssueBtn, #addDecisionBtn, #refreshOpenTasksBtn, #saveProtocolBtn').forEach(el => { el.disabled = true; });
-            if (!viewId || urlParams.has('edit') || !loadProtocolForEdit(viewId)) {
+            if (!viewId || urlParams.getAll('view').length !== 1 || urlParams.has('edit') || !loadProtocolForEdit(viewId)) {
                 document.getElementById('protocolForm').hidden = true;
                 alert('Протокол не найден в выбранной бизнес-единице; данные не изменены.');
                 return;
             }
             // Dynamic decision controls are rendered during loading.
             document.querySelectorAll('#protocolForm input, #protocolForm textarea, #protocolForm select, .tabs button, .delete-issue, .delete-decision').forEach(el => { el.disabled = true; });
-        } else if (editId) loadProtocolForEdit(editId);
+        } else if (urlParams.has('edit')) {
+            document.getElementById('branchSelector').disabled = true;
+            document.getElementById('openTasksContainer').textContent = 'Текущий реестр поручений не является снимком на дату совещания; откройте реестр отдельно.';
+            if (!editId || urlParams.getAll('edit').length !== 1 || !loadProtocolForEdit(editId)) {
+                document.getElementById('protocolForm').hidden = true;
+                alert('Протокол не найден или неоднозначен в выбранной бизнес-единице; данные не изменены.');
+                return;
+            }
+        }
     }
     init();
 })();

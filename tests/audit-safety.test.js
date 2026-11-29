@@ -108,20 +108,20 @@ test('inline application scripts parse', () => {
   }
 });
 
-test('meeting protocol blocks legacy edit and view saves without writing records or tasks', () => {
+test('meeting protocol blocks uninitialized edit and view saves without writing records or tasks', () => {
   const source=fs.readFileSync('scm-platform/meeting-protocol.htm','utf8');
   const list=page('meetings-list');
   assert.match(list,/viewBtn\.onclick.*meeting-protocol\.htm\?view=/);
   assert.match(source,/protocolForm'\)\.hidden = true/);
   assert.match(source,/branchSelector'\)\.disabled = true/);
-  assert.match(list,/editBtn\.disabled = true/);
+  assert.match(list,/editBtn\.onclick.*meeting-protocol\.htm\?edit=/);
   assert.match(source,/type="button" class="delete-issue btn-icon"/);
   assert.match(source,/type="button" class="delete-decision btn-icon"/);
   for(const search of ['?edit=old','?view=old','?edit=']) {
     const localStorage=storage({meeting_protocols_default:'[{"id":"old"}]',tasks_registry_default:'[{"id":"old"}]'}),alerts=[];
     const ctx={window:{location:{search}},URLSearchParams,localStorage,alert:s=>alerts.push(s)};vm.createContext(ctx);
-    vm.runInContext('let protocolSaveLocked=false;\n'+extract(source,'saveProtocol'),ctx);
-    ctx.saveProtocol();assert.deepEqual(localStorage.writes,[]);assert.match(alerts[0],/приостановлено/);
+    vm.runInContext('let protocolSaveLocked=false, protocolEditContext=null;\n'+extract(source,'saveEditedProtocol')+'\n'+extract(source,'saveProtocol'),ctx);
+    ctx.saveProtocol();assert.deepEqual(localStorage.writes,[]);assert.match(alerts[0],/не изменены/);
   }
 });
 
@@ -137,5 +137,23 @@ test('meeting creation locks after success or partial failure and never silently
     assert.equal(nodes.get('saveProtocolBtn').disabled,true);
     assert.match(alerts[0],fail?/могли уже записаться/:/Протокол сохранён/);
     assert.equal(alerts.length,1);
+  }
+});
+
+test('meeting edit updates one protocol only and refuses a stale registry', () => {
+  const source=fs.readFileSync('scm-platform/meeting-protocol.htm','utf8');
+  for(const stale of [false,true]) {
+    const original=JSON.stringify([{id:'saved',type:'operational',date:'2025-01-01',createdAt:'old',extra:'keep'}]);
+    const changed=JSON.stringify([{id:'saved',date:'2025-01-01',extra:'other'}]);
+    const localStorage=storage({meeting_protocols_default:stale?changed:original,tasks_registry_default:'[{"id":"task"}]',scm_planner_tasks_v5_default:'{"old":[]}'});
+    const nodes=new Map([['meetingDate',{value:'2025-01-02'}],['agenda',{value:'new'}]]),alerts=[];
+    const document={getElementById:id=>{if(!nodes.has(id))nodes.set(id,{value:'',disabled:false});return nodes.get(id);}};
+    const ctx={localStorage,document,alert:x=>alerts.push(x),confirm:()=>true,getCurrentBranch:()=>'default',Date};vm.createContext(ctx);
+    ctx.snapshot=original;
+    vm.runInContext("let protocolSaveLocked=false,protocolEditContext={id:'saved',branchId:'default',raw:snapshot},meetingType='operational',criticalIssues=[],decisions=[];\n"+extract(source,'saveEditedProtocol'),ctx);
+    ctx.saveEditedProtocol(new URLSearchParams('edit=saved'));
+    if(stale){assert.deepEqual(localStorage.writes,[]);assert.equal(localStorage.getItem('meeting_protocols_default'),changed);assert.match(alerts[0],/изменились/);}
+    else {const rows=JSON.parse(localStorage.getItem('meeting_protocols_default'));assert.equal(rows.length,1);assert.equal(rows[0].id,'saved');assert.equal(rows[0].createdAt,'old');assert.equal(rows[0].extra,'keep');assert.equal(rows[0].agenda,'new');assert.deepEqual(localStorage.writes,['meeting_protocols_default']);}
+    assert.equal(localStorage.getItem('tasks_registry_default'),'[{"id":"task"}]');assert.equal(localStorage.getItem('scm_planner_tasks_v5_default'),'{"old":[]}');
   }
 });
