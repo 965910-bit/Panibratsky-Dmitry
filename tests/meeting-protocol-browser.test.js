@@ -24,7 +24,7 @@ test('meeting view displays the saved protocol without modifying tasks or other 
    await page.evaluate(seed=>{localStorage.setItem('meeting_protocols_default',JSON.stringify([seed]));localStorage.setItem('tasks_registry_default','[{"id":"existing","text":"Задача","status":"new"}]');localStorage.setItem('scm_planner_tasks_v5_default','{"old":[]}');localStorage.setItem('meeting_protocols_other','[{"id":"other"}]');},seed);
    await page.reload();
    const before=await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(meeting_protocols|tasks_registry|scm_planner_tasks_v5)_/.test(k))));
-   assert.equal(await page.getByRole('button',{name:'Редактирование временно недоступно'}).isDisabled(),true);
+   assert.equal(await page.getByRole('button',{name:'Редактировать протокол'}).isEnabled(),true);
    await page.getByRole('button',{name:'Просмотр протокола'}).click();
    assert.match(page.url(),/meeting-protocol\.htm\?view=saved/);
    assert.equal(await page.locator('#agenda').inputValue(),seed.agenda);
@@ -41,6 +41,30 @@ test('meeting view displays the saved protocol without modifying tasks or other 
    await page.goto(base+'/scm-platform/meeting-protocol.htm?view=missing');
    assert.equal(await page.locator('#protocolForm').isHidden(),true);
    assert.deepEqual(await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(meeting_protocols|tasks_registry|scm_planner_tasks_v5)_/.test(k)))),before);
+   await page.goto(base+'/scm-platform/meetings-list.html');
+   await page.getByRole('button',{name:'Редактировать протокол'}).click();
+   assert.equal(await page.locator('#branchSelector').isDisabled(),true);
+   await page.locator('#agenda').fill('Изменённая повестка');
+   const acceptDialogs=d=>d.accept();page.on('dialog',acceptDialogs);
+   await page.locator('#saveProtocolBtn').click();
+   const updated=await page.evaluate(()=>JSON.parse(localStorage.getItem('meeting_protocols_default')));
+   assert.equal(updated.length,1); assert.equal(updated[0].id,'saved'); assert.equal(updated[0].agenda,'Изменённая повестка');
+   assert.equal(updated[0].salesForecast,'Прогноз');
+   assert.equal(await page.locator('#saveProtocolBtn').isDisabled(),true);
+   page.off('dialog',acceptDialogs);
+   assert.equal(await page.evaluate(()=>localStorage.getItem('tasks_registry_default')),before.tasks_registry_default);
+   assert.equal(await page.evaluate(()=>localStorage.getItem('scm_planner_tasks_v5_default')),before.scm_planner_tasks_v5_default);
+   // An external change after opening causes a conflict and no overwrite.
+   await page.goto(base+'/scm-platform/meeting-protocol.htm?edit=saved');
+   await page.locator('#agenda').fill('Устаревшая правка');
+   const concurrent=JSON.stringify([{...updated[0],agenda:'Из другой вкладки'}]);
+   await page.evaluate(v=>localStorage.setItem('meeting_protocols_default',v),concurrent);
+   page.on('dialog',acceptDialogs);
+   await page.locator('#saveProtocolBtn').click();
+   page.off('dialog',acceptDialogs);
+   assert.equal(await page.evaluate(()=>localStorage.getItem('meeting_protocols_default')),concurrent);
+   assert.equal(await page.evaluate(()=>localStorage.getItem('tasks_registry_default')),before.tasks_registry_default);
+   assert.equal(await page.locator('#saveProtocolBtn').isDisabled(),true);
    // Simulate a failure writing the planner after the protocol and task registry were saved.
    await page.goto(base+'/scm-platform/meeting-protocol.htm');
    await page.locator('#addDecisionBtn').click();
