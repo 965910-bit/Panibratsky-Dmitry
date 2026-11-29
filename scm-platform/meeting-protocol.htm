@@ -516,6 +516,7 @@
         });
         const logoUrl = 'assets/LargeTile.scale-200.png';
         const printWindow = window.open('', '_blank');
+        if (!printWindow) { alert('Окно печати заблокировано браузером. Разрешите его и попробуйте снова.'); return; }
         printWindow.document.write(`
             <!DOCTYPE html>
             <html><head><meta charset="UTF-8"><title>Протокол совещания SCM</title>
@@ -545,12 +546,33 @@
         `);
         printWindow.document.close();
     };
+    function buildProtocolEmailText() {
+        const value = id => document.getElementById(id).value || '—';
+        const lines = [
+            'Протокол совещания SCM',
+            `Тип: ${meetingType === 'sop' ? 'S&OP' : 'Оперативное'}`,
+            `Дата: ${value('meetingDate')}`, `Время: ${value('meetingTime')}`,
+            `Место / ссылка: ${value('meetingPlace')}`, `Председатель: ${value('chairperson')}`,
+            `Секретарь: ${value('secretary')}`, `Участники: ${value('attendees')}`,
+            `Повестка: ${value('agenda')}`
+        ];
+        if (meetingType === 'operational') {
+            lines.push('Критические проблемы:');
+            if (criticalIssues.length) criticalIssues.forEach(issue => lines.push(`- ${issue}`));
+            else lines.push('—');
+            lines.push('Текущие поручения в реестре не включены: они не являются историческим снимком совещания.');
+        } else {
+            for (const [id, label] of [['salesForecast','Прогноз продаж'],['productionCapacity','Мощности'],['inventoryManagement','Запасы'],['financialPlan','Финансовый план'],['balancedPlan','Сбалансированный план']]) lines.push(`${label}: ${value(id)}`);
+        }
+        lines.push('Решения:');
+        if (!decisions.length) lines.push('—');
+        decisions.forEach((d, i) => lines.push(`${i+1}. Слушали: ${d.listened || '—'}; выступили: ${d.spoke || '—'}; постановили: ${d.decided || '—'}; ответственный: ${d.assignee || '—'}; срок: ${d.dueDate || '—'}`));
+        return lines.join('\n');
+    }
     window.sendProtocolByEmail = function() {
-        const mainContent = document.querySelector('.main-content');
-        if (!mainContent) return;
-        const text = mainContent.innerText;
+        if (!confirm('Открыть почтовую программу с текущим содержимым формы? Проверьте адресата и конфиденциальные данные перед отправкой. Длинный текст может не поддерживаться почтовой программой.')) return;
         const subject = encodeURIComponent('Протокол совещания SCM');
-        const body = encodeURIComponent(`Добрый день!\n\n${text}\n\n--\nСгенерировано автоматически.`);
+        const body = encodeURIComponent(buildProtocolEmailText());
         window.location.href = `mailto:?subject=${subject}&body=${body}`;
     };
     document.getElementById('saveProtocolBtn').addEventListener('click', saveProtocol);
