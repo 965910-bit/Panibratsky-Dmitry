@@ -180,12 +180,12 @@
                 Показатель зависит от периода, состава запаса и расходов; универсального порога «хорошо» нет. Он не является чистой доходностью капитала.
             </div>
             <div class="calc-group">
-                <label>Валовая прибыль за период (руб):</label>
-                <input type="number" id="gmroi_profit" placeholder="например 500000">
-                <label>Средний остаток в закупочных ценах (руб):</label>
-                <input type="number" id="gmroi_avg_stock" placeholder="например 250000">
-                <button id="calc_gmroi">Рассчитать GMROI</button>
-                <div id="gmroi_result" class="calc-result"></div>
+                <label for="gmroi_profit">Валовая прибыль за период (руб):</label>
+                <input type="number" step="any" id="gmroi_profit" placeholder="например 500000">
+                <label for="gmroi_avg_stock">Средний остаток в закупочных ценах (руб):</label>
+                <input type="number" step="any" id="gmroi_avg_stock" placeholder="например 250000">
+                <button id="calc_gmroi" type="button" disabled>Рассчитать GMROI</button>
+                <div id="gmroi_result" class="calc-result" role="status" aria-live="polite"></div>
             </div>
 
             <h3>⏳ 1.3. Глубина остатка (условные дни покрытия)</h3>
@@ -194,12 +194,12 @@
             </div>
             <p>Это статический сценарий при постоянном темпе продаж без новых поступлений и изменения спроса; срок не является прогнозом даты исчерпания. При нулевых продажах показатель не определён, а отсутствие продаж может быть связано с дефицитом.</p>
             <div class="calc-group">
-                <label>Доступный остаток (шт):</label>
-                <input type="number" id="depth_stock" placeholder="например 100">
-                <label>Средние продажи в день (шт):</label>
-                <input type="number" id="depth_sales_per_day" placeholder="например 5">
-                <button id="calc_depth">Рассчитать глубину</button>
-                <div id="depth_result" class="calc-result"></div>
+                <label for="depth_stock">Доступный остаток (шт):</label>
+                <input type="number" step="any" min="0" id="depth_stock" placeholder="например 100">
+                <label for="depth_sales_per_day">Средние продажи в день (шт):</label>
+                <input type="number" step="any" id="depth_sales_per_day" placeholder="например 5">
+                <button id="calc_depth" type="button" disabled>Рассчитать глубину</button>
+                <div id="depth_result" class="calc-result" role="status" aria-live="polite"></div>
             </div>
         </div>
 
@@ -245,19 +245,19 @@
             <h2>5. Мотивация закупщиков (на основе глубины остатка)</h2>
             <p><strong>Только учебная схема:</strong> произвольные веса 50%, 40% и 10% демонстрируют арифметику и не являются рекомендацией для начисления премии. Обнуление остатков само по себе может стимулировать дефицит; учитывать нужно доступность, качество, соблюдение безопасности и факторы вне контроля закупщика. Реальные условия согласуются с работниками, финансами и кадровой службой согласно применимым правилам.</p>
             <div class="formula">
-                Премия = (Макс_премия × 50% × (1 – %невып_обнуление)) + (Макс_премия × 40% × (1 – %невып_мертвый)) + (Макс_премия × 10% × коэф_снижения_затрат)
+                Учебная сумма = (Макс_премия × 50% × (1 − доля_невып_обнуление)) + (Макс_премия × 40% × (1 − доля_невып_мертвый)) + (Макс_премия × 10% × коэф_снижения_затрат)
             </div>
             <div class="calc-group">
-                <label>Максимальная премия (руб):</label>
-                <input type="number" id="mot_bonus" placeholder="70000">
-                <label>% невыполнения по обнулению (0..1):</label>
-                <input type="number" id="mot_obn" step="0.01" placeholder="0.23">
-                <label>% невыполнения по мёртвому запасу (0..1):</label>
-                <input type="number" id="mot_mert" step="0.01" placeholder="0.13">
-                <label>Коэффициент снижения затрат (0..1):</label>
-                <input type="number" id="mot_cost" step="0.01" placeholder="1.0">
-                <button id="calc_motivation">Рассчитать премию</button>
-                <div id="mot_result" class="calc-result"></div>
+                <label for="mot_bonus">Максимальная премия (руб):</label>
+                <input type="number" step="any" min="0" id="mot_bonus" placeholder="70000">
+                <label for="mot_obn">Доля невыполнения по обнулению (0..1):</label>
+                <input type="number" id="mot_obn" step="any" min="0" max="1" placeholder="0.23">
+                <label for="mot_mert">Доля невыполнения по мёртвому запасу (0..1):</label>
+                <input type="number" id="mot_mert" step="any" min="0" max="1" placeholder="0.13">
+                <label for="mot_cost">Коэффициент снижения затрат (0..1):</label>
+                <input type="number" id="mot_cost" step="any" min="0" max="1" placeholder="1.0">
+                <button id="calc_motivation" type="button" disabled>Рассчитать учебную сумму</button>
+                <div id="mot_result" class="calc-result" role="status" aria-live="polite"></div>
             </div>
             <p>Названия и определения показателей, период, источники, ограничения и порядок рассмотрения исключений необходимо определить до применения. Пример ниже не назначает работнику премию и не подменяет договорённости об оплате труда.</p>
         </div>
@@ -284,47 +284,60 @@
 </div>
 
 <script>
-    // GMROI калькулятор
+    for (const id of ['calc_gmroi', 'calc_depth', 'calc_motivation']) document.getElementById(id).disabled = false;
+    // Reject incomplete, non-finite and underflowed inputs instead of silently converting them to zero.
+    function readFinite(id) {
+        const raw = document.getElementById(id).value.trim();
+        if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) return null;
+        const value = Number(raw);
+        if (!Number.isFinite(value) || (value === 0 && /[1-9]/.test(raw.split(/[eE]/)[0]))) return null;
+        return value;
+    }
+    // A decimal distinct from one may collapse to 1 in binary floating point.
+    function exactOne(raw) {
+        const parts = raw.trim().replace(/^\+/, '').toLowerCase().split('e');
+        const mantissa = parts[0].split('.');
+        let digits = (mantissa[0] + (mantissa[1] || '')).replace(/^0+/, '');
+        const trailing = (digits.match(/0+$/) || [''])[0].length;
+        digits = digits.slice(0, digits.length - trailing);
+        const exponent = Number(parts[1] || 0) - (mantissa[1] || '').length + trailing;
+        return digits === '1' && exponent === 0;
+    }
+    function coefficient(id) {
+        const value = readFinite(id);
+        if (value === null || value < 0 || value > 1 || (value === 1 && !exactOne(document.getElementById(id).value))) return null;
+        return value;
+    }
+    function displayNumber(value, decimals) {
+        return value !== 0 && Number(value.toFixed(decimals)) === 0 ? value.toExponential(3) : value.toFixed(decimals);
+    }
+    function divide(numerator, denominator) {
+        const result = numerator / denominator;
+        return Number.isFinite(result) && (numerator === 0 || result !== 0) ? result : null;
+    }
     document.getElementById('calc_gmroi').addEventListener('click', () => {
-        const profit = parseFloat(document.getElementById('gmroi_profit').value);
-        const avgStock = parseFloat(document.getElementById('gmroi_avg_stock').value);
-        if (Number.isFinite(profit) && Number.isFinite(avgStock) && avgStock > 0 && Number.isFinite(profit / avgStock)) {
-            const gmroi = profit / avgStock;
-            document.getElementById('gmroi_result').innerHTML = `GMROI = ${gmroi.toFixed(2)} за выбранный период. Оцените результат в контексте товара и затрат.`;
-        } else {
-            document.getElementById('gmroi_result').innerHTML = 'Введите корректные значения';
-        }
+        const profit = readFinite('gmroi_profit'), avg = readFinite('gmroi_avg_stock');
+        const result = profit !== null && avg !== null && avg > 0 ? divide(profit, avg) : null;
+        document.getElementById('gmroi_result').textContent = result === null ? 'Введите корректные конечные значения: средний запас должен быть больше нуля.' : `GMROI = ${displayNumber(result, 2)} за выбранный период. Оцените результат в контексте товара и затрат.`;
     });
-
-    // Глубина остатка
     document.getElementById('calc_depth').addEventListener('click', () => {
-        const stock = parseFloat(document.getElementById('depth_stock').value);
-        const salesPerDay = parseFloat(document.getElementById('depth_sales_per_day').value);
-        if (Number.isFinite(stock) && stock >= 0 && Number.isFinite(salesPerDay) && salesPerDay > 0 && Number.isFinite(stock / salesPerDay)) {
-            const depth = stock / salesPerDay;
-            document.getElementById('depth_result').innerHTML = `Условное покрытие: ${depth.toFixed(1)} дней при постоянных продажах и без поступлений.`;
-        } else {
-            document.getElementById('depth_result').innerHTML = 'Введите корректные значения';
-        }
+        const stock = readFinite('depth_stock'), sales = readFinite('depth_sales_per_day');
+        const result = stock !== null && stock >= 0 && sales !== null && sales > 0 ? divide(stock, sales) : null;
+        document.getElementById('depth_result').textContent = result === null ? 'Введите корректные конечные значения: остаток неотрицателен, продажи больше нуля.' : `Условное покрытие: ${displayNumber(result, 1)} дней при постоянных продажах и без поступлений.`;
     });
-
-    // Мотивация закупщиков
     document.getElementById('calc_motivation').addEventListener('click', () => {
-        let maxBonus = parseFloat(document.getElementById('mot_bonus').value);
-        let obn = parseFloat(document.getElementById('mot_obn').value);
-        let mert = parseFloat(document.getElementById('mot_mert').value);
-        let costCoef = parseFloat(document.getElementById('mot_cost').value);
-
-        if (![maxBonus, obn, mert, costCoef].every(Number.isFinite) || maxBonus < 0 || [obn, mert, costCoef].some(x => x < 0 || x > 1)) {
-            document.getElementById('mot_result').textContent = 'Введите неотрицательную премию и все три коэффициента от 0 до 1.';
-            return;
+        const maxBonus = readFinite('mot_bonus'), obn = coefficient('mot_obn'), mert = coefficient('mot_mert'), cost = coefficient('mot_cost');
+        const output = document.getElementById('mot_result');
+        if (maxBonus === null || maxBonus < 0 || [obn, mert, cost].includes(null)) {
+            output.textContent = 'Введите неотрицательную сумму и все три коэффициента от 0 до 1.'; return;
         }
-
-        const part1 = maxBonus * 0.5 * (1 - obn);
-        const part2 = maxBonus * 0.4 * (1 - mert);
-        const part3 = maxBonus * 0.1 * costCoef;
-        const total = part1 + part2 + part3;
-        document.getElementById('mot_result').innerHTML = `Учебный результат = ${total.toFixed(2)} руб. (части: обнуление ${part1.toFixed(2)}, мёртвый запас ${part2.toFixed(2)}, снижение затрат ${part3.toFixed(2)})`;
+        const factors = [0.5 * (1 - obn), 0.4 * (1 - mert), 0.1 * cost];
+        const parts = factors.map(f => maxBonus * f);
+        const total = parts.reduce((a, b) => a + b, 0);
+        if ((cost !== 0 && factors[2] === 0) || !Number.isFinite(total) || parts.some((p, i) => !Number.isFinite(p) || (maxBonus !== 0 && factors[i] !== 0 && p === 0))) {
+            output.textContent = 'Результат вне допустимого численного диапазона.'; return;
+        }
+        output.textContent = `Учебный результат = ${displayNumber(total, 2)} руб. (части: обнуление ${displayNumber(parts[0], 2)}, мёртвый запас ${displayNumber(parts[1], 2)}, снижение затрат ${displayNumber(parts[2], 2)})`;
     });
 </script>
 </body>
