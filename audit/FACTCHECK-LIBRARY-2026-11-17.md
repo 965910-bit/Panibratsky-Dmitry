@@ -53,3 +53,8 @@
 ## Планирование ворот: событийные данные и пилот
 
 Материал о воротах дополнен разбором визита и пилота на основе открытых работ MIT: [David O. Jackson, 2005](https://dspace.mit.edu/bitstream/handle/1721.1/34853/63199983-MIT.pdf?sequence=2&isAllowed=y) и [Mei Qing Zhang, Adam Buttgenbach, 2020](https://dspace.mit.edu/bitstream/handle/1721.1/126383/scm2020-buttgenbach-utilization-of-the-american-truck-driver.pdf?sequence=1&isAllowed=y). Числа примера самостоятельные; результаты источников не перенесены как нормы. Оплата простоя и применимые требования зависят от договора и юрисдикции.
+
+
+## Выборочная проверка документов, SLA и пересчёта
+
+Уточнены определения Documentation Accuracy, Total Supply Chain Cost, Supplier On-Time Delivery, Defect Rate и пяти SLA-показателей; синхронизированы четыре имеющиеся карточки платформы. Бессодержательное обобщение о нормативных минутах и часах ответа удалено. Источники: [APQC: документация](https://www.apqc.org/what-we-do/benchmarking/open-standards-benchmarking/measures/sales-order-accurate-documentation), [согласованный срок поставщика](https://www.apqc.org/what-we-do/benchmarking/open-standards-benchmarking/measures/percentage-supplier-time-delivery), [исходный запрос](https://www.apqc.org/what-we-do/benchmarking/open-standards-benchmarking/measures/percentage-supplier-orders-received), [затраты SCM](https://www.apqc.org/resources/benchmarking/open-standards-benchmarking/measures/total-supply-chain-management-cost). Руководство по пересчёту дополнено по [GAO](https://www.gao.gov/assets/gao-02-447g.pdf) и описанию [исследования MIT](https://dspace.mit.edu/entities/publication/cc584a6f-d384-46ab-8f1f-64ce8b318d7e); нормы конкретного учреждения не обобщаются. Это выборочный проход, не полный аудит.

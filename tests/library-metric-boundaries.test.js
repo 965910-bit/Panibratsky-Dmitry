@@ -23,3 +23,12 @@ test('intersection of perfect conditions is not the product of marginal rates',(
  assert.equal(correlated.filter(x=>x.on&&x.full).length/correlated.length,.5);
  assert.equal(correlated.filter(x=>x.on).length/correlated.length*correlated.filter(x=>x.full).length/correlated.length,.25);
 });
+
+
+test('selected SLA and supplier metrics identify comparable cohorts and unresolved cases',()=>{
+ const main=fs.readFileSync('library.html','utf8'),platform=fs.readFileSync('scm-platform/library.html','utf8'),guide=fs.readFileSync('scm-practical-guides.html','utf8');
+ for(const text of ['не объявляйте правильным','по последней согласованной дате','Отгрузка не доказывает полной приёмки','по которым попытка ещё не состоялась','автоуведомление, ответ и решение проблемы','универсального срока для категории сервиса нет','несколько дефектов одной единицы']) assert(main.toLowerCase().includes(text.toLowerCase()),text);
+ for(const text of ['исходная и пересогласованная даты','несколько дефектов одной единицы','исключите двойной счёт']) assert(platform.includes(text),text);
+ for(const text of ['слепом пересчёте','отсечения','https://www.gao.gov/assets/gao-02-447g.pdf','под триггер']) assert(guide.includes(text),text);
+ assert.equal(95/100*100,95);assert.equal(18/20*100,90);assert.equal(48/50*100,96);assert.equal((10+30)/2,20);
+});
