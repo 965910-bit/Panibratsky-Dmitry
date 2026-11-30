@@ -6,8 +6,12 @@ const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('playwright-core');
 const root=path.resolve(__dirname,'..'),chrome=process.env.CHROME_PATH;
 if(!chrome)throw new Error('Set CHROME_PATH');
-const pages=[...fs.readFileSync(path.join(root,'sitemap.xml'),'utf8').matchAll(/<loc>https:\/\/scm-news\.ru\/(.*?)<\/loc>/g)].map(m=>m[1]||'index.html');
-test('sitemap pages fit mobile, tablet and desktop viewport without document overflow',async()=>{
+// Include public pages AND intentionally noindex local tools, not just the sitemap.
+// Search-engine ownership verification files are plain text and have no UI.
+const rootPages=fs.readdirSync(root).filter(name=>name.endsWith('.html')&&!/^(?:google4d160d44d70a9cf5|yandex_108fc8ce05da4c6d)\.html$/.test(name));
+const platformPages=fs.readdirSync(path.join(root,'scm-platform')).filter(name=>name.endsWith('.html')).map(name=>'scm-platform/'+name);
+const pages=[...rootPages,...platformPages].sort();
+test('public pages and local tools fit mobile, tablet and desktop viewport without document overflow',async()=>{
  const server=http.createServer((req,res)=>{
   const p=path.resolve(root,'.'+new URL(req.url,'http://local').pathname);
   if(!p.startsWith(root+path.sep)||!fs.existsSync(p)||!fs.statSync(p).isFile()){res.writeHead(404);return res.end();}
