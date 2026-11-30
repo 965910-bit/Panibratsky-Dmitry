@@ -33,6 +33,20 @@ class Tests(unittest.TestCase):
         self.assertEqual(row['google_canonical'], 'different')
         self.assertNotIn('private', str(row))
 
+    def test_scheduled_and_manual_runs_require_main_and_repository(self):
+        base = {'GITHUB_REF': 'refs/heads/main', 'GITHUB_RUN_ATTEMPT': '1',
+                'GITHUB_REPOSITORY_ID': '1102759388'}
+        for event in ('schedule', 'workflow_dispatch'):
+            with patch.dict(os.environ, {**base, 'GITHUB_EVENT_NAME': event}, clear=True), \
+                 patch.object(m, 'run', return_value=[]) as run:
+                self.assertEqual(m.main(), 1)  # An incomplete result must fail.
+                run.assert_called_once()
+        with patch.dict(os.environ, {**base, 'GITHUB_EVENT_NAME': 'schedule',
+                                    'GITHUB_REF': 'refs/heads/other'}, clear=True), \
+             patch.object(m, 'run') as run:
+            self.assertEqual(m.main(), 1)
+            run.assert_not_called()
+
     def test_rejects_other_url_and_environment(self):
         with self.assertRaises(ValueError):
             m.request('token', 'https://other/', m.SITE)
