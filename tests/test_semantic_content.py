@@ -24,6 +24,14 @@ class SemanticContentTests(unittest.TestCase):
                 if fragment:
                     self.assertRegex(html, r'(?:id|name)=["\']' + re.escape(fragment) + r'["\']')
 
+    def test_research_page_has_descriptive_heading_and_bounded_inventory_example(self):
+        html = (ROOT / 'scm-problems.html').read_text(encoding='utf-8')
+        self.assertIn('Проблемы логистики и склада:', html)
+        self.assertIn('href="#practical-steps"', html)
+        self.assertIn('96%; это не оценка точности всего склада', html)
+        self.assertIn('один пересчёт не доказывает причину или эффект', html)
+        self.assertIn('href="scm-practical-guides.html#inventory-accuracy"', html)
+
     def test_search_answer_pages_keep_formulas_limits_and_internal_links(self):
         expectations = {
             'inventory-turnover-calculator.html': ('среднюю стоимость запаса', 'нулевой себестоимости', 'регулярным наблюдениям'),
