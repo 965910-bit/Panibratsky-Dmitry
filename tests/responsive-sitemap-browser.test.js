@@ -1,5 +1,5 @@
 'use strict';
-// Fixed local sitemap pages only; external services and analytics are blocked.
+// All local UI pages; external services and analytics are blocked.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
