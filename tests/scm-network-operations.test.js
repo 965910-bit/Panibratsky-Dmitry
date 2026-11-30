@@ -399,7 +399,7 @@ test('audit additions give bounded worked examples for five catalog topics', () 
   'service-segmentation':['Как разделить стоимость обслуживания','аренда не изменится','apqc.org/What-Is-Profitability-Analysis'],
   'inventory-centralization':['Сравнение резерва при разных сроках','не 95% fill rate','dspace.mit.edu/handle/1721.1/126496'],
   'process-raci':['Матрица решений при задержке','отдельно, а не обозначают фиктивным I','atlassian.com/work-management/project-management/raci-chart'],
-  'promotion-new-product-forecast':['Проверка промопрогноза по сохранённым версиям','оценивает ошибку к продажам','otexts.com/fpp3/tscv.html']
+  'promotion-new-product-forecast':['Проверка промопрогноза по сохранённым версиям','оценивает ошибку к продажам','otexts.com/fpp3/toolbox.html#sec-tscv']
  };
  for(const [id,terms] of Object.entries(topics)){
   const m=p.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));assert.ok(m,id);for(const t of terms)assert.ok(m[1].includes(t),`${id}: ${t}`);
@@ -523,4 +523,28 @@ test('supplier, operations and takt review examples contain checked boundaries',
  assert.ok(Math.abs(12600/1.1-11454.54545)<.001);
  assert.equal(Math.ceil((30*3+11)/25),5);assert.equal(Math.ceil((40*3+11)/25),6);
  assert.equal(7-2,5);
+});
+
+test('audited examples distinguish logistics facts, open events and assumptions', () => {
+  const page = fs.readFileSync(path.join(root, 'scm-network-operations.html'), 'utf8');
+  for (const [id, heading] of [
+    ['multimodal-handoffs', 'Реестр передач и отсутствующий приём'],
+    ['vehicle-route-planning', 'Одинаковые окна в обоих маршрутах'],
+    ['container-terminal-operations', 'Учебный взвешенный контейнер и два тарифа'],
+    ['investment-business-case', 'Раздельные сценарии денежных потоков'],
+    ['measurement-improvement', 'Качество как ограничение эффекта'],
+  ]) {
+    const section = page.match(new RegExp(`<section class="encyclopedia-start" id="${id}">([\\s\\S]*?)</section>`));
+    assert.ok(section, id);
+    assert.ok(section[1].includes(heading), id);
+  }
+  assert.equal(2 * 100 + 2 * 150, 500);
+  assert.equal(120 - 50 - 60, 10);
+  assert.equal(600 + 280 + 100 + 20, 1000);
+  assert.equal(60 + 50 - 30, 80);
+  assert.equal(50 + 25 + 10 + 15, 100);
+  assert.equal(Math.sqrt(2 * 1000 * 85 / 17), 100);
+  assert.ok(Math.abs(-1.2 + .64 / 1.1 + .94 / 1.1**2 - .1586777) < .00001);
+  assert.equal((7 - 10) - (8 - 9), -2);
+  assert.ok(Math.abs(Math.sqrt(4 * 16 / 100) - .8) < 1e-12);
 });
