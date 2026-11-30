@@ -92,9 +92,11 @@ def main():
     creds = [os.environ.pop(k, '') for k in ('SCM_WM_GOOGLE_CLIENT_ID', 'SCM_WM_GOOGLE_CLIENT_SECRET', 'SCM_WM_GOOGLE_REFRESH_TOKEN')]
     try:
         results = run(creds)
-        for row in results:
-            parts = [f'{key}={value}' for key, value in row.items()]
-            print('::notice title=Google sitemap URL::' + '; '.join(parts))
+        # Actions limits annotations per step; batch rows so every result is retrievable.
+        for offset in range(0, len(results), 10):
+            batch = results[offset:offset + 10]
+            rows = ['; '.join(f'{key}={value}' for key, value in row.items()) for row in batch]
+            print('::notice title=Google sitemap URLs::' + '%0A'.join(rows))
         counts = Counter(r['coverage'] for r in results)
         summary = ','.join(f'{k}:{v}' for k, v in sorted(counts.items()))
         print(f'::notice title=Google full inspection::checked={len(results)}; total={len(URLS)}; coverage={summary}; indexing_requests=0')
