@@ -85,7 +85,7 @@ def run(creds, *, identify=inspect, refresh=refresh_google, call=request):
 
 
 def main():
-    if (os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch' or os.environ.get('GITHUB_REF') != 'refs/heads/main'
+    if (os.environ.get('GITHUB_EVENT_NAME') not in ('workflow_dispatch', 'schedule') or os.environ.get('GITHUB_REF') != 'refs/heads/main'
             or os.environ.get('GITHUB_RUN_ATTEMPT') != '1' or os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388'):
         print('Full inspection blocked.', file=sys.stderr)
         return 1
