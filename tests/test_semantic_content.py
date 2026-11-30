@@ -24,6 +24,13 @@ class SemanticContentTests(unittest.TestCase):
                 if fragment:
                     self.assertRegex(html, r'(?:id|name)=["\']' + re.escape(fragment) + r'["\']')
 
+    def test_knowledge_index_explains_logistics_and_scm_without_collapsing_them(self):
+        html = (ROOT / 'wiki.html').read_text(encoding='utf-8')
+        self.assertIn('Чем логистика отличается от управления цепью поставок?', html)
+        self.assertIn('эти понятия связаны, но не взаимозаменяемы', html)
+        self.assertIn('href="scm-encyclopedia.html#basics"', html)
+        self.assertIn('href="scm-practical-guides.html#replenishment"', html)
+
     def test_research_page_has_descriptive_heading_and_bounded_inventory_example(self):
         html = (ROOT / 'scm-problems.html').read_text(encoding='utf-8')
         self.assertIn('Проблемы логистики и склада:', html)
