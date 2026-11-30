@@ -32,3 +32,11 @@ test('all added destination pages use the existing consent and event handlers',(
   assert.equal((html.match(/src="js\/visitor-events\.js"/g)||[]).length,1,page);
  }
 });
+
+test('homepage links directly to specialist resources and topic catalog',()=>{
+ const html=read('index.html');
+ for(const page of ['scm-topic-catalog.html','scm-network-operations.html','scm-warehouse-equipment.html','scm-procurement-practice.html','scm-flow-practice.html','scm-improvement-practice.html','scm-data-practice.html','scm-future-practice.html','scm-toolkit-guide.html','scm-sustainable-practice.html','scm-reading-practice.html','tools.html','business-plan.html','certificates.html']) {
+  assert.ok(html.includes(`href="${page}"`),page);
+  assert.ok(read('sitemap.xml').includes(`https://scm-news.ru/${page}`),page);
+ }
+});
