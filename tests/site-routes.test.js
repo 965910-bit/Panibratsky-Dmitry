@@ -40,3 +40,16 @@ test('homepage links directly to specialist resources and topic catalog',()=>{
   assert.ok(read('sitemap.xml').includes(`https://scm-news.ru/${page}`),page);
  }
 });
+
+test('current academy role is visible on career page and homepage timeline',()=>{
+ const career=read('career.html'),home=read('index.html'),experience=read('experience.html');
+ for(const html of [career,home,experience]) {
+  assert.match(html,/Академия цепи поставок/);
+  assert.match(html,/Основатель и ведущий эксперт/);
+  assert.match(html,/Август 2025 — настоящее время/);
+ }
+ assert.match(career,/более 50 выпускников программ обучения/);
+ assert.match(career,/более 30 статей и кейсов/);
+ assert.ok(home.indexOf('Август 2025 — настоящее время')<home.indexOf('2024 — 2025'));
+ assert.match(career,/Рассматриваю постоянную руководящую/);
+});
