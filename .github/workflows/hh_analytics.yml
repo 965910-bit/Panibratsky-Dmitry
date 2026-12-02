@@ -6,6 +6,11 @@ on:
     - cron: '0 21 * * 6'
   workflow_dispatch:
     inputs:
+      test_publication_app:
+        description: 'Read-only verification of publication app policy'
+        type: boolean
+        required: false
+        default: false
       capture_to_branch:
         description: 'Save a verified capture to this non-main branch for review'
         type: boolean
@@ -21,6 +26,7 @@ concurrency:
 
 jobs:
   collect-data:
+    if: inputs.test_publication_app != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,3 +70,35 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.publication_token.outputs.token }}
         run: python scripts/publication_pr.py --kind hh
+
+  publication-diagnostic:
+    if: github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.test_publication_app == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create repository-scoped app token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ vars.SCM_PUBLICATION_APP_ID }}
+          private-key: ${{ secrets.SCM_PUBLICATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Verify active protected PR policy without making changes
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          python - <<'PY'
+          import os, sys
+          sys.path.insert(0, 'scripts')
+          from publication_pr import policy
+          try:
+              policy(os.environ['GITHUB_REPOSITORY'])
+          except Exception:
+              print('::error title=HH publication diagnostic::Policy or app access verification failed; no write was attempted.')
+              raise SystemExit(1)
+          print('::notice title=HH publication diagnostic::App can verify active no-bypass protected PR policy; no writes performed.')
+          PY
