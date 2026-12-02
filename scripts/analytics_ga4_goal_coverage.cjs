@@ -28,7 +28,7 @@ async function main(){
    await page.waitForFunction(()=>typeof window.gtag==='function'&&Array.isArray(window.dataLayer),{timeout:20000});
    const count=await page.evaluate(()=>{
     const links=Array.from(document.querySelectorAll('a[href]'));
-    if(links.length>500)throw Error('too many links');
+    if(links.length>1000)throw Error('too many links');
     // Run after the site's delegated handlers, suppressing all navigation/downloads.
     document.addEventListener('click',e=>e.preventDefault());
     for(const link of links)link.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
