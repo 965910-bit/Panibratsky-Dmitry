@@ -32,6 +32,8 @@ test('dashboard filters, missing data and mobile layout', async () => {
     await page.goto('https://scm-news.ru/analytics.html');
     await page.getByText('Доступна одна выборка', {exact:false}).waitFor();
     assert.equal(await page.locator('.kpi-value').first().textContent(), '10');
+    assert.equal(await page.getByRole('heading', {name: 'Требуемый опыт'}).isVisible(), true);
+    assert.equal(await page.locator('.chart-bar').count(), 30);
     const regionCard = page.locator('.dash-layout > section');
     const search = page.getByPlaceholder('Например, Москва');
     await search.fill('сург');
