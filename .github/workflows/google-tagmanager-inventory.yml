@@ -1,0 +1,20 @@
+name: Google Tag Manager read-only inventory
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Count accessible accounts and containers without identifying them
+        env:
+          SCM_GTM_CLIENT_ID: ${{ secrets.SCM_GTM_CLIENT_ID }}
+          SCM_GTM_CLIENT_SECRET: ${{ secrets.SCM_GTM_CLIENT_SECRET }}
+          SCM_GTM_REFRESH_TOKEN: ${{ secrets.SCM_GTM_REFRESH_TOKEN }}
+        run: python3 scripts/google_tagmanager_inventory.py
