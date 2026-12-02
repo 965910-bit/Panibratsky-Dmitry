@@ -2,7 +2,7 @@
 // Diagnostic only: exercise existing links, with navigation and all collection blocked.
 const {chromium}=require('playwright-core');
 const goals=['presentation_download','resume_click_hh','resume_click_zarplata','contact_phone_click','contact_email_click','setka_profile_click','channel_telegram_click','channel_max_click','channel_dzen_click','setka_community_click','setka_channel_click','tenchat_profile_click','interest_book','interest_checklist','checklist_print_click','book_excerpt_click','workbook_excerpt_click','interest_academy','corporate_training_click','interest_guides','interest_articles','interest_projects','interest_experience','interest_expertise','interest_news','interest_calculators','calculator_calculate','interest_diagnostic','diagnostic_start','interest_career'];
-const paths=['/','/about.html','/blog.html','/career.html','/contact.html','/experience.html','/expertise.html','/prompts.html','/trends.html'];
+const paths=['/','/about.html','/blog.html','/career.html','/contact.html','/experience.html','/expertise.html','/prompts.html','/trends.html','/scm-problems.html','/scm-network-operations.html','/scm-warehouse-equipment.html'];
 async function main(){
  if(process.env.GITHUB_EVENT_NAME!=='workflow_dispatch'||process.env.GITHUB_REF!=='refs/heads/main'||process.env.GITHUB_REPOSITORY_ID!=='1102759388')throw Error('blocked');
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
