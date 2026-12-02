@@ -113,16 +113,16 @@ function initDashboard() {
     kpi(kpis, 'Уникальных вакансий', number(data.total_vacancies), `в выборке с ${data.date_from}`);
     kpi(kpis, 'Средняя нижняя граница', data.salary_sample_size ? `${number(data.salary_stats.avg)} ₽` : 'Нет данных', 'в месяц, в рублях');
     kpi(kpis, 'Зарплатная выборка', number(data.salary_sample_size), `${number(Math.round(data.salary_sample_size / data.total_vacancies * 100))}% от вакансий`);
-    kpi(kpis, 'Регионы с зарплатой', number(filterRegions(data.avg_salary_by_region).length), 'по доступным данным');
+    kpi(kpis, 'Города и регионы', number(filterRegions(data.avg_salary_by_region).length), 'по доступным данным');
     const layout = add(content, 'div', null, 'dash-layout');
-    const regions = add(layout, 'section', null, 'dash-card'); const reghead = add(regions, 'div', null, 'dash-card-head'); const regtitle = add(reghead, 'div'); add(regtitle, 'span', 'ГЕОГРАФИЯ', 'control-caption'); add(regtitle, 'h3', 'Зарплаты по регионам'); add(regtitle, 'p', 'Средняя нижняя граница · ₽ в месяц', 'subtle');
+    const regions = add(layout, 'section', null, 'dash-card'); const reghead = add(regions, 'div', null, 'dash-card-head'); const regtitle = add(reghead, 'div'); add(regtitle, 'span', 'ГЕОГРАФИЯ', 'control-caption'); add(regtitle, 'h3', 'Зарплаты по городам и регионам'); add(regtitle, 'p', 'Средняя нижняя граница · ₽ в месяц', 'subtle');
     const controls = add(regions, 'div', null, 'dash-controls');
-    const searchLabel = add(controls, 'label', 'Поиск региона'); const search = add(searchLabel, 'input'); search.type = 'search'; search.placeholder = 'Например, Москва';
+    const searchLabel = add(controls, 'label', 'Поиск города или региона'); const search = add(searchLabel, 'input'); search.type = 'search'; search.placeholder = 'Например, Москва';
     const sortLabel = add(controls, 'label', 'Сортировка'); const sort = add(sortLabel, 'select'); [['salary', 'По зарплате ↓'], ['name', 'По названию А–Я']].forEach(([value, label]) => { const o = add(sort, 'option', label); o.value = value; });
     const regionRows = add(regions, 'div'); const regionCount = add(regions, 'p', null, 'dashboard-detail');
     const more = add(regions, 'button', 'Показать все регионы', 'show-more'); more.type = 'button';
     let showAll = false;
-    function drawRegions() { const rows = filterRegions(data.avg_salary_by_region, search.value, sort.value); barList(regionRows, showAll ? rows : rows.slice(0, 12), ' ₽'); regionCount.textContent = `Регионов: ${number(rows.length)}. Размер зарплатной выборки по отдельным регионам не указан; сравнивайте осторожно.`; more.hidden = rows.length <= 12; more.textContent = showAll ? 'Свернуть список' : `Показать все регионы (${number(rows.length)})`; }
+    function drawRegions() { const rows = filterRegions(data.avg_salary_by_region, search.value, sort.value); barList(regionRows, showAll ? rows : rows.slice(0, 12), ' ₽'); regionCount.textContent = `Городов и регионов: ${number(rows.length)}. Размер зарплатной выборки по каждой территории не указан; сравнивайте осторожно.`; more.hidden = rows.length <= 12; more.textContent = showAll ? 'Свернуть список' : `Показать все регионы (${number(rows.length)})`; }
     search.addEventListener('input', () => { showAll = false; drawRegions(); }); sort.addEventListener('change', drawRegions); more.addEventListener('click', () => { showAll = !showAll; drawRegions(); }); drawRegions();
     const right = add(layout, 'div', null, 'dash-stack');
     const timelineCard = add(right, 'section', null, 'dash-card'); const title = add(timelineCard, 'div', null, 'dash-card-head'); const text = add(title, 'div'); add(text, 'span', 'ДИНАМИКА ВЫБОРКИ', 'control-caption'); add(text, 'h3', 'Публикации по дням'); add(text, 'p', 'Дата публикации вакансий внутри выборки', 'subtle');
@@ -132,7 +132,7 @@ function initDashboard() {
     period.addEventListener('change', drawTimeline); drawTimeline();
     const exp = add(right, 'section', null, 'dash-card experience-list'); add(exp, 'span', 'ПРОФИЛЬ ВАКАНСИЙ', 'control-caption'); add(exp, 'h3', 'Требуемый опыт'); add(exp, 'p', 'Количество вакансий, где категория доступна', 'subtle');
     const expData = data.experience_distribution || {}; const expRows = [['Без опыта', expData.no_experience], ['1–3 года', expData.between_1_and_3], ['3–6 лет', expData.between_3_and_6], ['Более 6 лет', expData.more_than_6]].filter(([, value]) => Number.isInteger(value) && value > 0); barList(exp, expRows, '');
-    add(content, 'p', `Поисковые запросы: ${data.queries.join(', ')}. Выборки направлений могут пересекаться; их нельзя складывать. Фильтр региона меняет только список регионов.`, 'dashboard-detail');
+    add(content, 'p', `Поисковые запросы: ${data.queries.join(', ')}. Выборки направлений могут пересекаться; их нельзя складывать. Поиск меняет только список городов и регионов.`, 'dashboard-detail');
   }
   buttons.forEach(button => button.addEventListener('click', () => { selected = button.dataset.sector; render(); }));
   Promise.all([['warehouse', 'data/hh_warehouse.json'], ['transport', 'data/hh_transport.json']].map(async ([key, path]) => {
