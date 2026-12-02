@@ -157,7 +157,13 @@ def collect_analytics(queries, output_filename):
                 if isinstance(name, str) and name.strip():
                     skills[name.strip().lower()] += 1
         
-        sal = vac.get('salary')
+        # New API ranges can describe pay per hour/shift/project: never mix them
+        # with monthly amounts. Legacy salary has no mode and is retained for compatibility.
+        salary_range = vac.get('salary_range')
+        if isinstance(salary_range, dict):
+            sal = salary_range if (salary_range.get('mode') or {}).get('id') == 'MONTH' else None
+        else:
+            sal = vac.get('salary')
         if sal and isinstance(sal.get('from'), (int, float)) and not isinstance(sal['from'], bool) and 0 < sal['from'] < 1e10 and sal.get('currency') == 'RUR':
             salaries.append(sal['from'])
             

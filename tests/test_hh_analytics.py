@@ -41,6 +41,18 @@ class HHAnalyticsTests(unittest.TestCase):
         self.assertEqual(result['top_skills'], [{'skill': 'total_vacancies', 'count': 1}])
         self.assertEqual(result['experience_distribution']['no_experience'], 0)
 
+    def test_new_salary_range_uses_monthly_amounts_only(self):
+        vacancies = [
+            {'id': '1', 'salary_range': {'from': 90000, 'currency': 'RUR', 'mode': {'id': 'MONTH'}}},
+            {'id': '2', 'salary_range': {'from': 1000, 'currency': 'RUR', 'mode': {'id': 'HOUR'}}, 'salary': {'from': 1000, 'currency': 'RUR'}},
+            {'id': '3', 'salary_range': {'from': 2000, 'currency': 'RUR', 'mode': None}},
+            {'id': '4', 'salary': {'from': 110000, 'currency': 'RUR'}},
+        ]
+        with patch.object(hh, 'fetch_hh_data', return_value=vacancies):
+            result = hh.collect_analytics(['склад'], 'test.json')
+        self.assertEqual(result['salary_sample_size'], 2)
+        self.assertEqual(result['salary_stats']['avg'], 100000)
+
     def test_experience_ids_from_hh_are_mapped(self):
         vacancies = [{'id': str(i), 'experience': {'id': exp}} for i, exp in enumerate(
             ['noExperience', 'between1And3', 'between3And6', 'moreThan6', 'unknown'])]
