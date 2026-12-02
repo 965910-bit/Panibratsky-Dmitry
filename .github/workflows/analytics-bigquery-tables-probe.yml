@@ -1,0 +1,22 @@
+name: BigQuery export table metadata
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Inspect table metadata without SQL or data reads
+        env:
+          SCM_GA4_CLIENT_ID: ${{ secrets.SCM_GA4_CLIENT_ID }}
+          SCM_GA4_CLIENT_SECRET: ${{ secrets.SCM_GA4_CLIENT_SECRET }}
+          SCM_GA4_REFRESH_TOKEN: ${{ secrets.SCM_GA4_REFRESH_TOKEN }}
+          SCM_BQ_READ_CLIENT_ID: ${{ secrets.SCM_BQ_READ_CLIENT_ID }}
+          SCM_BQ_READ_CLIENT_SECRET: ${{ secrets.SCM_BQ_READ_CLIENT_SECRET }}
+          SCM_BQ_READ_REFRESH_TOKEN: ${{ secrets.SCM_BQ_READ_REFRESH_TOKEN }}
+        run: python3 scripts/analytics_bigquery_tables_probe.py
