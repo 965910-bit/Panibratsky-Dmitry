@@ -229,12 +229,12 @@ def main():
         "hh_warehouse.json": collect_analytics(WAREHOUSE_QUERIES, "hh_warehouse.json"),
         "hh_transport.json": collect_analytics(TRANSPORT_QUERIES, "hh_transport.json"),
     }
+    history = update_history(outputs)
     if os.environ.get('HH_DIAGNOSTIC_ONLY') == '1':
         for name, data in outputs.items():
             print(f"::notice title=HH diagnostic::{name}: vacancies={data['total_vacancies']}; salary_sample={data['salary_sample_size']}", flush=True)
         print('Диагностика завершена: файлы не изменялись и публикация не выполнялась.')
         return
-    history = update_history(outputs)
     outputs["hh_history.json"] = history
     os.makedirs("data", exist_ok=True)
     for filename, analytics in outputs.items():

@@ -134,7 +134,7 @@ class HHAnalyticsTests(unittest.TestCase):
             old=os.getcwd()
             try:
                 os.chdir(root)
-                with patch.dict(os.environ, {'HH_DIAGNOSTIC_ONLY':'1'}), patch.object(hh,'collect_analytics',return_value={'total_vacancies':1, 'salary_sample_size':0}):
+                with patch.dict(os.environ, {'HH_DIAGNOSTIC_ONLY':'1'}), patch.object(hh,'collect_analytics',return_value={'total_vacancies':1, 'salary_sample_size':0, 'salary_stats':{'avg':None}, 'updated_at':'2026-12-01T00:00:00Z', 'date_from':'2026-11-01', 'queries':['склад']}):
                     hh.main()
                 self.assertEqual((root/'data'/'hh_warehouse.json').read_text(),'old')
                 self.assertEqual((root/'data'/'hh_transport.json').read_text(),'old')
