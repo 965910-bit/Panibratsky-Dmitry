@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Read GTM account/container counts, never emit identities or change tags."""
+import json,os,re,sys,urllib.error,urllib.parse,urllib.request
+from webmaster_after_deploy import refresh_google
+from webmaster_readonly import NoRedirect
+
+BASE='https://tagmanager.googleapis.com/tagmanager/v2/'
+
+def inventory(creds,*,refresh=refresh_google,opener=None):
+    if not all(creds):return 'not_configured',None
+    token=refresh(*creds)
+    if not isinstance(token,str) or not token or '\n' in token or '\r' in token:raise ValueError('token')
+    op=opener or urllib.request.build_opener(NoRedirect).open
+    def list_items(path,key):
+        if not (path=='accounts' or re.fullmatch(r'accounts/[1-9][0-9]{0,24}/containers',path)):raise ValueError('path')
+        result=[]; page=''; seen=set()
+        for _ in range(10):
+            url=BASE+path+('?' + urllib.parse.urlencode({'pageToken':page}) if page else '')
+            req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/json'},method='GET')
+            with op(req,timeout=20) as response:raw=response.read(1048577)
+            if len(raw)>1048576:raise ValueError('size')
+            data=json.loads(raw)
+            if not isinstance(data,dict):raise ValueError('response')
+            items=data.get(key,[])
+            if not isinstance(items,list) or len(items)>1000 or any(not isinstance(x,dict) for x in items):raise ValueError('items')
+            result.extend(items)
+            if len(result)>1000:raise ValueError('limit')
+            page=data.get('nextPageToken','')
+            if not isinstance(page,str) or len(page)>4096:raise ValueError('page')
+            if not page:return result
+            if page in seen:raise ValueError('pagination')
+            seen.add(page)
+        raise ValueError('pagination limit')
+    try:
+        accounts=list_items('accounts','account'); containers=0
+        for a in accounts:
+            path=a.get('path','')
+            if not isinstance(path,str) or not re.fullmatch(r'accounts/[1-9][0-9]{0,24}',path):raise ValueError('identity')
+            containers+=len(list_items(path+'/containers','container'))
+        return 'ok',{'accounts':len(accounts),'containers':containers}
+    except urllib.error.HTTPError as e:
+        return {401:'unauthorized',403:'denied_or_api_disabled',404:'not_found',429:'rate_limited'}.get(e.code,'http_other'),None
+
+def main():
+    if os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or os.environ.get('GITHUB_REF')!='refs/heads/main' or os.environ.get('GITHUB_REPOSITORY_ID')!='1102759388':return 1
+    credentials=[os.environ.pop('SCM_GTM_'+x,'') for x in ('CLIENT_ID','CLIENT_SECRET','REFRESH_TOKEN')]
+    try:
+        status,counts=inventory(credentials)
+        suffix='; '+'; '.join(k+'='+str(v) for k,v in counts.items()) if counts is not None else ''
+        print('::notice title=Google Tag Manager inventory::status='+status+suffix+'; identities_not_output; site_match_and_edit_role_unverified; writes=0')
+        return 0 if status in ('ok','not_configured') else 1
+    except Exception:
+        print('::error title=Google Tag Manager inventory::read_failed; writes=0',file=sys.stderr);return 1
+if __name__=='__main__':raise SystemExit(main())
