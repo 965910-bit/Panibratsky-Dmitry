@@ -32,7 +32,9 @@ def inventory(creds,*,refresh=refresh_google,opener=None):
         if not (path=='accounts' or re.fullmatch(r'accounts/[1-9][0-9]{0,24}/containers',path)):raise ValueError('path')
         result=[]; page=''; seen=set()
         for _ in range(10):
-            url=BASE+path+('?' + urllib.parse.urlencode({'pageToken':page}) if page else '')
+            params={'includeGoogleTags':'true'} if path=='accounts' else {}
+            if page:params['pageToken']=page
+            url=BASE+path+('?' + urllib.parse.urlencode(params) if params else '')
             req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/json'},method='GET')
             with op(req,timeout=20) as response:raw=response.read(1048577)
             if len(raw)>1048576:raise ValueError('size')
