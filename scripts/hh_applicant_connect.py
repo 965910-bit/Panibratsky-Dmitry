@@ -141,6 +141,22 @@ def save_tokens(repo, tokens):
             raise SetupError('Не все секреты удалось сохранить; проверьте список секретов перед повтором.') from None
 
 
+def read_copied_value(prompt):
+    """On Windows, read the value just copied by the owner from the clipboard."""
+    if sys.platform != 'win32':
+        return getpass.getpass(prompt + ' Вставьте значение и нажмите Enter: ').strip()
+    input(prompt + ' Скопируйте значение, вернитесь сюда и нажмите Enter: ')
+    try:
+        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+            '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Clipboard -Raw'],
+            check=True, capture_output=True, timeout=15)
+        if len(result.stdout) > 16384:
+            raise SetupError('Скопированное значение слишком длинное.')
+        return result.stdout.decode('utf-8-sig').strip()
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise SetupError('Не удалось прочитать скопированное значение. Скопируйте его ещё раз и повторите запуск.') from None
+
+
 def main():
     print('Подключение hh.ru соискателя. Для этого нужны Python 3 и GitHub CLI, авторизованный в аккаунте владельца.')
     print('Используется уже зарегистрированный адрес приложения hh.ru и существующее приложение.')
@@ -152,14 +168,16 @@ def main():
         redirect = redirect_for_repo(repo)
         verify_callback_redirect(redirect)
         client_id = input('Client ID приложения hh.ru: ').strip()
-        client_secret = getpass.getpass('Client Secret приложения hh.ru: ').strip()
-        if any(not re.fullmatch(r'[A-Za-z0-9._~+/-]{1,2048}={0,2}', v) for v in (client_id, client_secret)):
-            raise SetupError('Некорректные данные приложения.')
+        if not re.fullmatch(r'[A-Za-z0-9._~+/-]{1,2048}={0,2}', client_id):
+            raise SetupError('Client ID не распознан. Скопируйте только значение в строке Client Id.')
+        client_secret = read_copied_value('Client Secret в кабинете hh.ru.')
+        if not re.fullmatch(r'[A-Za-z0-9._~+/-]{1,2048}={0,2}', client_secret):
+            raise SetupError('Client Secret не распознан. Скопируйте только значение в строке Client Secret.')
         verifier, challenge = pkce(); state = secrets.token_urlsafe(32)
         url = authorization_url(client_id, state, challenge, redirect)
         print('Откроется hh.ru. Подтвердите доступ; на странице возврата скопируйте адрес кнопкой.')
         if not webbrowser.open(url): print('Откройте ссылку вручную: ' + url)
-        returned = getpass.getpass('Вставьте скопированный адрес возврата и нажмите Enter: ').strip()
+        returned = read_copied_value('Адрес с открывшейся страницы после разрешения hh.ru.')
         code = parse_callback(returned, state)
         tokens = exchange(client_id, client_secret, code, verifier, redirect)
         save_tokens(repo, tokens)
