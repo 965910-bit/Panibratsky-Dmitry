@@ -6,7 +6,7 @@
   let choice = null;
   try { choice = localStorage.getItem(key); } catch (_) { /* session-only choice */ }
   let started = false;
-  const gaPages = new Set(['/', '/index.html', '/about.html', '/blog.html', '/career.html', '/contact.html', '/experience.html', '/expertise.html', '/prompts.html', '/trends.html', '/scm-review-questions.html', '/calculators.html', '/inventory-turnover-calculator.html', '/safety-stock-calculator.html', '/reorder-point-calculator.html', '/scm-diagnostic.html', '/scm-problems.html', '/scm-network-operations.html', '/scm-warehouse-equipment.html']);
+  const gaPages = new Set(['/', '/index.html', '/about.html', '/blog.html', '/career.html', '/contact.html', '/experience.html', '/expertise.html', '/prompts.html', '/trends.html', '/scm-review-questions.html', '/calculators.html', '/inventory-turnover-calculator.html', '/safety-stock-calculator.html', '/reorder-point-calculator.html', '/scm-diagnostic.html', '/scm-problems.html', '/scm-network-operations.html', '/scm-warehouse-equipment.html', '/analytics.html']);
   function addScript(url) {
     const script = document.createElement('script');
     script.async = true; script.src = url; document.head.appendChild(script);
