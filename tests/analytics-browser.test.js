@@ -50,6 +50,14 @@ test('consent, events and withdrawal in real Chromium with mocked analytics vend
   events=await page.evaluate(()=>window.ym.a.map(x=>Array.from(x)));
   assert.equal(events.filter(x=>x[2]==='calculator_calculate').length,1);
   assert.equal(await page.evaluate(()=>window.dataLayer.filter(x=>x[0]==='event'&&x[1]==='calculator_calculate').length),1,'one GA4 calculator event');
+  // Three public guides contain no data-entry fields. Test consent and sanitize the URL.
+  for (const guide of ['/scm-problems.html','/scm-network-operations.html','/scm-warehouse-equipment.html']) {
+    await page.goto('https://scm-news.ru'+guide+'?private=do-not-send#secret');
+    await page.waitForFunction(()=>Array.isArray(window.dataLayer));
+    const ga=await page.evaluate(()=>window.dataLayer.map(x=>Array.from(x)));
+    assert.ok(ga.some(x=>x[0]==='config' && x[1]==='G-DM41FJYWX0'));
+    assert.doesNotMatch(JSON.stringify(ga),/private|do-not-send|secret/);
+  }
   await page.goto('https://scm-news.ru/scm-diagnostic.html');
   await page.locator('#stock').selectOption('review'); await page.locator('#supply').selectOption('unknown');
   events=await page.evaluate(()=>window.ym.a.map(x=>Array.from(x)));
