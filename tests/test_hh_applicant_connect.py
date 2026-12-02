@@ -16,10 +16,11 @@ class ApplicantTests(unittest.TestCase):
         verifier, challenge = c.pkce()
         self.assertGreaterEqual(len(verifier), 43)
         self.assertEqual(len(challenge), 43)
-        url = c.authorization_url('id', 'state', challenge)
-        self.assertEqual(parse_qs(urlsplit(url).query)['redirect_uri'], [c.REDIRECT])
-        self.assertEqual(c.parse_callback(c.REDIRECT + '?code=abc&state=state', 'state'), 'abc')
-        for value in [c.REDIRECT+'?code=abc&state=wrong', c.REDIRECT+'?code=abc&state=state&state=state', 'https://evil.invalid/hh-oauth-callback.html?code=abc&state=state', c.REDIRECT+'?error=access_denied&state=state']:
+        redirect = c.redirect_for_repo('owner/repo')
+        url = c.authorization_url('id', 'state', challenge, redirect)
+        self.assertEqual(parse_qs(urlsplit(url).query)['redirect_uri'], [redirect])
+        self.assertEqual(c.parse_callback(c.CALLBACK + '?code=abc&state=state', 'state'), 'abc')
+        for value in [c.CALLBACK+'?code=abc&state=wrong', c.CALLBACK+'?code=abc&state=state&state=state', 'https://evil.invalid/hh-oauth-callback.html?code=abc&state=state', c.CALLBACK+'?error=access_denied&state=state']:
             with self.assertRaises(c.SetupError): c.parse_callback(value, 'state')
     def test_exchange_only_fixed_endpoint_and_no_redirect(self):
         class Response:
@@ -31,10 +32,34 @@ class ApplicantTests(unittest.TestCase):
                 self.assertions = (req.full_url, req.method, parse_qs(req.data.decode()))
                 return Response()
         opener = Opener()
-        self.assertEqual(c.exchange('id','secret','code','verifier',opener), ('access','refresh'))
+        self.assertEqual(c.exchange('id','secret','code','verifier','https://owner.github.io/repo/hh-oauth-callback.html',opener), ('access','refresh'))
         self.assertEqual(opener.assertions[0], c.TOKEN_URL)
         self.assertEqual(opener.assertions[2]['code_verifier'], ['verifier'])
         self.assertIsNone(c.NoRedirect().redirect_request(None,None,302,'',{},'https://evil.invalid'))
+    def test_redirect_preflight_requires_https_and_preserved_query(self):
+        class Response:
+            status = 301
+            headers = {'Location': c.CALLBACK + '?code=TESTVALUE&state=TESTSTATE'}
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+        class Opener:
+            def open(self, req, timeout): return Response()
+        c.verify_callback_redirect('https://owner.github.io/repo/hh-oauth-callback.html', Opener())
+        Response.headers = {'Location': c.CALLBACK.replace('https:', 'http:') + '?code=TESTVALUE&state=TESTSTATE'}
+        with self.assertRaises(c.SetupError): c.verify_callback_redirect('https://owner.github.io/repo/hh-oauth-callback.html', Opener())
+        Response.headers = {'Location': c.CALLBACK}
+        with self.assertRaises(c.SetupError): c.verify_callback_redirect('https://owner.github.io/repo/hh-oauth-callback.html', Opener())
+
+    def test_https_setting_checks_certificate_and_changes_only_https(self):
+        before = {'cname':'scm-news.ru','https_certificate':{'state':'approved'}, 'https_enforced':False}
+        after = dict(before, https_enforced=True)
+        replies = [types.SimpleNamespace(stdout=json.dumps(before)), types.SimpleNamespace(), types.SimpleNamespace(stdout=json.dumps(after))]
+        with patch.object(c.subprocess, 'run', side_effect=replies) as run, patch('builtins.input', return_value='ДА'):
+            c.ensure_pages_https('owner/repo')
+            self.assertEqual(run.call_args_list[1].args[0], ['gh','api','--method','PUT','repos/owner/repo/pages','-F','https_enforced=true'])
+        with patch.object(c.subprocess, 'run', return_value=types.SimpleNamespace(stdout=json.dumps({'cname':'other'}))):
+            with self.assertRaises(c.SetupError): c.ensure_pages_https('owner/repo')
+
     def test_no_overwrite_if_any_token_already_exists(self):
         responses = [types.SimpleNamespace(stdout='owner/repo\n'), types.SimpleNamespace(stdout='HH_APPLICANT_REFRESH_TOKEN\tdate\n')]
         with patch.object(c.subprocess, 'run', side_effect=responses):

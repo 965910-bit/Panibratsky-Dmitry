@@ -1,11 +1,17 @@
 name: HH applicant access check
 on:
   workflow_dispatch:
+    inputs:
+      test_redirect:
+        type: boolean
+        description: 'Read-only check of GitHub Pages redirect using synthetic values'
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
   check:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.test_redirect != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -16,3 +22,32 @@ jobs:
         env:
           HH_APPLICANT_ACCESS_TOKEN: ${{ secrets.HH_APPLICANT_ACCESS_TOKEN }}
         run: python3 scripts/hh_applicant_probe.py
+
+  redirect-diagnostic:
+    if: github.ref != 'refs/heads/main' && inputs.test_redirect == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Inspect synthetic GitHub Pages redirect without credentials
+        run: |
+          python3 - <<'PY'
+          import os, sys, urllib.request, urllib.error, urllib.parse
+          sys.path.insert(0, 'scripts')
+          import hh_applicant_connect as c
+          uri = c.redirect_for_repo(os.environ['GITHUB_REPOSITORY']) + '?code=TESTVALUE&state=TESTSTATE'
+          req = urllib.request.Request(uri, headers={'User-Agent': 'SCM-HH-diagnostic/1.0'})
+          try:
+              urllib.request.build_opener(c.NoRedirect).open(req, timeout=20)
+          except urllib.error.HTTPError as e:
+              target = urllib.parse.urlsplit(e.headers.get('Location', ''))
+              query = urllib.parse.parse_qs(target.query)
+              expected = urllib.parse.urlsplit(c.CALLBACK)
+              print(f'::notice title=HH callback routing::status={e.code}; scheme={target.scheme}; host_match={target.netloc == expected.netloc}; path_match={target.path == expected.path}; parameters_preserved={query.get("code") == ["TESTVALUE"] and query.get("state") == ["TESTSTATE"]}')
+              if e.code not in (301, 302, 307, 308) or target.netloc != expected.netloc or target.path != expected.path or query.get('code') != ['TESTVALUE'] or query.get('state') != ['TESTSTATE']:
+                  raise SystemExit(1)
+          else:
+              raise SystemExit('No expected redirect observed')
+          PY
