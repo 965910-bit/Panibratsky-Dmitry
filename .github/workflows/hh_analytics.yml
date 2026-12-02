@@ -6,6 +6,11 @@ on:
     - cron: '0 21 * * 6'
   workflow_dispatch:
     inputs:
+      test_monitor:
+        description: 'Read-only diagnostic of scheduled HH publication status'
+        type: boolean
+        required: false
+        default: false
       test_publication_app:
         description: 'Read-only verification of publication app policy'
         type: boolean
@@ -26,7 +31,7 @@ concurrency:
 
 jobs:
   collect-data:
-    if: inputs.test_publication_app != true
+    if: inputs.test_publication_app != true && inputs.test_monitor != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,7 +77,7 @@ jobs:
         run: python scripts/publication_pr.py --kind hh
 
   publication-diagnostic:
-    if: github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.test_publication_app == true
+    if: github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.test_publication_app == true && inputs.test_monitor != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -102,3 +107,20 @@ jobs:
               raise SystemExit(1)
           print('::notice title=HH publication diagnostic::App can verify active no-bypass protected PR policy; no writes performed.')
           PY
+
+  monitor-diagnostic:
+    if: github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.test_monitor == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Inspect scheduled publication without writes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/hh_publication_monitor.py
