@@ -42,6 +42,13 @@ async function scenario({ width, dpr, javascriptEnabled = true }) {
     });
     await page.goto(base + '/', { waitUntil: 'load' });
     await page.waitForTimeout(250);
+    // Measure layout shift before any interaction: the menu, theme and focus steps
+    // below intentionally reflow the page, and counting those made this test flaky.
+    if (javascriptEnabled) {
+      const shifts = await page.evaluate(() => window.__layoutShifts);
+      const cls = shifts.reduce((sum, value) => sum + value, 0);
+      assert.ok(cls < 0.01, `Unexpected layout shift: ${cls}`);
+    }
     const nav = page.locator('#site-nav');
     const menu = page.getByRole('checkbox', { name: 'Показать меню' });
     assert.equal(await page.locator('.site-header').evaluate(el => Math.round(el.getBoundingClientRect().height)), width <= 820 ? 68 : 83);
@@ -62,11 +69,6 @@ async function scenario({ width, dpr, javascriptEnabled = true }) {
       assert.ok(brandBox.x + brandBox.width <= navBox.x && navBox.x + navBox.width <= themeBox.x, 'Desktop navigation must not overlap brand or theme control');
     }
 
-    if (javascriptEnabled) {
-      const shifts = await page.evaluate(() => window.__layoutShifts);
-      const cls = shifts.reduce((sum, value) => sum + value, 0);
-      assert.ok(cls < 0.01, `Unexpected layout shift: ${cls}`);
-    }
     const src = await page.locator('.portrait-frame img').evaluate(img => img.currentSrc);
     const expectedImage = width > 820 ? '/images/profile-hero-480.webp' : '/images/profile-hero-640.webp';
     assert.ok(src.endsWith(expectedImage), `Unexpected image: ${src}`);
