@@ -50,15 +50,15 @@ def main():
     applicant = os.environ.pop('HH_APPLICANT_ACCESS_TOKEN', '')
     app = os.environ.pop('HH_APP_ACCESS_TOKEN', '')
     verified = probe(applicant)
-    print('APPLICANT=' + verified)
+    print('::notice title=HH applicant::result=' + verified)
     if verified == 'applicant_confirmed':
         for label,path in [('resumes','/resumes/mine'),('negotiations','/negotiations?per_page=1'),('saved_searches','/saved_searches/vacancies?per_page=1'),('favorites','/vacancies/favorited?per_page=1')]:
             status, _ = get(path, applicant)
-            print('ACCESS ' + label + ' ' + str(status or 'unavailable'))
+            print('::notice title=HH read access::method=' + label + '; status=' + str(status or 'unavailable'))
     for query in ('директор по логистике','операционный директор','руководитель логистики','начальник склада'):
         status, data = get('/vacancies?' + urlencode({'text':query,'area':'113','per_page':30,'order_by':'publication_time','period':14}), app)
         items = data.get('items') if isinstance(data,dict) else None
-        print('SEARCH ' + json.dumps({'query':query, 'status':status, 'items':[p for x in (items if isinstance(items,list) else [])[:30] if (p:=public_item(x))]}, ensure_ascii=True))
+        print('::notice title=HH public search::' + json.dumps({'query':query, 'status':status, 'items':[p for x in (items if isinstance(items,list) else [])[:30] if (p:=public_item(x))]}, ensure_ascii=True))
     return 0 if verified == 'applicant_confirmed' else 1
 
 if __name__ == '__main__': raise SystemExit(main())
