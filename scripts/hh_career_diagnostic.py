@@ -55,10 +55,23 @@ def main():
         for label,path in [('resumes','/resumes/mine'),('negotiations','/negotiations?per_page=1'),('saved_searches','/saved_searches/vacancies?per_page=1'),('favorites','/vacancies/favorited?per_page=1')]:
             status, _ = get(path, applicant)
             print('::notice title=HH read access::method=' + label + '; status=' + str(status or 'unavailable'))
-    for query in ('директор по логистике','операционный директор','руководитель логистики','начальник склада'):
-        status, data = get('/vacancies?' + urlencode({'text':query,'area':'113','per_page':30,'order_by':'publication_time','period':14}), app)
+    status, areas = get('/areas/113', app)
+    def find_area(node, name):
+        if not isinstance(node, dict): return None
+        if node.get('name') == name and str(node.get('id', '')).isdigit(): return str(node['id'])
+        for child in node.get('areas', []):
+            result = find_area(child, name)
+            if result: return result
+        return None
+    region = find_area(areas, 'Ханты-Мансийский автономный округ - Югра') or find_area(areas, 'Сургут')
+    print('::notice title=HH region lookup::result=' + ('ok' if region else 'not_found'))
+    for query, area in [('логистика',region),('склад',region),('директор по логистике','113'),('операционный директор','113')]:
+        if not area: continue
+        status, data = get('/vacancies?' + urlencode({'text':query,'search_field':'name','area':area,'per_page':50,'order_by':'publication_time','period':30}), app)
         items = data.get('items') if isinstance(data,dict) else None
-        print('::notice title=HH public search::' + json.dumps({'query':query, 'status':status, 'items':[p for x in (items if isinstance(items,list) else [])[:30] if (p:=public_item(x))]}, ensure_ascii=True))
+        candidates = [p for x in (items if isinstance(items,list) else [])[:50] if (p:=public_item(x)) and re.search(r'директор|начальник|руководитель|управляющий', p['name'], re.I)]
+        out = {'query':query, 'area_scope':'region' if area==region else 'russia', 'status':status, 'items':candidates[:5]}
+        print('::notice title=HH public search::' + json.dumps(out, ensure_ascii=True))
     return 0 if verified == 'applicant_confirmed' else 1
 
 if __name__ == '__main__': raise SystemExit(main())
