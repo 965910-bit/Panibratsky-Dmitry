@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """List only GA4 export table metadata, without queries or data access."""
 import json, os, re, sys, urllib.parse, urllib.request, urllib.error
+from datetime import datetime
 from analytics_ga4_diagnostic import inventory, pages, PROPERTY
 from analytics_ga4_products_inventory import get
 from webmaster_readonly import NoRedirect
@@ -19,7 +20,7 @@ def inspect(config, bq, *, identify=inventory, list_pages=pages, fetch=get, refr
     if not isinstance(token,str) or not token or '\n' in token or '\r' in token: raise ValueError('token')
     base='https://bigquery.googleapis.com/bigquery/v2/'+project+'/datasets/'+dataset+'/tables'
     op=opener or urllib.request.build_opener(NoRedirect).open
-    daily=0; intraday=0; next_page=''; seen=set()
+    daily=0; intraday=0; latest=None; next_page=''; seen=set()
     for _ in range(20):
         params={'maxResults':100}
         if next_page: params['pageToken']=next_page
@@ -35,11 +36,15 @@ def inspect(config, bq, *, identify=inventory, list_pages=pages, fetch=get, refr
                 ref=entry.get('tableReference',{}) if isinstance(entry,dict) else {}
                 name=ref.get('tableId') if isinstance(ref,dict) else None
                 if not isinstance(name,str): raise ValueError('table')
-                if re.fullmatch(r'events_[0-9]{8}',name): daily+=1
+                if re.fullmatch(r'events_[0-9]{8}',name):
+                    try: day=datetime.strptime(name[7:], '%Y%m%d').date()
+                    except ValueError: continue
+                    daily+=1
+                    if latest is None or day>latest: latest=day
                 elif re.fullmatch(r'events_intraday_[0-9]{8}',name): intraday+=1
             next_page=data.get('nextPageToken','')
             if not isinstance(next_page,str) or len(next_page)>4096: raise ValueError('pagination')
-            if not next_page: return 'listed', {'daily_tables':daily,'intraday_tables':intraday}
+            if not next_page: return 'listed', {'daily_tables':daily,'intraday_tables':intraday,'latest_daily_date':latest.isoformat() if latest else 'none'}
             if next_page in seen: raise ValueError('pagination')
             seen.add(next_page)
         except urllib.error.HTTPError as e:
