@@ -32,7 +32,7 @@ test('dashboard filters, missing data and mobile layout', async () => {
     await page.goto('https://scm-news.ru/analytics.html');
     await page.getByText('Доступна одна выборка', {exact:false}).waitFor();
     assert.equal(await page.locator('.kpi-value').first().textContent(), '10');
-    const regionCard = page.locator('section').filter({has: page.getByRole('heading', {name: 'Зарплаты по регионам'})});
+    const regionCard = page.locator('.dash-layout > section');
     const search = page.getByPlaceholder('Например, Москва');
     await search.fill('сург');
     assert.equal(await regionCard.locator('.bar-list .bar-row').first().locator('.bar-top span').textContent(), 'Сургут');
