@@ -6,6 +6,23 @@ from webmaster_readonly import NoRedirect
 
 BASE='https://tagmanager.googleapis.com/tagmanager/v2/'
 
+def error_category(error):
+    """Only return fixed provider reason identifiers, never error text or URLs."""
+    try:
+        raw=error.read(16385)
+        if len(raw)>16384:return 'denied_unknown'
+        data=json.loads(raw)
+        details=data.get('error',{}).get('details',[]) if isinstance(data,dict) else []
+        if not isinstance(details,list):return 'denied_unknown'
+        allowed={'SERVICE_DISABLED':'api_disabled','ACCESS_TOKEN_SCOPE_INSUFFICIENT':'scope_insufficient',
+                 'IAM_PERMISSION_DENIED':'permission_denied','API_KEY_SERVICE_BLOCKED':'api_blocked',
+                 'CONSUMER_INVALID':'consumer_invalid'}
+        for item in details[:20]:
+            if isinstance(item,dict) and item.get('reason') in allowed:return allowed[item['reason']]
+    except Exception:
+        pass
+    return 'denied_unknown'
+
 def inventory(creds,*,refresh=refresh_google,opener=None):
     if not all(creds):return 'not_configured',None
     token=refresh(*creds)
@@ -39,10 +56,10 @@ def inventory(creds,*,refresh=refresh_google,opener=None):
             containers+=len(list_items(path+'/containers','container'))
         return 'ok',{'accounts':len(accounts),'containers':containers}
     except urllib.error.HTTPError as e:
-        return {401:'unauthorized',403:'denied_or_api_disabled',404:'not_found',429:'rate_limited'}.get(e.code,'http_other'),None
+        return (error_category(e) if e.code==403 else {401:'unauthorized',404:'not_found',429:'rate_limited'}.get(e.code,'http_other')),None
 
 def main():
-    if os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or os.environ.get('GITHUB_REF')!='refs/heads/main' or os.environ.get('GITHUB_REPOSITORY_ID')!='1102759388':return 1
+    if os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or not os.environ.get('GITHUB_REF','').startswith('refs/heads/') or os.environ.get('GITHUB_REPOSITORY_ID')!='1102759388':return 1
     credentials=[os.environ.pop('SCM_GTM_'+x,'') for x in ('CLIENT_ID','CLIENT_SECRET','REFRESH_TOKEN')]
     try:
         status,counts=inventory(credentials)
