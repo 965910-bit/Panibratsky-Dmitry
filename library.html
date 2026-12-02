@@ -122,7 +122,25 @@
         @media (max-width: 768px) {
             .search-bar button { padding: 4px 12px; font-size: 14px; }
         }
-    </style>
+    
+        /* Responsive: the public shell must fit 320px phones without horizontal scroll. */
+        .executive-main { min-width: 0; }
+        .search-bar { flex-wrap: wrap; }
+        .search-bar input { flex: 1 1 160px; min-width: 0; }
+        .kpi-grid, .methodology-grid, .two-columns { grid-template-columns: 1fr; }
+        .card, .kpi-grid, .methodology-grid, .two-columns { min-width: 0; }
+        .card * { max-width: 100%; }
+        .table-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        table { min-width: 0; }
+        .calc-group input, .calc-group select { max-width: 100%; }
+        .glossary-list dt, .glossary-list dd, .formula { overflow-wrap: anywhere; }
+        @media (max-width: 480px) {
+            .card { border-radius: 14px; padding: 16px; }
+            .kpi-grid { grid-template-columns: 1fr; }
+            .search-bar { border-radius: 14px; padding: 10px 12px; }
+            .table-wrapper { margin-inline: -4px; }
+        }
+</style>
 <link rel="stylesheet" href="css/mobile-app.css">
 <script src="js/executive-theme.js"></script><script src="js/executive-pages.js" defer></script>
 </head>

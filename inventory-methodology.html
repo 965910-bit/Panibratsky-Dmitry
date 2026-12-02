@@ -55,7 +55,9 @@
             box-shadow: 0 1px 3px rgba(0,0,0,0.05);
             border: 1px solid #e2e8f0;
         }
-        h1 { font-size: 32px; margin-bottom: 8px; }
+        h1 { font-size: clamp(24px, 6vw, 32px); margin-bottom: 8px; overflow-wrap: anywhere; }
+        table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        th, td { padding: 8px 6px; overflow-wrap: anywhere; word-break: break-word; font-size: 13px; }
         h2 { font-size: 24px; margin: 20px 0 16px; color: #1e40af; }
         h3 { font-size: 20px; margin: 16px 0 12px; }
         .formula {
@@ -112,7 +114,25 @@
         }
         @media (max-width: 768px) {
         }
-    </style>
+    
+        /* Responsive: the public shell must fit 320px phones without horizontal scroll. */
+        .executive-main { min-width: 0; }
+        .search-bar { flex-wrap: wrap; }
+        .search-bar input { flex: 1 1 160px; min-width: 0; }
+        .kpi-grid, .methodology-grid, .two-columns { grid-template-columns: 1fr; }
+        .card, .kpi-grid, .methodology-grid, .two-columns { min-width: 0; }
+        .card * { max-width: 100%; }
+        .table-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        table { min-width: 0; }
+        .calc-group input, .calc-group select { max-width: 100%; }
+        .glossary-list dt, .glossary-list dd, .formula { overflow-wrap: anywhere; }
+        @media (max-width: 480px) {
+            .card { border-radius: 14px; padding: 16px; }
+            .kpi-grid { grid-template-columns: 1fr; }
+            .search-bar { border-radius: 14px; padding: 10px 12px; }
+            .table-wrapper { margin-inline: -4px; }
+        }
+</style>
 <link rel="stylesheet" href="css/mobile-app.css">
 <script src="js/executive-theme.js"></script><script src="js/executive-pages.js" defer></script>
 </head>
