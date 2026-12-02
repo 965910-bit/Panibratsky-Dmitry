@@ -32,13 +32,14 @@ test('dashboard filters, missing data and mobile layout', async () => {
     await page.goto('https://scm-news.ru/analytics.html');
     await page.getByText('Доступна одна выборка', {exact:false}).waitFor();
     assert.equal(await page.locator('.kpi-value').first().textContent(), '10');
+    const regionCard = page.locator('section').filter({has: page.getByRole('heading', {name: 'Зарплаты по регионам'})});
     const search = page.getByPlaceholder('Например, Москва');
     await search.fill('сург');
-    assert.equal(await page.locator('.bar-list .bar-row').first().locator('.bar-top span').textContent(), 'Сургут');
-    assert.equal(await page.locator('.bar-list .bar-row').count(), 1);
+    assert.equal(await regionCard.locator('.bar-list .bar-row').first().locator('.bar-top span').textContent(), 'Сургут');
+    assert.equal(await regionCard.locator('.bar-list .bar-row').count(), 1);
     await search.fill('');
     await page.getByLabel('Сортировка').selectOption('name');
-    assert.equal(await page.locator('.bar-list .bar-row').first().locator('.bar-top span').textContent(), 'Москва');
+    assert.equal(await regionCard.locator('.bar-list .bar-row').first().locator('.bar-top span').textContent(), 'Москва');
     await page.getByLabel('Период до даты обновления').selectOption('7');
     assert.match(await page.locator('.dashboard-detail').allTextContents().then(x=>x.join(' ')), /5 вакансий/);
     await page.locator('[data-sector="transport"]').click();

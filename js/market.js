@@ -120,8 +120,10 @@ function initDashboard() {
     const searchLabel = add(controls, 'label', 'Поиск региона'); const search = add(searchLabel, 'input'); search.type = 'search'; search.placeholder = 'Например, Москва';
     const sortLabel = add(controls, 'label', 'Сортировка'); const sort = add(sortLabel, 'select'); [['salary', 'По зарплате ↓'], ['name', 'По названию А–Я']].forEach(([value, label]) => { const o = add(sort, 'option', label); o.value = value; });
     const regionRows = add(regions, 'div'); const regionCount = add(regions, 'p', null, 'dashboard-detail');
-    function drawRegions() { const rows = filterRegions(data.avg_salary_by_region, search.value, sort.value); barList(regionRows, rows, ' ₽'); regionCount.textContent = `Регионов: ${number(rows.length)}. Размер зарплатной выборки по отдельным регионам не указан; сравнивайте осторожно.`; }
-    search.addEventListener('input', drawRegions); sort.addEventListener('change', drawRegions); drawRegions();
+    const more = add(regions, 'button', 'Показать все регионы', 'show-more'); more.type = 'button';
+    let showAll = false;
+    function drawRegions() { const rows = filterRegions(data.avg_salary_by_region, search.value, sort.value); barList(regionRows, showAll ? rows : rows.slice(0, 12), ' ₽'); regionCount.textContent = `Регионов: ${number(rows.length)}. Размер зарплатной выборки по отдельным регионам не указан; сравнивайте осторожно.`; more.hidden = rows.length <= 12; more.textContent = showAll ? 'Свернуть список' : `Показать все регионы (${number(rows.length)})`; }
+    search.addEventListener('input', () => { showAll = false; drawRegions(); }); sort.addEventListener('change', drawRegions); more.addEventListener('click', () => { showAll = !showAll; drawRegions(); }); drawRegions();
     const right = add(layout, 'div', null, 'dash-stack');
     const timelineCard = add(right, 'section', null, 'dash-card'); const title = add(timelineCard, 'div', null, 'dash-card-head'); const text = add(title, 'div'); add(text, 'span', 'ДИНАМИКА ВЫБОРКИ', 'control-caption'); add(text, 'h3', 'Публикации по дням'); add(text, 'p', 'Дата публикации вакансий внутри выборки', 'subtle');
     const periodControls = add(timelineCard, 'div', null, 'dash-controls'); const periodLabel = add(periodControls, 'label', 'Период до даты обновления'); const period = add(periodLabel, 'select'); [['7', 'Последние 7 дней'], ['14', 'Последние 14 дней'], ['30', 'Последние 30 дней']].forEach(([value, label]) => { const o = add(period, 'option', label); o.value = value; }); period.value = '30';
