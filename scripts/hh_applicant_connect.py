@@ -128,7 +128,7 @@ def verify_callback_redirect(redirect, opener=None):
     args = urllib.parse.parse_qs(u.query)
     if ((u.scheme, u.netloc, u.path, u.fragment) != (expected.scheme, expected.netloc, expected.path, '')
             or args.get('code') != ['TESTVALUE'] or args.get('state') != ['TESTSTATE']):
-        raise SetupError('Перенаправление не сохранило адрес и параметры; подключение остановлено.')
+        raise SetupError('Перенаправление ещё не подтверждено. После включения HTTPS подождите немного и запустите программу повторно.')
 
 
 def save_tokens(repo, tokens):

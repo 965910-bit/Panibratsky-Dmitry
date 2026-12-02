@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import types
 import unittest
+import zipfile
 from unittest.mock import patch
 from urllib.parse import urlsplit, parse_qs
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +72,10 @@ class ApplicantTests(unittest.TestCase):
         self.assertEqual([call[0][3] for call in calls], ['HH_APPLICANT_REFRESH_TOKEN', 'HH_APPLICANT_ACCESS_TOKEN'])
         self.assertNotIn('secret-refresh', str(calls[0][0]))
         self.assertEqual(calls[0][1]['input'], b'secret-refresh')
+
+    def test_package_contains_current_script(self):
+        with zipfile.ZipFile(ROOT/'downloads/SCM-HH-applicant-connect.zip') as archive:
+            self.assertEqual(archive.read('hh_applicant_connect.py'), (ROOT/'scripts/hh_applicant_connect.py').read_bytes())
 
     def test_callback_page_has_no_external_resources(self):
         html = (ROOT / 'hh-oauth-callback.html').read_text(encoding='utf-8')
