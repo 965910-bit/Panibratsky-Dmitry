@@ -65,6 +65,15 @@ class ApplicantTests(unittest.TestCase):
         responses = [types.SimpleNamespace(stdout='owner/repo\n'), types.SimpleNamespace(stdout='HH_APPLICANT_REFRESH_TOKEN\tdate\n')]
         with patch.object(c.subprocess, 'run', side_effect=responses):
             with self.assertRaises(c.SetupError): c.github_preflight()
+    def test_windows_read_copied_value_without_echo(self):
+        with patch.object(c.sys, 'platform', 'win32'), patch('builtins.input', return_value=''), \
+             patch.object(c.subprocess, 'run', return_value=types.SimpleNamespace(stdout=b'copied-secret\r\n')) as run:
+            self.assertEqual(c.read_copied_value('Copy'), 'copied-secret')
+            self.assertNotIn('copied-secret', str(run.call_args.args))
+        with patch.object(c.sys, 'platform', 'win32'), patch('builtins.input', return_value=''), \
+             patch.object(c.subprocess, 'run', side_effect=OSError()):
+            with self.assertRaises(c.SetupError): c.read_copied_value('Copy')
+
     def test_store_refresh_before_access_and_never_print_values(self):
         calls = []
         def fake_run(args, **kwargs): calls.append((args, kwargs)); return types.SimpleNamespace()
