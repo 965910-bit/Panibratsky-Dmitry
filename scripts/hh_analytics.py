@@ -7,14 +7,14 @@ from datetime import datetime, timedelta, timezone
 from collections import Counter
 from urllib.parse import urlencode
 
-# Playwright is imported only when collecting, so the aggregation can be tested offline.
+# Only standard-library HTTPS is used for authenticated API collection.
 
 # -------------------------------------------------------------------
 # 1. НАСТРОЙКИ
 # -------------------------------------------------------------------
 DATE_FROM = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
 
-# Слова для поиска (сократили до 2 самых важных, чтобы не грузить браузер)
+# Поисковые фразы: показатели относятся к полученной выборке, а не всему рынку.
 WAREHOUSE_QUERIES = ["склад", "кладовщик"]
 TRANSPORT_QUERIES = ["доставка", "перевозка грузов"]
 
@@ -67,10 +67,10 @@ def classify_api_error(response):
 
 
 # -------------------------------------------------------------------
-# 2. ФУНКЦИЯ СБОРА ЧЕРЕЗ БРАУЗЕР (САМАЯ ВАЖНАЯ)
+# 2. СБОР ЧЕРЕЗ ОФИЦИАЛЬНЫЙ API
 # -------------------------------------------------------------------
 def fetch_hh_data(keyword):
-    """Read official API pages with app auth, no redirects or partial results."""
+    """Read accessible search pages with app auth; the API may cap its result window."""
     token = os.environ.get('HH_APP_ACCESS_TOKEN', '')
     if not re.fullmatch(r'[A-Za-z0-9._~+/-]{1,2048}={0,2}', token):
         raise HHCollectionError('missing_token')
@@ -168,8 +168,10 @@ def collect_analytics(queries, output_filename):
             analytics['avg_salary_by_region'][region].append(sal['from'])
         
         exp = (vac.get('experience') or {}).get('id')
-        if exp in analytics['experience_distribution']:
-            analytics['experience_distribution'][exp] += 1
+        exp_key = {'noExperience': 'no_experience', 'between1And3': 'between_1_and_3',
+                   'between3And6': 'between_3_and_6', 'moreThan6': 'more_than_6'}.get(exp)
+        if exp_key:
+            analytics['experience_distribution'][exp_key] += 1
 
         pub_date = vac.get('published_at', '')[:10]
         analytics['timeline'][pub_date] = analytics['timeline'].get(pub_date, 0) + 1
@@ -200,6 +202,8 @@ def main():
         "hh_transport.json": collect_analytics(TRANSPORT_QUERIES, "hh_transport.json"),
     }
     if os.environ.get('HH_DIAGNOSTIC_ONLY') == '1':
+        for name, data in outputs.items():
+            print(f"::notice title=HH diagnostic::{name}: vacancies={data['total_vacancies']}; salary_sample={data['salary_sample_size']}", flush=True)
         print('Диагностика завершена: файлы не изменялись и публикация не выполнялась.')
         return
     os.makedirs("data", exist_ok=True)

@@ -41,6 +41,13 @@ class HHAnalyticsTests(unittest.TestCase):
         self.assertEqual(result['top_skills'], [{'skill': 'total_vacancies', 'count': 1}])
         self.assertEqual(result['experience_distribution']['no_experience'], 0)
 
+    def test_experience_ids_from_hh_are_mapped(self):
+        vacancies = [{'id': str(i), 'experience': {'id': exp}} for i, exp in enumerate(
+            ['noExperience', 'between1And3', 'between3And6', 'moreThan6', 'unknown'])]
+        with patch.object(hh, 'fetch_hh_data', return_value=vacancies):
+            result = hh.collect_analytics(['склад'], 'test.json')
+        self.assertEqual(list(result['experience_distribution'].values()), [1, 1, 1, 1])
+
     def test_empty_or_failed_collection_does_not_return_a_successful_result(self):
         with patch.object(hh, 'fetch_hh_data', return_value=[]):
             with self.assertRaises(RuntimeError):
@@ -115,7 +122,7 @@ class HHAnalyticsTests(unittest.TestCase):
             old=os.getcwd()
             try:
                 os.chdir(root)
-                with patch.dict(os.environ, {'HH_DIAGNOSTIC_ONLY':'1'}), patch.object(hh,'collect_analytics',return_value={'total_vacancies':1}):
+                with patch.dict(os.environ, {'HH_DIAGNOSTIC_ONLY':'1'}), patch.object(hh,'collect_analytics',return_value={'total_vacancies':1, 'salary_sample_size':0}):
                     hh.main()
                 self.assertEqual((root/'data'/'hh_warehouse.json').read_text(),'old')
                 self.assertEqual((root/'data'/'hh_transport.json').read_text(),'old')

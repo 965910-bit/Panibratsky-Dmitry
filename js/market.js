@@ -57,7 +57,7 @@ async function loadMarketCard(id, path, fetcher = fetch) {
       }
       nodes.push(list);
     }
-    if (data.top_skills.length === 0) nodes.push(element('p', 'Навыки в доступной выборке не указаны.', 'market-updated'));
+    if (data.top_skills.length === 0) nodes.push(element('p', 'Краткая выдача API не содержит данных о навыках; вывод о требованиях вакансий сделать нельзя.', 'market-updated'));
     target.replaceChildren(...nodes);
     return true;
   } catch (_) {

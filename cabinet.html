@@ -1212,8 +1212,8 @@
             const updated = Date.parse(data.updated_at);
             if (!Number.isFinite(updated) || updated > Date.now() + 300000) throw new Error('Некорректная дата данных');
             document.getElementById('wh_stats').innerHTML = `
-                <p>Обновлено: ${escapeHtml(new Date(updated).toLocaleString('ru-RU'))}. ${Date.now() - updated > 72 * 3600000 ? 'Данные старше 72 часов.' : ''} Показатели относятся только к выборке.</p>
-                <div class="stat-card"><div class="stat-number">${escapeHtml(data.total_vacancies)}</div><div>Всего вакансий</div></div>
+                <p>Обновлено: ${escapeHtml(new Date(updated).toLocaleString('ru-RU'))}. ${Date.now() - updated > 72 * 3600000 ? 'Данные старше 72 часов.' : ''} Показатели относятся только к доступной выборке, не ко всему рынку; краткая выдача может не содержать навыки.</p>
+                <div class="stat-card"><div class="stat-number">${escapeHtml(data.total_vacancies)}</div><div>Вакансий в выборке</div></div>
                 <div class="stat-card"><div class="stat-number">${salary(data.salary_stats.avg)}</div><div>Средняя нижняя граница зарплаты</div></div>
                 <div class="stat-card"><div class="stat-number">${salary(data.salary_stats.min)}</div><div>Мин. нижняя граница зарплаты</div></div>
                 <div class="stat-card"><div class="stat-number">${salary(data.salary_stats.max)}</div><div>Макс. нижняя граница зарплаты</div></div>
@@ -1234,7 +1234,7 @@
                 type: 'line',
                 data: {
                     labels: data.timeline.map(t => t.date.slice(5)),
-                    datasets: [{ label: 'Вакансий в день', data: data.timeline.map(t => t.count), borderColor: '#1e40af', fill: false }]
+                    datasets: [{ label: 'Вакансий выборки по дате публикации', data: data.timeline.map(t => t.count), borderColor: '#1e40af', fill: false }]
                 }
             });
         } catch (e) { document.getElementById('wh_stats').textContent = 'Проверенные данные недоступны. Смотрите методологию на странице аналитики.'; console.error('Ошибка загрузки склада', e); }
@@ -1252,8 +1252,8 @@
             const updated = Date.parse(data.updated_at);
             if (!Number.isFinite(updated) || updated > Date.now() + 300000) throw new Error('Некорректная дата данных');
             document.getElementById('tr_stats').innerHTML = `
-                <p>Обновлено: ${escapeHtml(new Date(updated).toLocaleString('ru-RU'))}. ${Date.now() - updated > 72 * 3600000 ? 'Данные старше 72 часов.' : ''} Показатели относятся только к выборке.</p>
-                <div class="stat-card"><div class="stat-number">${escapeHtml(data.total_vacancies)}</div><div>Всего вакансий</div></div>
+                <p>Обновлено: ${escapeHtml(new Date(updated).toLocaleString('ru-RU'))}. ${Date.now() - updated > 72 * 3600000 ? 'Данные старше 72 часов.' : ''} Показатели относятся только к доступной выборке, не ко всему рынку; краткая выдача может не содержать навыки.</p>
+                <div class="stat-card"><div class="stat-number">${escapeHtml(data.total_vacancies)}</div><div>Вакансий в выборке</div></div>
                 <div class="stat-card"><div class="stat-number">${salary(data.salary_stats.avg)}</div><div>Средняя нижняя граница зарплаты</div></div>
                 <div class="stat-card"><div class="stat-number">${salary(data.salary_stats.min)}</div><div>Мин. нижняя граница зарплаты</div></div>
                 <div class="stat-card"><div class="stat-number">${salary(data.salary_stats.max)}</div><div>Макс. нижняя граница зарплаты</div></div>
@@ -1274,7 +1274,7 @@
                 type: 'line',
                 data: {
                     labels: data.timeline.map(t => t.date.slice(5)),
-                    datasets: [{ label: 'Вакансий в день', data: data.timeline.map(t => t.count), borderColor: '#d4af37', fill: false }]
+                    datasets: [{ label: 'Вакансий выборки по дате публикации', data: data.timeline.map(t => t.count), borderColor: '#d4af37', fill: false }]
                 }
             });
         } catch (e) { document.getElementById('tr_stats').textContent = 'Проверенные данные недоступны. Смотрите методологию на странице аналитики.'; console.error('Ошибка загрузки транспорта', e); }
