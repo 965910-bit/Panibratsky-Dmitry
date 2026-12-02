@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+HH = {'data/hh_warehouse.json', 'data/hh_transport.json', 'data/hh_history.json'}
 NEWS = {'data/news.json', 'trends.html', 'sitemap.xml', 'rss.xml'}
 ARCHIVE = re.compile(r'data/open-logistics-archives/[0-9a-f]{64}/(?:manifest|world_bank|eurostat)\.json\Z')
 
@@ -45,7 +46,7 @@ def mode(repo, oid, path):
 
 
 def check(repo, base, candidate, kind):
-    if kind not in ('news', 'open-data'):
+    if kind not in ('news', 'open-data', 'hh'):
         raise ValueError('Unknown publication kind')
     base = commit_oid(repo, base)
     candidate = commit_oid(repo, candidate)
@@ -66,6 +67,9 @@ def check(repo, base, candidate, kind):
         if kind == 'news':
             if path not in NEWS or status != 'M':
                 raise ValueError('Unexpected news change: ' + path)
+        elif kind == 'hh':
+            if path not in HH or status != 'M':
+                raise ValueError('Unexpected HH change: ' + path)
         elif path == 'data/open-logistics.json':
             if status != 'M':
                 raise ValueError('Unexpected snapshot change')
@@ -84,7 +88,7 @@ def main():
     parser.add_argument('--repo', type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument('--base', required=True)
     parser.add_argument('--candidate', required=True)
-    parser.add_argument('--kind', required=True, choices=['news', 'open-data'])
+    parser.add_argument('--kind', required=True, choices=['news', 'open-data', 'hh'])
     args = parser.parse_args()
     try:
         paths = check(args.repo, args.base, args.candidate, args.kind)

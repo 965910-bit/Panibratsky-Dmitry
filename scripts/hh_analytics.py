@@ -201,6 +201,28 @@ def collect_analytics(queries, output_filename):
     return analytics
 
 
+def update_history(outputs, path='data/hh_history.json'):
+    """Append compact aggregates only after both collections succeeded."""
+    if os.path.exists(path):
+        with open(path, encoding='utf-8') as f:
+            history = json.load(f)
+        if not isinstance(history, dict) or history.get('schema_version') != 1 or history.get('source') != 'hh.ru API' or not isinstance(history.get('series'), dict):
+            raise HHCollectionError('invalid_response')
+    else:
+        history = {'schema_version': 1, 'source': 'hh.ru API', 'series': {}}
+    for key, filename in [('warehouse', 'hh_warehouse.json'), ('transport', 'hh_transport.json')]:
+        d = outputs[filename]
+        entry = {k: d[k] for k in ('updated_at', 'date_from', 'queries', 'total_vacancies', 'salary_sample_size')}
+        entry['salary_avg'] = d['salary_stats']['avg']
+        old = history['series'].get(key, [])
+        if not isinstance(old, list) or any(not isinstance(x, dict) or not isinstance(x.get('updated_at'), str) for x in old):
+            raise HHCollectionError('invalid_response')
+        by_date = {x['updated_at']: x for x in old}
+        by_date[entry['updated_at']] = entry
+        history['series'][key] = sorted(by_date.values(), key=lambda x: x['updated_at'])[-156:]
+    return history
+
+
 def main():
     # Both collections must succeed before either previously published file is replaced.
     outputs = {
@@ -212,6 +234,8 @@ def main():
             print(f"::notice title=HH diagnostic::{name}: vacancies={data['total_vacancies']}; salary_sample={data['salary_sample_size']}", flush=True)
         print('Диагностика завершена: файлы не изменялись и публикация не выполнялась.')
         return
+    history = update_history(outputs)
+    outputs["hh_history.json"] = history
     os.makedirs("data", exist_ok=True)
     for filename, analytics in outputs.items():
         target = os.path.join("data", filename)
@@ -223,7 +247,7 @@ def main():
         finally:
             if os.path.exists(temp):
                 os.unlink(temp)
-        print(f"✅ {filename}: {analytics['total_vacancies']} вакансий")
+        print(f"✅ {filename}: файл подготовлен")
 
 
 def cli():

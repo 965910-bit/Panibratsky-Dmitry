@@ -22,6 +22,7 @@ test('dashboard filters, missing data and mobile layout', async () => {
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.hostname !== 'scm-news.ru') return route.abort();
+      if (url.pathname === '/data/hh_history.json') return route.fulfill({json:{schema_version:1, source:'hh.ru API', series:{warehouse:[{updated_at:'2026-11-09T12:00:00Z',queries:['склад'],total_vacancies:5}]}}});
       if (url.pathname === '/data/hh_warehouse.json') return route.fulfill({json:sample});
       if (url.pathname === '/data/hh_transport.json') return route.fulfill({json:{current:sample}});
       const file = path.resolve(root, '.' + url.pathname);
@@ -32,6 +33,8 @@ test('dashboard filters, missing data and mobile layout', async () => {
     await page.goto('https://scm-news.ru/analytics.html');
     await page.getByText('Доступна одна выборка', {exact:false}).waitFor();
     assert.equal(await page.locator('.kpi-value').first().textContent(), '10');
+    assert.match(await page.locator('.trend-item').first().textContent(), /\+5/);
+    assert.match(await page.locator('.trend-item').nth(1).textContent(), /Пока нет сравнения/);
     assert.equal(await page.getByRole('heading', {name: 'Требуемый опыт'}).isVisible(), true);
     assert.equal(await page.locator('.chart-bar').count(), 30);
     const regionCard = page.locator('.dash-layout > section');

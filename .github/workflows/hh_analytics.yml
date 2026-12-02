@@ -2,7 +2,8 @@ name: Collect HH Market Analytics
 
 on:
   schedule:
-    - cron: '0 3 * * *'
+    # 21:00 UTC Saturday = approximately 00:00 Sunday Moscow (UTC+3).
+    - cron: '0 21 * * 6'
   workflow_dispatch:
     inputs:
       capture_to_branch:
@@ -24,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.capture_to_branch == true) }}
+          persist-credentials: ${{ github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.capture_to_branch == true }}
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -43,19 +44,23 @@ jobs:
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add data/hh_warehouse.json data/hh_transport.json
+          git add data/hh_warehouse.json data/hh_transport.json data/hh_history.json
           if ! git diff --cached --quiet; then
             git commit -m "Capture HH analytics for review"
             git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
           fi
 
-      - name: Commit & Push changes
+      - name: Create scoped publication app token
+        id: publication_token
         if: github.ref == 'refs/heads/main'
-        run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
-          git add data/hh_warehouse.json data/hh_transport.json
-          if ! git diff --cached --quiet; then
-            git commit -m "Auto-update HH analytics"
-            git push
-          fi
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ vars.SCM_PUBLICATION_APP_ID }}
+          private-key: ${{ secrets.SCM_PUBLICATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Propose verified HH data through protected PR
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ steps.publication_token.outputs.token }}
+        run: python scripts/publication_pr.py --kind hh

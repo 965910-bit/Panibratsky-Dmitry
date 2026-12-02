@@ -156,9 +156,28 @@ class HHAnalyticsTests(unittest.TestCase):
         workflow=(ROOT/'.github/workflows/hh_analytics.yml').read_text(encoding='utf-8')
         self.assertIn("HH_DIAGNOSTIC_ONLY: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.capture_to_branch == true) && '1' || '0' }}",workflow)
         self.assertIn("if: github.ref == 'refs/heads/main'",workflow)
+        self.assertIn("0 21 * * 6", workflow)
+        self.assertIn('publication_pr.py --kind hh', workflow)
         self.assertIn("github.event_name == 'workflow_dispatch' && inputs.capture_to_branch == true",workflow)
         self.assertIn('git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"', workflow)
         self.assertIn("format('hh-diagnostic-{0}', github.ref)",workflow)
+
+    def test_history_records_verified_aggregates_and_preserves_existing_series(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / 'history.json')
+            def output(t, n):
+                return {'updated_at':t, 'date_from':'2026-11-01', 'queries':['склад'], 'total_vacancies':n,
+                        'salary_sample_size':1, 'salary_stats':{'avg':100}, 'secret_detail':'not retained'}
+            outputs = {'hh_warehouse.json':output('2026-12-01T00:00:00+00:00', 2), 'hh_transport.json':output('2026-12-01T00:00:00+00:00', 3)}
+            history = hh.update_history(outputs, path)
+            Path(path).write_text(json.dumps(history))
+            outputs['hh_warehouse.json'] = output('2026-12-08T00:00:00+00:00', 4)
+            history = hh.update_history(outputs, path)
+            self.assertEqual(len(history['series']['warehouse']), 2)
+            self.assertEqual(len(history['series']['transport']), 1)
+            self.assertNotIn('secret_detail', history['series']['warehouse'][0])
+            Path(path).write_text('{}')
+            with self.assertRaises(hh.HHCollectionError): hh.update_history(outputs, path)
 
     def test_second_collection_failure_preserves_existing_files(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -13,7 +13,7 @@ function validateMarketData(data, now = Date.now()) {
   if (!Number.isFinite(updated) || updated > now + 300000) return null;
   const average = data.salary_stats.avg;
   if (data.salary_sample_size === 0 ? average !== null : !(typeof average === 'number' && Number.isFinite(average) && average > 0)) return null;
-  return { data, updated, stale: now - updated > 72 * 3600000 };
+  return { data, updated, stale: now - updated > 9 * 24 * 3600000 };
 }
 
 function hiringWeeks(count, weeklyRate) {
@@ -38,7 +38,7 @@ async function loadMarketCard(id, path, fetcher = fetch) {
     const number = value => new Intl.NumberFormat('ru-RU').format(value);
     const nodes = [
       element('p', `Обновлено: ${new Date(updated).toLocaleString('ru-RU')} · запросы: ${data.queries.join(', ')}`, 'market-updated'),
-      element('p', stale ? 'Данные старше 72 часов — используйте с осторожностью.' : 'Дата обновления указана выше; проверяйте актуальность перед использованием.', stale ? 'market-warning' : 'market-updated'),
+      element('p', stale ? 'Данные старше 9 суток — используйте с осторожностью.' : 'Дата обновления указана выше; проверяйте актуальность перед использованием.', stale ? 'market-warning' : 'market-updated'),
       element('p', number(data.total_vacancies), 'market-value'),
       element('p', `уникальных вакансий в выборке с ${data.date_from}`, 'market-label'),
       element('p', data.salary_sample_size ? `${number(data.salary_stats.avg)} ₽` : 'Нет данных', 'market-value'),
@@ -80,12 +80,29 @@ function filterTimeline(timeline, updated, days) {
   return timeline.filter(item => item && /^\d{4}-\d{2}-\d{2}$/.test(item.date) && item.date >= start && item.date <= end && Number.isInteger(item.count) && item.count >= 0).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+function trendComparison(data, entries, targetDays) {
+  if (!Array.isArray(entries) || ![7, 30].includes(targetDays)) return null;
+  const now = Date.parse(data.updated_at);
+  const tolerance = targetDays === 7 ? 2 : 4;
+  const candidates = entries.filter(item => {
+    if (!item || !Array.isArray(item.queries) || JSON.stringify(item.queries) !== JSON.stringify(data.queries) ||
+        !Number.isInteger(item.total_vacancies) || item.total_vacancies < 1) return false;
+    const age = (now - Date.parse(item.updated_at)) / 86400000;
+    return Number.isFinite(age) && age >= targetDays - tolerance && age <= targetDays + tolerance;
+  }).sort((a, b) => Math.abs((now - Date.parse(a.updated_at)) / 86400000 - targetDays) - Math.abs((now - Date.parse(b.updated_at)) / 86400000 - targetDays));
+  if (!candidates.length) return null;
+  const base = candidates[0];
+  const delta = data.total_vacancies - base.total_vacancies;
+  return { delta, percent: delta / base.total_vacancies * 100, updated: base.updated_at, base: base.total_vacancies };
+}
+
 function initDashboard() {
   const status = document.getElementById('market-status');
   const content = document.getElementById('dashboard-content');
   const source = document.getElementById('dashboard-source');
   const buttons = [...document.querySelectorAll('[data-sector]')];
   const datasets = {};
+  let history = null;
   let selected = 'warehouse';
   const number = value => new Intl.NumberFormat('ru-RU').format(value);
   function el(tag, text, cls) { const node = document.createElement(tag); if (text != null) node.textContent = text; if (cls) node.className = cls; return node; }
@@ -108,12 +125,28 @@ function initDashboard() {
     }
     const {data, updated, stale} = result;
     source.textContent = `hh.ru API · обновлено ${new Date(updated).toLocaleString('ru-RU')}`;
-    if (stale) source.textContent += ' · старше 72 часов';
+    if (stale) source.textContent += ' · старше 9 суток';
     const kpis = add(content, 'div', null, 'dashboard-kpis');
     kpi(kpis, 'Уникальных вакансий', number(data.total_vacancies), `в выборке с ${data.date_from}`);
     kpi(kpis, 'Средняя нижняя граница', data.salary_sample_size ? `${number(data.salary_stats.avg)} ₽` : 'Нет данных', 'в месяц, в рублях');
     kpi(kpis, 'Зарплатная выборка', number(data.salary_sample_size), `${number(Math.round(data.salary_sample_size / data.total_vacancies * 100))}% от вакансий`);
     kpi(kpis, 'Города и регионы', number(filterRegions(data.avg_salary_by_region).length), 'по доступным данным');
+    const trends = add(content, 'section', null, 'dash-card trend-card');
+    const trendHead = add(trends, 'div', null, 'dash-card-head'); const trendTitle = add(trendHead, 'div');
+    add(trendTitle, 'span', 'ИЗМЕНЕНИЕ ВЫБОРКИ', 'control-caption'); add(trendTitle, 'h3', 'Динамика к прошлым снимкам');
+    add(trendTitle, 'p', 'Сравнение количества вакансий в скользящей 30-дневной выборке, а не полного рынка.', 'subtle');
+    const trendGrid = add(trends, 'div', null, 'trend-grid');
+    const series = history && history.schema_version === 1 && history.source === 'hh.ru API' && history.series && history.series[selected];
+    [[7, 'К прошлой неделе'], [30, 'Примерно к прошлому месяцу']].forEach(([days, label]) => {
+      const block = add(trendGrid, 'div', null, 'trend-item'); add(block, 'span', label, 'kpi-label');
+      const comparison = trendComparison(data, series, days);
+      if (!comparison) { add(block, 'strong', 'Пока нет сравнения', 'trend-empty'); add(block, 'span', 'Нужен сопоставимый прошлый снимок.', 'kpi-note'); return; }
+      const direction = comparison.delta > 0 ? '↑' : comparison.delta < 0 ? '↓' : '→';
+      const delta = `${comparison.delta > 0 ? '+' : ''}${number(comparison.delta)}`;
+      const percent = `${comparison.percent > 0 ? '+' : ''}${comparison.percent.toLocaleString('ru-RU', {maximumFractionDigits: 1})}%`;
+      add(block, 'strong', `${direction} ${delta} · ${percent}`, comparison.delta < 0 ? 'trend-value trend-down' : 'trend-value');
+      add(block, 'span', `Было ${number(comparison.base)} · снимок ${new Date(comparison.updated).toLocaleDateString('ru-RU')}`, 'kpi-note');
+    });
     const layout = add(content, 'div', null, 'dash-layout');
     const regions = add(layout, 'section', null, 'dash-card'); const reghead = add(regions, 'div', null, 'dash-card-head'); const regtitle = add(reghead, 'div'); add(regtitle, 'span', 'ГЕОГРАФИЯ', 'control-caption'); add(regtitle, 'h3', 'Зарплаты по городам и регионам'); add(regtitle, 'p', 'Средняя нижняя граница · ₽ в месяц', 'subtle');
     const controls = add(regions, 'div', null, 'dash-controls');
@@ -135,12 +168,12 @@ function initDashboard() {
     add(content, 'p', `Поисковые запросы: ${data.queries.join(', ')}. Выборки направлений могут пересекаться; их нельзя складывать. Поиск меняет только список городов и регионов.`, 'dashboard-detail');
   }
   buttons.forEach(button => button.addEventListener('click', () => { selected = button.dataset.sector; render(); }));
-  Promise.all([['warehouse', 'data/hh_warehouse.json'], ['transport', 'data/hh_transport.json']].map(async ([key, path]) => {
-    try { const response = await fetch(path, { cache: 'no-store' }); if (!response.ok) throw Error('unavailable'); datasets[key] = validateMarketData(await response.json()); } catch (_) { datasets[key] = null; }
+  Promise.all([['warehouse', 'data/hh_warehouse.json'], ['transport', 'data/hh_transport.json'], ['history', 'data/hh_history.json']].map(async ([key, path]) => {
+    try { const response = await fetch(path, { cache: 'no-store' }); if (!response.ok) throw Error('unavailable'); const data = await response.json(); if (key === 'history') history = data; else datasets[key] = validateMarketData(data); } catch (_) { if (key !== 'history') datasets[key] = null; }
   })).then(() => { const count = Object.values(datasets).filter(Boolean).length; status.textContent = count === 2 ? 'Выборки загружены. Показатели не описывают весь рынок.' : count === 1 ? 'Доступна одна выборка; другая временно недоступна.' : 'Проверенные данные ещё не опубликованы или временно недоступны.'; if (!datasets[selected] && datasets.transport) selected = 'transport'; render(); });
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { validateMarketData, hiringWeeks, loadMarketCard, filterRegions, filterTimeline };
+if (typeof module !== 'undefined' && module.exports) module.exports = { validateMarketData, hiringWeeks, loadMarketCard, filterRegions, filterTimeline, trendComparison };
 if (typeof document !== 'undefined') {
   initDashboard();
   const form = document.getElementById('hiring-form');
