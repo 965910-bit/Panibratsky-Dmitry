@@ -13,8 +13,8 @@ class GTMTests(unittest.TestCase):
    def __exit__(self,*a):pass
    def read(self,n):return json.dumps(self.body).encode()
   def op(req,timeout):
-   calls.append((req.get_method(),req.full_url));return R({'account':[{'path':'accounts/123','name':'private'}]} if '/accounts?' in req.full_url else {'container':[{'name':'private'}]})
-  self.assertEqual(p.inventory(['x']*3,refresh=lambda *a:'secret',opener=op),('ok',{'accounts':1,'containers':1}))
+   calls.append((req.get_method(),req.full_url));return R({'account':[{'path':'accounts/123','name':'private'}]} if '/accounts?' in req.full_url else {'container':[{'name':'private','publicId':'G-DM41FJYWX0'}]})
+  self.assertEqual(p.inventory(['x']*3,refresh=lambda *a:'secret',opener=op),('ok',{'accounts':1,'containers':1,'gtm_containers':0,'google_tag_containers':1,'target_matches':1}))
   self.assertTrue(all(c[0]=='GET' and 'secret' not in c[1] for c in calls));self.assertIn('includeGoogleTags=true',calls[0][1])
  def test_bad_path_fails(self):
   class R:

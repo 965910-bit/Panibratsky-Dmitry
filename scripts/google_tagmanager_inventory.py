@@ -51,12 +51,20 @@ def inventory(creds,*,refresh=refresh_google,opener=None):
             seen.add(page)
         raise ValueError('pagination limit')
     try:
-        accounts=list_items('accounts','account'); containers=0
+        accounts=list_items('accounts','account'); containers=0; target_matches=0; gtm_count=0; google_tag_count=0
         for a in accounts:
             path=a.get('path','')
             if not isinstance(path,str) or not re.fullmatch(r'accounts/[1-9][0-9]{0,24}',path):raise ValueError('identity')
-            containers+=len(list_items(path+'/containers','container'))
-        return 'ok',{'accounts':len(accounts),'containers':containers}
+            items=list_items(path+'/containers','container')
+            containers+=len(items)
+            for item in items:
+                public=item.get('publicId','')
+                ids=item.get('tagIds',[])
+                if not isinstance(public,str) or not isinstance(ids,list) or any(not isinstance(x,str) for x in ids):raise ValueError('container')
+                if public.startswith('GTM-'):gtm_count+=1
+                if public.startswith(('G-','GT-')):google_tag_count+=1
+                if 'G-DM41FJYWX0' == public or 'G-DM41FJYWX0' in ids:target_matches+=1
+        return 'ok',{'accounts':len(accounts),'containers':containers,'gtm_containers':gtm_count,'google_tag_containers':google_tag_count,'target_matches':target_matches}
     except urllib.error.HTTPError as e:
         return (error_category(e) if e.code==403 else {401:'unauthorized',404:'not_found',429:'rate_limited'}.get(e.code,'http_other')),None
 
@@ -66,7 +74,7 @@ def main():
     try:
         status,counts=inventory(credentials)
         suffix='; '+'; '.join(k+'='+str(v) for k,v in counts.items()) if counts is not None else ''
-        print('::notice title=Google Tag Manager inventory::status='+status+suffix+'; identities_not_output; site_match_and_edit_role_unverified; writes=0')
+        print('::notice title=Google Tag Manager inventory::status='+status+suffix+'; identities_not_output; match_checks_only_public_id_and_tag_ids; edit_role_unverified; writes=0')
         return 0 if status in ('ok','not_configured') else 1
     except Exception:
         print('::error title=Google Tag Manager inventory::read_failed; writes=0',file=sys.stderr);return 1
