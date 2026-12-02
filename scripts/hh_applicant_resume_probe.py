@@ -6,6 +6,7 @@ import os
 import re
 import sys
 from hh_applicant_probe import probe as check_applicant
+from hh_analytics import classify_api_error
 
 
 def inspect(token, factory=http.client.HTTPSConnection):
@@ -20,7 +21,9 @@ def inspect(token, factory=http.client.HTTPSConnection):
         response = conn.getresponse()
         raw = response.read(2 * 1024 * 1024 + 1)
         if response.status != 200:
-            return ('http_' + str(response.status) if type(response.status) is int and 100 <= response.status <= 599 else 'http_error'), None
+            category = classify_api_error(type('Response', (), {'body': lambda self: raw})())
+            result = 'http_' + str(response.status) if type(response.status) is int and 100 <= response.status <= 599 else 'http_error'
+            return result + ('_' + category if category else ''), None
         if len(raw) > 2 * 1024 * 1024: return 'invalid_response', None
         data = json.loads(raw)
         items = data.get('items') if isinstance(data, dict) else None
