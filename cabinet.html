@@ -1212,7 +1212,7 @@
             const updated = Date.parse(data.updated_at);
             if (!Number.isFinite(updated) || updated > Date.now() + 300000) throw new Error('Некорректная дата данных');
             document.getElementById('wh_stats').innerHTML = `
-                <p>Обновлено: ${escapeHtml(new Date(updated).toLocaleString('ru-RU'))}. ${Date.now() - updated > 72 * 3600000 ? 'Данные старше 72 часов.' : ''} Показатели относятся только к доступной выборке, не ко всему рынку; краткая выдача может не содержать навыки.</p>
+                <p>Обновлено: ${escapeHtml(new Date(updated).toLocaleString('ru-RU'))}. ${Date.now() - updated > 9 * 24 * 3600000 ? 'Данные старше 9 суток.' : ''} Показатели относятся только к доступной выборке, не ко всему рынку; краткая выдача может не содержать навыки.</p>
                 <div class="stat-card"><div class="stat-number">${escapeHtml(data.total_vacancies)}</div><div>Вакансий в выборке</div></div>
                 <div class="stat-card"><div class="stat-number">${salary(data.salary_stats.avg)}</div><div>Средняя нижняя граница зарплаты</div></div>
                 <div class="stat-card"><div class="stat-number">${salary(data.salary_stats.min)}</div><div>Мин. нижняя граница зарплаты</div></div>
@@ -1252,7 +1252,7 @@
             const updated = Date.parse(data.updated_at);
             if (!Number.isFinite(updated) || updated > Date.now() + 300000) throw new Error('Некорректная дата данных');
             document.getElementById('tr_stats').innerHTML = `
-                <p>Обновлено: ${escapeHtml(new Date(updated).toLocaleString('ru-RU'))}. ${Date.now() - updated > 72 * 3600000 ? 'Данные старше 72 часов.' : ''} Показатели относятся только к доступной выборке, не ко всему рынку; краткая выдача может не содержать навыки.</p>
+                <p>Обновлено: ${escapeHtml(new Date(updated).toLocaleString('ru-RU'))}. ${Date.now() - updated > 9 * 24 * 3600000 ? 'Данные старше 9 суток.' : ''} Показатели относятся только к доступной выборке, не ко всему рынку; краткая выдача может не содержать навыки.</p>
                 <div class="stat-card"><div class="stat-number">${escapeHtml(data.total_vacancies)}</div><div>Вакансий в выборке</div></div>
                 <div class="stat-card"><div class="stat-number">${salary(data.salary_stats.avg)}</div><div>Средняя нижняя граница зарплаты</div></div>
                 <div class="stat-card"><div class="stat-number">${salary(data.salary_stats.min)}</div><div>Мин. нижняя граница зарплаты</div></div>

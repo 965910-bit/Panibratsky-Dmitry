@@ -17,10 +17,11 @@ from run_summary import report
 
 APP_LOGIN = 'scm-news-publication-965910[bot]'
 PATHS = {
+    'hh': ['data/hh_warehouse.json', 'data/hh_transport.json', 'data/hh_history.json'],
     'news': ['data/news.json', 'trends.html', 'sitemap.xml', 'rss.xml'],
     'open-data': ['data/open-logistics.json', 'data/open-logistics-archives'],
 }
-TITLES = {'news': 'Автоматическое обновление новостей', 'open-data': 'Автоматическое обновление открытых данных'}
+TITLES = {'hh': 'Еженедельное обновление аналитики hh.ru', 'news': 'Автоматическое обновление новостей', 'open-data': 'Автоматическое обновление открытых данных'}
 
 
 def command(*args, capture=True):

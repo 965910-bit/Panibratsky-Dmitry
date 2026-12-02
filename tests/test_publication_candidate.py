@@ -17,6 +17,8 @@ class PublicationCandidateTests(unittest.TestCase):
         self.git('config', 'user.email', 'fixture@example.invalid')
         self.write('data/news.json', 'old')
         self.write('data/open-logistics.json', 'old')
+        for name in ('hh_warehouse.json', 'hh_transport.json', 'hh_history.json'):
+            self.write('data/' + name, 'old')
         self.write('trends.html', 'old')
         self.git('add', '.')
         self.git('commit', '-qm', 'base')
@@ -71,6 +73,16 @@ class PublicationCandidateTests(unittest.TestCase):
         news.write_text('new')
         news.chmod(0o755)
         self.assertNotEqual(0, self.check(self.commit()).returncode)
+
+    def test_hh_candidate_is_scoped_to_three_existing_snapshots(self):
+        self.write('data/hh_warehouse.json', 'new')
+        self.write('data/hh_transport.json', 'new')
+        self.write('data/hh_history.json', 'new')
+        first = self.commit()
+        self.assertEqual(0, self.check(first, 'hh').returncode)
+        self.write('data/unexpected.json', 'new')
+        second = self.commit()
+        self.assertNotEqual(0, self.check(second, 'hh', base=first).returncode)
 
     def test_open_data_only_allows_new_archive_files(self):
         prefix = 'data/open-logistics-archives/' + 'a' * 64

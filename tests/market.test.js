@@ -15,7 +15,7 @@ test('rejects old examples, malformed samples and future dates', () => {
   assert.equal(validateMarketData(data({ salary_sample_size: 0, salary_stats: { avg: 0 } }), now), null);
   assert.ok(validateMarketData(data({ salary_sample_size: 0, salary_stats: { avg: null } }), now));
   assert.equal(validateMarketData(data(), now).stale, false);
-  assert.equal(validateMarketData(data({ updated_at: '2026-11-10T10:00:00Z' }), now).stale, true);
+  assert.equal(validateMarketData(data({ updated_at: '2026-11-01T10:00:00Z' }), now).stale, true);
 });
 test('hiring calculator uses user-supplied rate and rejects invalid inputs', () => {
   assert.equal(hiringWeeks(10, 3), 4);
@@ -43,4 +43,18 @@ test('timeline is bounded relative to the snapshot date, not today', () => {
   const { filterTimeline } = require('../js/market');
   const rows = [{date:'2026-11-01',count:2},{date:'2026-11-10',count:3},{date:'2026-11-16',count:1},{date:'2026-11-17',count:99}];
   assert.deepEqual(filterTimeline(rows, Date.parse('2026-11-16T12:00:00Z'), 7).map(x=>x.date), ['2026-11-10','2026-11-16']);
+});
+
+test('trend comparisons need comparable actual snapshots near each target', () => {
+  const { trendComparison } = require('../js/market');
+  const current = data({total_vacancies: 120, updated_at: '2026-11-16T12:00:00Z'});
+  const snapshots = [{updated_at:'2026-11-09T12:00:00Z', total_vacancies:100, queries:['склад']},
+    {updated_at:'2026-10-17T12:00:00Z', total_vacancies:150, queries:['склад']},
+    {updated_at:'2026-11-15T12:00:00Z', total_vacancies:1, queries:['склад']}];
+  assert.equal(trendComparison(current, snapshots, 7).delta, 20);
+  assert.equal(trendComparison(current, snapshots, 7).percent, 20);
+  assert.equal(trendComparison(current, snapshots, 30).delta, -30);
+  assert.equal(trendComparison(current, [], 7), null);
+  assert.equal(trendComparison({...current, queries:['доставка']}, snapshots, 7), null);
+  assert.equal(trendComparison(current, [{...snapshots[0], total_vacancies:0}], 7), null);
 });
