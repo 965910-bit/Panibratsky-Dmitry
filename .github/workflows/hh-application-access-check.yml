@@ -1,0 +1,30 @@
+name: HH application access check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Test application token with one read-only request
+        env:
+          HH_APP_ACCESS_TOKEN: ${{ secrets.HH_APP_ACCESS_TOKEN }}
+        run: |
+          python - <<'PY'
+          import os, sys
+          sys.path.insert(0, 'scripts')
+          from hh_auth_probe import probe
+          token = os.environ.pop('HH_APP_ACCESS_TOKEN', '')
+          result = probe(token) if token else 'not_configured'
+          print('::notice title=HH application access::result=' + result + '; requests=at_most_one; auto_apply=disabled')
+          sys.exit(0 if result == 'ok' else 1)
+          PY
