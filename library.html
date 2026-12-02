@@ -128,7 +128,10 @@
         .search-bar { flex-wrap: wrap; }
         .search-bar input { flex: 1 1 160px; min-width: 0; }
         .kpi-grid, .methodology-grid, .two-columns { grid-template-columns: 1fr; }
-        .card, .kpi-grid, .methodology-grid, .two-columns { min-width: 0; }
+        .card, .kpi-grid, .methodology-grid, .two-columns, .kpi-card, .methodology-card { min-width: 0; }
+        /* grid tracks must be able to shrink below their intrinsic min-content */
+        .kpi-grid > *, .methodology-grid > *, .two-columns > * { min-width: 0; max-width: 100%; }
+        .kpi-grid, .methodology-grid, .two-columns { grid-template-columns: minmax(0, 1fr); }
         .card * { max-width: 100%; }
         .table-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; }
         table { min-width: 0; width: 100%; table-layout: fixed; }
