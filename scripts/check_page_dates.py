@@ -1,19 +1,24 @@
-"""Keep the visible "checked on" date honest.
+"""Keep visible "checked" dates honest and consistent with structured data.
 
-A page that says "checked in April" but was materially rewritten in December
-misleads the reader and, once datePublished/dateModified appear in structured
-data, would also contradict the markup. Google asks for visible dates that
-match the structured ones and forbids refreshing a date without a real change.
+Google asks for a date that is visible to the reader and identical to the
+`datePublished` / `dateModified` in structured data; refreshing a date without a
+real change is forbidden. This check enforces the mechanically verifiable half:
 
-This check does not read git: the date lives in the page text and is compared
-against the date of the last commit that changed the page. Run it after a page
-edit; it tells you the exact string to update instead of letting the mismatch
-rot silently.
+1. every `page-verified` block carries a readable Russian date;
+2. the newest date in the block is not in the future;
+3. when the page declares `dateModified`, it equals the newest visible date.
+
+An earlier version compared the visible date with the last commit that touched
+the file. That cannot work in CI: the checkout is a single synthetic merge
+commit that "touches" every file, so its date is the checkout date and the check
+failed on every pull request. The rule was removed rather than weakened into a
+flaky test; git history remains a human guide for choosing the date.
 """
 from __future__ import annotations
 
+import datetime
+import json
 import re
-import subprocess
 from pathlib import Path
 
 MONTHS = {
@@ -22,6 +27,7 @@ MONTHS = {
 }
 DATE_RE = re.compile(r'(\d{1,2})\s+(' + '|'.join(MONTHS) + r')\s+(\d{4})')
 VERIFIED_RE = re.compile(r'<p class="page-verified">(.*?)</p>', re.S)
+JSONLD_RE = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
 
 
 def parse_dates(text: str) -> list[tuple[int, int, int]]:
@@ -29,24 +35,28 @@ def parse_dates(text: str) -> list[tuple[int, int, int]]:
     return [(int(y), MONTHS[m], int(d)) for d, m, y in DATE_RE.findall(text)]
 
 
-def last_change(root: Path, page: str) -> tuple[int, int, int] | None:
-    """Date of the commit that last touched the page, or None outside git."""
-    try:
-        out = subprocess.check_output(
-            ['git', 'log', '-1', '--format=%ad', '--date=short', '--', page],
-            cwd=root, text=True, stderr=subprocess.DEVNULL)
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    value = out.strip()
-    if not value:
-        return None
-    year, month, day = value.split('-')
-    return int(year), int(month), int(day)
+def date_modified(text: str) -> tuple[int, int, int] | None:
+    """Newest `dateModified` declared in the page's JSON-LD, if any."""
+    found: list[tuple[int, int, int]] = []
+    for block in JSONLD_RE.findall(text):
+        try:
+            data = json.loads(block)
+        except ValueError:
+            continue
+        for item in data if isinstance(data, list) else [data]:
+            if not isinstance(item, dict):
+                continue
+            value = item.get('dateModified')
+            if isinstance(value, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+                y, m, d = value.split('-')
+                found.append((int(y), int(m), int(d)))
+    return max(found) if found else None
 
 
-def check(root: Path) -> list[tuple[str, str]]:
-    """Return (page, reason) for pages whose visible date is older than its last edit."""
+def check(root: Path, today: datetime.date | None = None) -> list[tuple[str, str]]:
+    """Return (page, reason) for pages whose visible date breaks the rules."""
     root = Path(root)
+    today = today or datetime.date.today()
     problems = []
     for page in sorted(root.glob('*.html')):
         text = page.read_text(encoding='utf-8')
@@ -57,16 +67,14 @@ def check(root: Path) -> list[tuple[str, str]]:
         if not dates:
             problems.append((page.name, 'page-verified block has no readable date'))
             continue
-        changed = last_change(root, page.name)
-        if changed is None:
-            continue
         newest = max(dates)
-        if changed > newest:
-            y, m, d = changed
-            name = next(k for k, v in MONTHS.items() if v == m)
+        if datetime.date(*newest) > today:
+            problems.append((page.name, f'visible date {newest} is in the future'))
+            continue
+        declared = date_modified(text)
+        if declared is not None and declared != newest:
             problems.append((page.name,
-                             f'last edit {d} {name} {y} is newer than the visible date '
-                             f'{newest[2]} {next(k for k, v in MONTHS.items() if v == newest[1])} {newest[0]}'))
+                             f'dateModified {declared} does not match the newest visible date {newest}'))
     return problems
 
 
@@ -77,7 +85,7 @@ def main() -> int:
         for page, reason in problems:
             print(f'{page}: {reason}')
         return 1
-    print('Page dates OK: every visible "checked" date is as new as the last edit.')
+    print('Page dates OK: visible "checked" dates are real and match dateModified.')
     return 0
 
 
