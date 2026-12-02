@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
+    inputs:
+      capture_to_branch:
+        description: 'Save a verified capture to this non-main branch for review'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -18,25 +24,31 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: ${{ github.ref == 'refs/heads/main' }}
+          persist-credentials: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.capture_to_branch == true) }}
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.10'
           
-      - name: Install Python dependencies
-        run: python -m pip install --require-hashes -r requirements/hh.lock
-
-      - name: Install Chromium for collection
-        run: python -m playwright install chromium
-        
       - name: Run HH Python Script
         # Non-main runs are diagnostic only and do not change or publish data.
         env:
-          HH_DIAGNOSTIC_ONLY: ${{ github.ref != 'refs/heads/main' && '1' || '0' }}
+          HH_DIAGNOSTIC_ONLY: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.capture_to_branch == true) && '1' || '0' }}
+          HH_APP_ACCESS_TOKEN: ${{ secrets.HH_APP_ACCESS_TOKEN }}
         run: python scripts/hh_analytics.py
         
+      - name: Save verified capture to the dispatched branch
+        if: github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.capture_to_branch == true
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add data/hh_warehouse.json data/hh_transport.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Capture HH analytics for review"
+            git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+          fi
+
       - name: Commit & Push changes
         if: github.ref == 'refs/heads/main'
         run: |

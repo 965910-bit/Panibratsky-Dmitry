@@ -1,18 +1,20 @@
 import json
+import http.client
+import re
 import os
 import time
 from datetime import datetime, timedelta, timezone
 from collections import Counter
 from urllib.parse import urlencode
 
-# Playwright is imported only when collecting, so the aggregation can be tested offline.
+# Only standard-library HTTPS is used for authenticated API collection.
 
 # -------------------------------------------------------------------
 # 1. НАСТРОЙКИ
 # -------------------------------------------------------------------
 DATE_FROM = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
 
-# Слова для поиска (сократили до 2 самых важных, чтобы не грузить браузер)
+# Поисковые фразы: показатели относятся к полученной выборке, а не всему рынку.
 WAREHOUSE_QUERIES = ["склад", "кладовщик"]
 TRANSPORT_QUERIES = ["доставка", "перевозка грузов"]
 
@@ -29,7 +31,7 @@ class HHCollectionError(RuntimeError):
 def failure_annotation(exc):
     # Never include exception messages, response bodies, URLs, query text or credentials.
     allowed = {'http_error', 'no_response', 'invalid_response', 'incomplete_page',
-               'timeout', 'browser_error', 'no_results'}
+               'timeout', 'browser_error', 'no_results', 'missing_token', 'too_many_pages'}
     reason = exc.reason if isinstance(exc, HHCollectionError) and exc.reason in allowed else 'other_error'
     parts = [f'reason={reason}']
     if isinstance(exc, HHCollectionError) and type(exc.page) is int and 1 <= exc.page <= 10000:
@@ -65,68 +67,54 @@ def classify_api_error(response):
 
 
 # -------------------------------------------------------------------
-# 2. ФУНКЦИЯ СБОРА ЧЕРЕЗ БРАУЗЕР (САМАЯ ВАЖНАЯ)
+# 2. СБОР ЧЕРЕЗ ОФИЦИАЛЬНЫЙ API
 # -------------------------------------------------------------------
 def fetch_hh_data(keyword):
+    """Read accessible search pages with app auth; the API may cap its result window."""
+    token = os.environ.get('HH_APP_ACCESS_TOKEN', '')
+    if not re.fullmatch(r'[A-Za-z0-9._~+/-]{1,2048}={0,2}', token):
+        raise HHCollectionError('missing_token')
     all_items = []
-    page = 0
-    
-    print(f"  🌐 Открываю браузер для поиска: '{keyword}'...")
-    
-    from playwright.sync_api import sync_playwright
-    with sync_playwright() as p:
-        # Запускаем браузер (в GitHub он работает в фоне)
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        )
-        page_browser = context.new_page()
-        
-        while True:
-            # Формируем ссылку для перехода
-            url = "https://api.hh.ru/vacancies?" + urlencode({"text": keyword, "date_from": DATE_FROM, "page": page, "per_page": 100})
-            
-            try:
-                print(f"     🕵️ Загружаю страницу {page+1}...")
-                
-                # Переходим по ссылке и ждем загрузки
-                response = page_browser.goto(url, wait_until="domcontentloaded", timeout=30000)
-                
-                # Проверяем, что сервер ответил нормально
-                if response is None:
-                    raise HHCollectionError('no_response', page=page + 1)
-                if response.status != 200:
-                    raise HHCollectionError('http_error', page=page + 1, status=response.status,
-                                            api_error=classify_api_error(response))
-                
-                # Получаем JSON-данные со страницы
-                data = page_browser.evaluate("() => JSON.parse(document.body.innerText)")
-                if not isinstance(data, dict):
-                    raise HHCollectionError('invalid_response', page=page + 1)
-                items = data.get('items')
-                pages = data.get('pages')
-                if not isinstance(items, list) or type(pages) is not int or pages < 0:
-                    raise HHCollectionError('invalid_response', page=page + 1)
-                if page < pages and not items:
-                    raise HHCollectionError('incomplete_page', page=page + 1)
-
-                all_items.extend(items)
-                page += 1
-                print(f"     ✔ Страница {page} загружена. Всего сейчас: {len(all_items)}.")
-                if page >= pages:
-                    break
-                # Пауза между запросами.
-                time.sleep(2) 
-                
-            except HHCollectionError:
-                raise
-            except Exception as exc:
-                reason = 'timeout' if type(exc).__name__ == 'TimeoutError' else 'browser_error'
-                raise HHCollectionError(reason, page=page + 1) from exc
-                
-        browser.close()
-            
-    return all_items
+    for page in range(20):
+        connection = None
+        try:
+            connection = http.client.HTTPSConnection('api.hh.ru', timeout=30)
+            path = '/vacancies?' + urlencode({'text': keyword, 'date_from': DATE_FROM, 'page': page, 'per_page': 100})
+            connection.request('GET', path, headers={
+                'Authorization': 'Bearer ' + token,
+                'User-Agent': 'DmitryGerasimovBot/1.0 (dmitry.gerasimov.2026@yandex.ru)',
+                'Accept': 'application/json',
+            })
+            response = connection.getresponse()
+            raw = response.read(4 * 1024 * 1024 + 1)
+            if response.status != 200:
+                error = classify_api_error(type('Response', (), {'body': lambda self: raw})())
+                raise HHCollectionError('http_error', page=page + 1, status=response.status, api_error=error)
+            if len(raw) > 4 * 1024 * 1024:
+                raise HHCollectionError('invalid_response', page=page + 1)
+            data = json.loads(raw)
+            if not isinstance(data, dict) or not isinstance(data.get('items'), list) or type(data.get('pages')) is not int or data['pages'] < 0:
+                raise HHCollectionError('invalid_response', page=page + 1)
+            items, pages = data['items'], data['pages']
+            if page < pages and not items:
+                raise HHCollectionError('incomplete_page', page=page + 1)
+            all_items.extend(items)
+            if page + 1 >= pages:
+                return all_items
+            if page == 19:
+                raise HHCollectionError('too_many_pages', page=page + 1)
+            time.sleep(2)
+        except HHCollectionError:
+            raise
+        except Exception:
+            raise HHCollectionError('invalid_response', page=page + 1) from None
+        finally:
+            if connection:
+                try:
+                    connection.close()
+                except Exception:
+                    pass
+    raise HHCollectionError('too_many_pages')
 
 # -------------------------------------------------------------------
 # 3. ФУНКЦИЯ ОБЪЕДИНЕНИЯ (ОСТАЛАСЬ БЕЗ ИЗМЕНЕНИЙ)
@@ -169,7 +157,13 @@ def collect_analytics(queries, output_filename):
                 if isinstance(name, str) and name.strip():
                     skills[name.strip().lower()] += 1
         
-        sal = vac.get('salary')
+        # New API ranges can describe pay per hour/shift/project: never mix them
+        # with monthly amounts. Legacy salary has no mode and is retained for compatibility.
+        salary_range = vac.get('salary_range')
+        if isinstance(salary_range, dict):
+            sal = salary_range if (salary_range.get('mode') or {}).get('id') == 'MONTH' else None
+        else:
+            sal = vac.get('salary')
         if sal and isinstance(sal.get('from'), (int, float)) and not isinstance(sal['from'], bool) and 0 < sal['from'] < 1e10 and sal.get('currency') == 'RUR':
             salaries.append(sal['from'])
             
@@ -180,8 +174,10 @@ def collect_analytics(queries, output_filename):
             analytics['avg_salary_by_region'][region].append(sal['from'])
         
         exp = (vac.get('experience') or {}).get('id')
-        if exp in analytics['experience_distribution']:
-            analytics['experience_distribution'][exp] += 1
+        exp_key = {'noExperience': 'no_experience', 'between1And3': 'between_1_and_3',
+                   'between3And6': 'between_3_and_6', 'moreThan6': 'more_than_6'}.get(exp)
+        if exp_key:
+            analytics['experience_distribution'][exp_key] += 1
 
         pub_date = vac.get('published_at', '')[:10]
         analytics['timeline'][pub_date] = analytics['timeline'].get(pub_date, 0) + 1
@@ -212,6 +208,8 @@ def main():
         "hh_transport.json": collect_analytics(TRANSPORT_QUERIES, "hh_transport.json"),
     }
     if os.environ.get('HH_DIAGNOSTIC_ONLY') == '1':
+        for name, data in outputs.items():
+            print(f"::notice title=HH diagnostic::{name}: vacancies={data['total_vacancies']}; salary_sample={data['salary_sample_size']}", flush=True)
         print('Диагностика завершена: файлы не изменялись и публикация не выполнялась.')
         return
     os.makedirs("data", exist_ok=True)

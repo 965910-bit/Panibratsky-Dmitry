@@ -32,3 +32,15 @@ test('failed or historical data displays unavailable status', async () => {
     assert.match(target.nodes[0].textContent, /недоступна/);
   } finally { delete global.document; }
 });
+test('region filtering and sorting operate on region averages only', () => {
+  const { filterRegions } = require('../js/market');
+  const rows = { 'Москва': 90000, 'Мурманск': 60000, 'Сургут': 110000, 'Пусто': null };
+  assert.deepEqual(filterRegions(rows, 'М', 'name').map(x => x[0]), ['Москва', 'Мурманск']);
+  assert.deepEqual(filterRegions(rows).map(x => x[0]), ['Сургут', 'Москва', 'Мурманск']);
+  assert.deepEqual(filterRegions(rows, 'нет'), []);
+});
+test('timeline is bounded relative to the snapshot date, not today', () => {
+  const { filterTimeline } = require('../js/market');
+  const rows = [{date:'2026-11-01',count:2},{date:'2026-11-10',count:3},{date:'2026-11-16',count:1},{date:'2026-11-17',count:99}];
+  assert.deepEqual(filterTimeline(rows, Date.parse('2026-11-16T12:00:00Z'), 7).map(x=>x.date), ['2026-11-10','2026-11-16']);
+});
