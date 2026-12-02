@@ -704,3 +704,66 @@ CI-тест `responsive-sitemap-browser.test.js` (ширины 320 / 375 / 768 /
 ### 17.5 Что не доказано
 
 Индексация и показ в поиске не гарантируются. Факт появления в выдаче можно проверить только после сканирования — новые URL отправлены картой, но у Google свой график. Метрики в библиотеке и методике — методические, не нормативы; на страницах это оговорено.
+
+---
+
+## 18. Что показала реальная инспекция Search Console (48 URL, 2026-12-02)
+
+Первый раз получены **фактические** статусы всех 48 адресов из карты — через `Google sitemap URL inspection` (прогон `46928465323`, аннотации job `143630021471`). До этого все выводы о видимости были косвенными.
+
+### 18.1. Сводка
+
+| Статус | Сколько | Что значит |
+|---|---:|---|
+| `submitted_indexed` | 16 | в индексе |
+| `unknown_to_google` | 16 | **Google ни разу не открывал страницу** |
+| `discovered_not_indexed` | 9 | адрес известен из ссылок, страница не сканировалась |
+| `crawled_not_indexed` | 5 | просканирована, в индекс не добавлена |
+| прочее (`other_or_unknown`) | 1 | `analytics.html` — добавлена недавно |
+| не попало в отчёт | 1 | `index.html` |
+
+Полностью проиндексировано **16 из 48**. Это не авария сама по себе: часть страниц молодая. Но картина объясняет, почему «добавили в sitemap» не давало видимого эффекта — **треть сайта Google ещё не открывал**.
+
+### 18.2. Кто не индексирован по группам
+
+- **В индексе:** `about`, `career`, `contact`, `certificates`, `experience`, `projects`, `tools`, `trends`, `trends-logistics`, `wiki`, `scm-problems`, `scm-diagnostic`, `scm-case-lab`, `safety-stock-calculator`, `reorder-point-calculator`, `inventory-turnover-calculator`.
+- **Google не открывал (16):** `blog`, `prompts`, `scm-architect`, `scm-data-practice`, `scm-flow-practice`, `scm-future-practice`, `scm-improvement-practice`, `scm-leader-map`, `scm-practical-guides`, `scm-procurement-practice`, `scm-reading-practice`, `scm-sustainable-practice`, `scm-toolkit-guide`, `library`, `inventory-methodology`.
+- **Знает адрес, но не сканировал (9):** `business-plan`, `calculators`, `expertise`, `scm-academy`, `scm-encyclopedia`, `scm-internal-academy`, `scm-navigator`, `scm-review-questions`, `scm-sector-cases`.
+- **Просканировал, не проиндексировал (5):** `scm-knowledge`, `scm-metrics`, `scm-network-operations`, `scm-topic-catalog`, `scm-warehouse-equipment`.
+
+### 18.3. Важное опровержение: страницы не «сироты»
+
+Я проверил входящие ссылки по факту. У непроиндексированных страниц их **от 2 до 23**, и почти все они доступны с главной:
+
+| Страница | Входящих публичных ссылок |
+|---|---:|
+| `scm-practical-guides.html` | 23 |
+| `blog.html` | 10 |
+| `scm-advanced-practice.html` | 10 |
+| `scm-leader-map.html` | 7 |
+| `scm-reading-practice.html` | 7 |
+| `library.html`, `inventory-methodology.html` | по 2 (до правки — 0) |
+
+Значит, дело **не в перелинковке**, а в том, что Google не успевает или не считает нужным обходить весь сайт. Это меняет приоритет: главный рычаг сейчас — не новые ссылки, а запросы сканирования и качество просканированных страниц.
+
+### 18.4. Пять просканированных, но не проиндексированных
+
+Все пять внешне в порядке: уникальные `title`, `description`, `H1`, `google_canonical=same`, страница скачана успешно (`SUCCESSFUL`), ошибок сканирования нет. При этом они крупные: от 724 до 55 614 слов.
+
+| Страница | Слов | Ссылок | H2 |
+|---|---:|---:|---:|
+| `scm-network-operations.html` | 55 614 | 733 | 85 |
+| `scm-metrics.html` | 10 242 | 201 | 22 |
+| `scm-warehouse-equipment.html` | 7 299 | 103 | 45 |
+| `scm-topic-catalog.html` | 1 551 | 125 | 11 |
+| `scm-knowledge.html` | 724 | 43 | 4 |
+
+Вероятная причина — не техническая, а **отбор: Google решает, что страница недостаточно отличается от остальных** (на сайте 48 страниц в близкой тематике SCM). Проверил на дубли H1 — их нет ни одной пары. Значит, дело в пересечении тем: `scm-network-operations` на 55 тыс. слов почти наверняка пересказывает то, что есть на десяти других страницах.
+
+Это **не то, что чинится настройкой**. Такой вывод нельзя объявлять фактом — Google причину не сообщает. Но если через месяц после запросов сканирования статус не изменится, единственный честный путь — сокращать пересечение и усиливать уникальность, а не добавлять разметку.
+
+### 18.5. Что не доказано
+
+- Причина `crawled_not_indexed` Google не раскрывает; вывод о пересечении тем — гипотеза, приоритетная, но не подтверждённая.
+- `unknown_to_google` у `library` и `inventory-methodology` ожидаем: они стали публичными только сегодня.
+- Аннотации показывают статус на момент прогона, а не «навсегда».
