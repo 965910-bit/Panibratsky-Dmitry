@@ -22,5 +22,11 @@ class GTMTests(unittest.TestCase):
    def __exit__(self,*a):pass
    def read(self,n):return b'{"account":[{"path":"accounts/1/../../me"}]}'
   with self.assertRaises(ValueError):p.inventory(['x']*3,refresh=lambda *a:'secret',opener=lambda *a,**k:R())
+ def test_provider_reason_allowlist(self):
+  import io
+  e=urllib.error.HTTPError('https://test',403,'hidden',{},io.BytesIO(b'{"error":{"details":[{"reason":"SERVICE_DISABLED","metadata":{"url":"private"}}]}}'))
+  self.assertEqual(p.error_category(e),'api_disabled')
+  e=urllib.error.HTTPError('https://test',403,'hidden',{},io.BytesIO(b'{"error":{"details":[{"reason":"personal-secret"}]}}'))
+  self.assertEqual(p.error_category(e),'denied_unknown')
  def test_guard(self):
   with patch.dict('os.environ',{'GITHUB_EVENT_NAME':'schedule'},clear=True),patch.object(p,'inventory') as f:self.assertEqual(p.main(),1);f.assert_not_called()

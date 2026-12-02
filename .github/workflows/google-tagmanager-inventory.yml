@@ -1,11 +1,17 @@
 name: Google Tag Manager read-only inventory
 on:
   workflow_dispatch:
+    inputs:
+      branch_diagnostic:
+        description: Read-only branch diagnostic
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
   inventory:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || inputs.branch_diagnostic == true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
