@@ -23,15 +23,21 @@
   <button class="executive-theme" type="button" aria-label="Переключить светлую тему" title="Переключить тему">☼</button>
 </div></div>
 <main id="page-content" class="market-main">
-  <p class="market-eyebrow">ИНСТРУМЕНТЫ / РЫНОК ТРУДА</p>
-  <h1>Рынок логистики.<br><em>Данные в контексте.</em></h1>
-  <p class="market-lead">Рабочий обзор выборок вакансий склада и транспорта — с датой, размером выборки и ограничениями метода.</p>
-  <div class="market-status" id="market-status" role="status" aria-live="polite">Загружаем данные…</div>
-  <noscript><p class="market-status">Для загрузки данных нужен JavaScript. Методология и калькулятор ниже доступны для ознакомления.</p></noscript>
-  <div class="market-grid" id="market-grid">
-    <section class="market-card" aria-labelledby="warehouse-title"><p class="market-number">01 / СКЛАД</p><h2 id="warehouse-title">Складская логистика</h2><div id="warehouse-data"><p>Загрузка…</p></div></section>
-    <section class="market-card" aria-labelledby="transport-title"><p class="market-number">02 / ТРАНСПОРТ</p><h2 id="transport-title">Транспорт и доставка</h2><div id="transport-data"><p>Загрузка…</p></div></section>
-  </div>
+  <header class="dashboard-hero">
+    <div><p class="market-eyebrow"><span class="live-dot"></span> SCM INTELLIGENCE / РЫНОК ТРУДА</p>
+      <h1>Рынок в цифрах<span>.</span><br><em>Решения — с контекстом.</em></h1>
+      <p class="market-lead">Интерактивный обзор вакансий в складской и транспортной логистике. Изучайте доступную выборку, а не усреднённую картину всего рынка.</p>
+      <a class="hero-link" href="#dashboard">Открыть дашборд <span>↓</span></a>
+    </div>
+    <div class="hero-aside" aria-hidden="true"><div class="hero-orbit orbit-one"></div><div class="hero-orbit orbit-two"></div><div class="hero-aside-content"><span>ДАННЫЕ / ИНСАЙТЫ</span><strong>SCM<span>.</span></strong><small>СИГНАЛЫ РЫНКА ТРУДА<br>В ОДНОМ МЕСТЕ</small></div><div class="hero-ticks">01　 /　 02　 /　 03</div></div>
+  </header>
+  <section id="dashboard" class="dashboard" aria-labelledby="dashboard-title">
+    <div class="dashboard-heading"><div><p class="market-number">01 / ОБЗОР ВАКАНСИЙ</p><h2 id="dashboard-title">Пульс рынка</h2><p>Данные hh.ru · выборка за 30 дней</p></div><a href="#method-title">Методология ↗</a></div>
+    <div class="market-status" id="market-status" role="status" aria-live="polite">Загружаем данные…</div>
+    <noscript><p class="market-status">Для загрузки и фильтрации данных нужен JavaScript. Методология приведена ниже.</p></noscript>
+    <div class="dashboard-toolbar"><div><span class="control-caption">НАПРАВЛЕНИЕ</span><div class="sector-switch" role="group" aria-label="Направление логистики"><button type="button" data-sector="warehouse" aria-pressed="true">Склад</button><button type="button" data-sector="transport" aria-pressed="false">Транспорт</button></div></div><div class="dashboard-source"><span class="source-dot"></span><span id="dashboard-source">Источник: hh.ru API</span></div></div>
+    <div id="dashboard-content" aria-live="polite"><div class="empty-state"><span>↗</span><h3>Подготавливаем обзор</h3><p>Загружаем доступные данные.</p></div></div>
+  </section>
   <section class="market-method" aria-labelledby="method-title">
     <p class="market-number">КАК ЧИТАТЬ ДАННЫЕ</p><h2 id="method-title">Выборка — не весь рынок.</h2>
     <p>Источник — ответы API hh.ru по указанным поисковым запросам за последние 30 дней на момент сбора. Одинаковые вакансии внутри одной выборки объединяются по идентификатору. Выборки могут пересекаться: складывать их нельзя.</p>

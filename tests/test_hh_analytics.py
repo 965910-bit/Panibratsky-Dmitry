@@ -154,9 +154,10 @@ class HHAnalyticsTests(unittest.TestCase):
 
     def test_workflow_restricts_writes_to_main_and_non_main_is_diagnostic(self):
         workflow=(ROOT/'.github/workflows/hh_analytics.yml').read_text(encoding='utf-8')
-        self.assertIn("HH_DIAGNOSTIC_ONLY: ${{ github.ref != 'refs/heads/main' && '1' || '0' }}",workflow)
+        self.assertIn("HH_DIAGNOSTIC_ONLY: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.capture_to_branch == true) && '1' || '0' }}",workflow)
         self.assertIn("if: github.ref == 'refs/heads/main'",workflow)
-        self.assertIn("persist-credentials: ${{ github.ref == 'refs/heads/main' }}",workflow)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.capture_to_branch == true",workflow)
+        self.assertIn('git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"', workflow)
         self.assertIn("format('hh-diagnostic-{0}', github.ref)",workflow)
 
     def test_second_collection_failure_preserves_existing_files(self):
