@@ -14,7 +14,6 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-REPO = '965910-bit/Panibratsky-Dmitry'
 REPO_ID = 1102759388
 REDIRECT = 'https://scm-news.ru/hh-oauth-callback.html'
 TOKEN_URL = 'https://api.hh.ru/token'
@@ -76,19 +75,21 @@ def exchange(client_id, client_secret, code, verifier, opener=None):
 def github_preflight():
     try:
         result = subprocess.run(['gh','api',f'repositories/{REPO_ID}','--jq','.full_name'], check=True, capture_output=True, text=True, timeout=30)
-        if result.stdout.strip().lower() != REPO.lower(): raise SetupError('Не совпал репозиторий GitHub.')
-        result = subprocess.run(['gh','secret','list','--repo',REPO], check=True, capture_output=True, text=True, timeout=30)
+        repo = result.stdout.strip()
+        if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo): raise SetupError('Не удалось определить репозиторий GitHub.')
+        result = subprocess.run(['gh','secret','list','--repo',repo], check=True, capture_output=True, text=True, timeout=30)
         names = {line.split('\t', 1)[0].strip() for line in result.stdout.splitlines()}
         if names.intersection(NAMES): raise SetupError('Секреты соискателя уже существуют; автоматическая перезапись отключена.')
+        return repo
     except (OSError, subprocess.SubprocessError):
         raise SetupError('Не удалось проверить GitHub CLI и права управления секретами.') from None
 
 
-def save_tokens(tokens):
+def save_tokens(repo, tokens):
     # Store the single-use refresh token first so a later access-token write failure does not lose it.
     for name, value in ((NAMES[1], tokens[1]), (NAMES[0], tokens[0])):
         try:
-            subprocess.run(['gh','secret','set',name,'--repo',REPO], input=value.encode(), check=True,
+            subprocess.run(['gh','secret','set',name,'--repo',repo], input=value.encode(), check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
         except (OSError, subprocess.SubprocessError):
             raise SetupError('Не все секреты удалось сохранить; проверьте список секретов перед повтором.') from None
@@ -99,7 +100,7 @@ def main():
     print('Перед запуском Redirect URI приложения hh.ru должен допускать адрес: ' + REDIRECT)
     print('Программа запросит доступ от вашего имени; она не отправляет отклики и не меняет резюме.')
     try:
-        github_preflight()
+        repo = github_preflight()
         if input('Продолжить? Введите ДА: ').strip().upper() != 'ДА': return 0
         client_id = input('Client ID приложения hh.ru: ').strip()
         client_secret = getpass.getpass('Client Secret приложения hh.ru: ').strip()
@@ -112,7 +113,7 @@ def main():
         returned = getpass.getpass('Вставьте скопированный адрес возврата и нажмите Enter: ').strip()
         code = parse_callback(returned, state)
         tokens = exchange(client_id, client_secret, code, verifier)
-        save_tokens(tokens)
+        save_tokens(repo, tokens)
         print('Готово: пара токенов сохранена в GitHub Secrets. Проверка пользователя и обновление токенов ещё не выполнены.')
         return 0
     except (SetupError, EOFError, KeyboardInterrupt) as exc:

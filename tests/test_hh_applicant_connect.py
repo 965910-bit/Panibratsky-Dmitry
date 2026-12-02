@@ -36,13 +36,13 @@ class ApplicantTests(unittest.TestCase):
         self.assertEqual(opener.assertions[2]['code_verifier'], ['verifier'])
         self.assertIsNone(c.NoRedirect().redirect_request(None,None,302,'',{},'https://evil.invalid'))
     def test_no_overwrite_if_any_token_already_exists(self):
-        responses = [types.SimpleNamespace(stdout=c.REPO+'\n'), types.SimpleNamespace(stdout='HH_APPLICANT_REFRESH_TOKEN\tdate\n')]
+        responses = [types.SimpleNamespace(stdout='owner/repo\n'), types.SimpleNamespace(stdout='HH_APPLICANT_REFRESH_TOKEN\tdate\n')]
         with patch.object(c.subprocess, 'run', side_effect=responses):
             with self.assertRaises(c.SetupError): c.github_preflight()
     def test_store_refresh_before_access_and_never_print_values(self):
         calls = []
         def fake_run(args, **kwargs): calls.append((args, kwargs)); return types.SimpleNamespace()
-        with patch.object(c.subprocess, 'run', side_effect=fake_run): c.save_tokens(('secret-access', 'secret-refresh'))
+        with patch.object(c.subprocess, 'run', side_effect=fake_run): c.save_tokens('owner/repo', ('secret-access', 'secret-refresh'))
         self.assertEqual([call[0][3] for call in calls], ['HH_APPLICANT_REFRESH_TOKEN', 'HH_APPLICANT_ACCESS_TOKEN'])
         self.assertNotIn('secret-refresh', str(calls[0][0]))
         self.assertEqual(calls[0][1]['input'], b'secret-refresh')
