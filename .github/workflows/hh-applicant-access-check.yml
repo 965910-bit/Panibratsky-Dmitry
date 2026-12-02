@@ -2,6 +2,11 @@ name: HH applicant access check
 on:
   workflow_dispatch:
     inputs:
+      check_resumes:
+        type: boolean
+        description: 'Read-only check of applicant resume-list access'
+        required: false
+        default: false
       test_redirect:
         type: boolean
         description: 'Read-only check of GitHub Pages redirect using synthetic values'
@@ -11,7 +16,7 @@ permissions:
   contents: read
 jobs:
   check:
-    if: github.ref == 'refs/heads/main' && inputs.test_redirect != true
+    if: github.ref == 'refs/heads/main' && inputs.test_redirect != true && inputs.check_resumes != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -51,3 +56,16 @@ jobs:
           else:
               raise SystemExit('No expected redirect observed')
           PY
+
+  resume-read-only:
+    if: inputs.check_resumes == true && inputs.test_redirect != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check resume list access without publishing content
+        env:
+          HH_APPLICANT_ACCESS_TOKEN: ${{ secrets.HH_APPLICANT_ACCESS_TOKEN }}
+        run: python3 scripts/hh_applicant_resume_probe.py
