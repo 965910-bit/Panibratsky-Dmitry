@@ -2,6 +2,7 @@ import sys, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import yandex_index_coverage as m
+from webmaster_actions import ApiError, NetworkError
 
 S = 'https://scm-news.ru/'
 
@@ -58,6 +59,48 @@ class ReportTests(unittest.TestCase):
                             'reason': 'HTTP_ERROR', 'event_date': '2026-11-01'}]}
         item = m.report(data, site('a.html'))['buckets']['HTTP_ERROR'][0]
         self.assertEqual(item['http_code'], 404)
+
+
+class RetryTests(unittest.TestCase):
+    def test_network_error_is_waited_out(self):
+        calls = []
+        def request(url, token, scheme):
+            calls.append(url)
+            if len(calls) < 3:
+                raise NetworkError('network error')
+            return {'samples': [{'url': S + 'a.html'}], 'count': 1}
+        original = m.time.sleep
+        m.time.sleep = lambda s: None
+        try:
+            result = m._fetch(S + 'x', 't', request)
+        finally:
+            m.time.sleep = original
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(result['count'], 1)
+
+    def test_forbidden_is_not_retried(self):
+        """403 means the token lacks rights; waiting changes nothing."""
+        calls = []
+        def request(url, token, scheme):
+            calls.append(url)
+            raise ApiError(403, 'ACCESS_FORBIDDEN')
+        with self.assertRaises(ApiError):
+            m._fetch(S + 'x', 't', request)
+        self.assertEqual(len(calls), 1)
+
+    def test_gives_up_after_the_bound(self):
+        calls = []
+        def request(url, token, scheme):
+            calls.append(url)
+            raise NetworkError('down')
+        original = m.time.sleep
+        m.time.sleep = lambda s: None
+        try:
+            with self.assertRaises(NetworkError):
+                m._fetch(S + 'x', 't', request)
+        finally:
+            m.time.sleep = original
+        self.assertEqual(len(calls), 3)
 
 
 class PagingTests(unittest.TestCase):
