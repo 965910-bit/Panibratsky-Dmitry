@@ -84,6 +84,13 @@ def yandex_snapshot(token, request=api):
     except (ActionError, ApiError, NetworkError) as error:
         out['status'] = 'error'
         out['error'] = str(error)
+        # Nothing in this repository records when the token expires, and a
+        # Yandex grant dies together with its refresh token: no renewal is
+        # possible, the owner must authorise again by hand. Naming 401 here
+        # turns a silent daily failure into an instruction.
+        if getattr(error, 'status', None) == 401:
+            out['action'] = ('токен Яндекса истёк; нужен новый: запустить '
+                             'scripts/webmaster_yandex_connect.py на своей машине')
     return out
 
 
@@ -166,6 +173,8 @@ def summary(document):
         lines.append('- проблемы по данным API: ' + (', '.join(present) or 'нет'))
     else:
         lines.append('- ошибка: ' + str(yandex.get('error', 'нет данных')))
+        if yandex.get('action'):
+            lines.append('- **что нужно сделать:** ' + str(yandex['action']))
     google = document['google']
     lines.append('')
     lines.append(f"**Google:** {google.get('status')}")
