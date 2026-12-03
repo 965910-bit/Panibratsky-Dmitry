@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Write one readable snapshot of what both search engines say about the site.
+
+The sandbox this repository is worked in cannot reach Yandex, Google or the
+site itself. GitHub Actions can. This script runs there, and its only job is
+to turn API answers into one JSON file that a human (or an agent reading the
+artefact) can read without parsing CI notices.
+
+Read-only: it never submits, never requests indexing, never changes settings.
+"""
+import json
+import os
+import sys
+import urllib.parse
+from datetime import datetime, timezone
+
+from webmaster_actions import ActionError, ApiError, NetworkError, SITE, YANDEX_API, api
+from webmaster_readonly import GOOGLE_API, DOMAIN_PROPERTY, SITE as GOOGLE_SITE, request_json
+from webmaster_after_deploy import refresh_google
+
+YANDEX_DIAGNOSTICS = (
+    'DISALLOWED_IN_ROBOTS', 'DNS_ERROR', 'MAIN_PAGE_ERROR', 'THREATS',
+    'SLOW_AVG_RESPONSE_TIME', 'SSL_CERTIFICATE_ERROR', 'ERROR_IN_ROBOTS_TXT',
+    'ERRORS_IN_SITEMAPS', 'NO_SITEMAPS', 'NO_SITEMAP_MODIFICATIONS',
+    'MAIN_MIRROR_IS_NOT_HTTPS', 'MAIN_PAGE_REDIRECTS', 'SOFT_404',
+    'TOO_MANY_PAGE_DUPLICATES', 'DOCUMENTS_MISSING_DESCRIPTION',
+    'DOCUMENTS_MISSING_TITLE',
+)
+
+
+def yandex_base(token, request=api):
+    """Return (user_id, host_id) for the verified exact host, or raise."""
+    uid = request(YANDEX_API + '/user', token, 'OAuth').get('user_id')
+    if type(uid) is not int or uid < 1:
+        raise ActionError('invalid user')
+    root = YANDEX_API + '/user/' + str(uid) + '/hosts'
+    hosts = request(root, token, 'OAuth').get('hosts')
+    if not isinstance(hosts, list):
+        raise ActionError('invalid hosts')
+    hosts = [h for h in hosts if isinstance(h, dict)
+             and h.get('ascii_host_url') == SITE and h.get('verified') is True
+             and isinstance(h.get('host_id'), str) and h['host_id']]
+    if len(hosts) != 1:
+        raise ActionError('verified exact host unavailable')
+    return uid, hosts[0]['host_id']
+
+
+def yandex_snapshot(token, request=api):
+    """Everything the Yandex Webmaster API will tell us, read-only."""
+    out = {}
+    try:
+        uid, host = yandex_base(token, request)
+        base = YANDEX_API + '/user/' + str(uid) + '/hosts/' + urllib.parse.quote(host, safe='')
+        out['host_id'] = host
+        quota = request(base + '/recrawl/quota', token, 'OAuth')
+        out['recrawl_quota_remaining'] = quota.get('quota_remainder')
+        maps = request(base + '/user-added-sitemaps?limit=100', token, 'OAuth')
+        out['sitemaps'] = [m.get('sitemap_url') for m in maps.get('sitemaps', [])
+                           if isinstance(m, dict)]
+        problems = request(base + '/diagnostics', token, 'OAuth').get('problems')
+        if isinstance(problems, dict):
+            states = {}
+            for code in YANDEX_DIAGNOSTICS:
+                entry = problems.get(code)
+                if entry is None:
+                    states[code] = 'NOT_REPORTED'
+                elif isinstance(entry, dict) and entry.get('state') in ('PRESENT', 'ABSENT', 'UNDEFINED'):
+                    states[code] = entry['state']
+                else:
+                    states[code] = 'UNKNOWN_STATE'
+            out['diagnostics'] = states
+            # Only states that claim something is wrong; ABSENT is good news.
+            out['diagnostics_present'] = sorted(k for k, v in states.items() if v == 'PRESENT')
+        out['status'] = 'ok'
+    except (ActionError, ApiError, NetworkError) as error:
+        out['status'] = 'error'
+        out['error'] = str(error)
+    return out
+
+
+def google_snapshot(credentials, request=request_json, refresh=refresh_google):
+    """Search Console summary the API will give us, read-only."""
+    out = {}
+    try:
+        token = refresh(*credentials)
+        url = GOOGLE_API + '/sites/' + urllib.parse.quote(DOMAIN_PROPERTY, safe='')
+        out['property'] = request(url, token, 'Bearer').get('siteUrl', DOMAIN_PROPERTY)
+        query = {'startDate': '2026-11-01', 'endDate': '2026-11-30', 'type': 'web',
+                 'dataState': 'final', 'rowLimit': 1}
+        totals = request(url + '/searchAnalytics/query', token, 'Bearer', query)
+        rows = totals.get('rows') or [{}]
+        first = rows[0] if isinstance(rows, list) and rows else {}
+        out['clicks_last_month'] = first.get('clicks')
+        out['impressions_last_month'] = first.get('impressions')
+        sitemaps = request(url + '/sitemaps', token, 'Bearer')
+        out['sitemaps'] = [s.get('path') for s in sitemaps.get('sitemap', [])
+                           if isinstance(s, dict) and s.get('errors', 0) == 0]
+        out['sitemaps_with_errors'] = [s.get('path') for s in sitemaps.get('sitemap', [])
+                                       if isinstance(s, dict) and s.get('errors', 0) > 0]
+        out['status'] = 'ok'
+    except Exception as error:  # a broken Google call must not hide Yandex data
+        out['status'] = 'error'
+        out['error'] = f'{type(error).__name__}: {error}'
+    return out
+
+
+def build(path, yandex, google, now=None):
+    now = now or datetime.now(timezone.utc)
+    document = {
+        'generated_at': now.isoformat(),
+        'site': SITE,
+        'note': ('Read-only snapshot assembled inside GitHub Actions. The working '
+                 'environment cannot reach these APIs, so this file is how their '
+                 'answers reach a human. Nothing here changes any setting.'),
+        'yandex': yandex,
+        'google': google,
+    }
+    with open(path, 'w', encoding='utf-8') as handle:
+        json.dump(document, handle, ensure_ascii=False, indent=2, sort_keys=True)
+    return document
+
+
+def summary(document):
+    """Plain markdown for the run page; the same facts, no JSON."""
+    lines = ['## Состояние в поисковиках', '',
+             f"Сформировано: {document['generated_at']}", '']
+    yandex = document['yandex']
+    lines.append(f"**Яндекс:** {yandex.get('status')}")
+    if yandex.get('status') == 'ok':
+        lines.append('- sitemap: ' + (', '.join(yandex.get('sitemaps') or []) or 'нет'))
+        lines.append(f"- квота переобхода: {yandex.get('recrawl_quota_remaining')}")
+        present = yandex.get('diagnostics_present') or []
+        lines.append('- проблемы по данным API: ' + (', '.join(present) or 'нет'))
+    else:
+        lines.append('- ошибка: ' + str(yandex.get('error', 'нет данных')))
+    google = document['google']
+    lines.append('')
+    lines.append(f"**Google:** {google.get('status')}")
+    if google.get('status') == 'ok':
+        lines.append(f"- клики за период: {google.get('clicks_last_month')}")
+        lines.append(f"- показы за период: {google.get('impressions_last_month')}")
+        bad = google.get('sitemaps_with_errors') or []
+        lines.append('- sitemap с ошибками: ' + (', '.join(bad) or 'нет'))
+    else:
+        lines.append('- ошибка: ' + str(google.get('error', 'нет данных')))
+    return '\n'.join(lines)
+
+
+def main():
+    path = os.environ.get('SNAPSHOT_PATH', 'engine-snapshot.json')
+    yandex_token = os.environ.pop('SCM_WM_YANDEX_ACCESS_TOKEN', '')
+    google_creds = (
+        os.environ.get('SCM_WM_GOOGLE_CLIENT_ID', ''),
+        os.environ.get('SCM_WM_GOOGLE_CLIENT_SECRET', ''),
+        os.environ.get('SCM_WM_GOOGLE_REFRESH_TOKEN', ''),
+    )
+    yandex = yandex_snapshot(yandex_token) if yandex_token else {'status': 'not_configured'}
+    google = google_snapshot(google_creds) if all(google_creds) else {'status': 'not_configured'}
+    document = build(path, yandex, google)
+    print('::notice title=Engine snapshot::yandex=' + str(yandex.get('status'))
+          + '; google=' + str(google.get('status')) + '; file=' + path)
+    summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary_path:
+        with open(summary_path, 'a', encoding='utf-8') as handle:
+            handle.write(summary(document) + '\n')
+    # Never fail the run on a read: a missing answer is data too.
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
