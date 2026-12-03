@@ -37,6 +37,22 @@ def collect(admin,report,webmaster,*,identify=inventory,refresh=refresh_google,g
         vals=rows[0].get('metricValues') if isinstance(rows[0],dict) else None
         if not isinstance(vals,list) or len(vals)!=3 or any(not isinstance(v,dict) for v in vals):raise SnapshotError('ga metrics')
         totals=dict(zip(('active_users','sessions','page_views'),[digits(v.get('value')) for v in vals]))
+    # "Where did the traffic come from" needs a source/channel split; totals alone
+    # cannot answer it. Two fixed dimensions, no arbitrary query surface.
+    body={'dateRanges':[{'startDate':'28daysAgo','endDate':'yesterday'}],'dimensions':[{'name':'sessionDefaultChannelGroup'},{'name':'sessionSource'}], 'metrics':[{'name':'sessions'}],'limit':'50'}
+    src=ga(prop,token,'runReport',body);src_rows=src.get('rows',[]);src_meta=src.get('metadata',{})
+    if not isinstance(src_rows,list) or len(src_rows)>50 or not isinstance(src_meta,dict):raise SnapshotError('source rows')
+    sources=[]
+    for row in src_rows:
+        if not isinstance(row,dict):raise SnapshotError('source row')
+        d=row.get('dimensionValues');v=row.get('metricValues')
+        if not isinstance(d,list) or len(d)!=2 or any(not isinstance(x,dict) for x in d):raise SnapshotError('source dims')
+        if not isinstance(v,list) or len(v)!=1 or not isinstance(v[0],dict):raise SnapshotError('source metric')
+        channel=d[0].get('value');source=d[1].get('value')
+        if not isinstance(channel,str) or not isinstance(source,str) or not source.isprintable():raise SnapshotError('source value')
+        sources.append({'channel':channel[:60],'source':source[:60],'sessions':digits(v[0].get('value'))})
+    if sources and totals is None:raise SnapshotError('sources without totals')
+    if sources and sum(x['sessions'] for x in sources)>totals['sessions']:raise SnapshotError('source sum exceeds total')
     body={'dateRanges':[{'startDate':'28daysAgo','endDate':'yesterday'}],'dimensions':[{'name':'eventName'}], 'metrics':[{'name':'eventCount'}], 'dimensionFilter':{'filter':{'fieldName':'eventName','inListFilter':{'values':list(GOALS)}}},'limit':'100'}
     events=ga(prop,token,'runReport',body);event_rows=events.get('rows',[]);event_meta=events.get('metadata',{})
     if not isinstance(event_rows,list) or len(event_rows)>len(GOALS) or not isinstance(event_meta,dict):raise SnapshotError('event rows')
@@ -67,7 +83,8 @@ def collect(admin,report,webmaster,*,identify=inventory,refresh=refresh_google,g
                 if type(value) not in (int,float) or not math.isfinite(value) or value<0 or (key=='ctr' and value>1):raise SnapshotError('search metric')
                 metrics[key]=value
         search.append({'start':start.isoformat(),'end':end.isoformat(),'metrics':metrics})
-    return {'schema':1,'created_at':datetime.now(timezone.utc).isoformat(),'ga4':{'period':'28daysAgo_to_yesterday','totals':totals,'totals_metadata':metadata_flags(metadata),'events':counts,'events_metadata':metadata_flags(event_meta)},'search_console':search}
+    return {'schema':1,'created_at':datetime.now(timezone.utc).isoformat(),'ga4':{'period':'28daysAgo_to_yesterday','totals':totals,'totals_metadata':metadata_flags(metadata),'events':counts,'events_metadata':metadata_flags(event_meta),
+            'sources':sources,'sources_metadata':metadata_flags(src_meta)},'search_console':search}
 
 def publish(doc,repo,token,*,seal=encrypt,call=gh_request,workbook=build_workbook):
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo or '') or not token or '\n' in token or '\r' in token:raise SnapshotError('target')
