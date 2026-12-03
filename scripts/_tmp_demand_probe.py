@@ -30,7 +30,7 @@ def host_base(token, request=api):
 def query(base, token, extra, request=api):
     url = (base + '/search-queries/popular?order_by=TOTAL_SHOWS'
            '&query_indicator=TOTAL_SHOWS&query_indicator=TOTAL_CLICKS'
-           '&limit=10&' + extra)
+           '&' + extra)
     answer = request(url, token, 'OAuth')
     return {'count': answer.get('count'), 'queries': answer.get('queries'),
             'from': answer.get('date_from'), 'to': answer.get('date_to')}
@@ -46,15 +46,20 @@ def main():
         mobile = query(base, token, 'date_from=2026-11-01&date_to=2026-12-03'
                                    '&device_type_indicator=MOBILE_AND_TABLET')
         summary = api(base + '/summary', token, 'OAuth')
+        allq = query(base, token, 'date_from=2026-10-01&date_to=2026-12-03&limit=50')
     except (ActionError, ApiError, NetworkError) as error:
         print('::error title=Demand probe::' + type(error).__name__ + ': ' + str(error))
         return 1
     for label, answer in (('60 дней', sixty), ('компьютеры', desktop),
-                          ('телефоны и планшеты', mobile)):
-        first = (answer['queries'] or [{}])[0]
-        print(f"::notice title=Показы {label}::count={answer['count']} "
-              f"период={answer['from']}…{answer['to']} "
-              f"первый={json.dumps(first, ensure_ascii=False)[:200]}")
+                          ('телефоны и планшеты', mobile), ('все запросы', allq)):
+        rows = answer['queries'] or []
+        # Every query with its impressions and clicks: totals alone hide where demand sits.
+        detail = '; '.join(
+            f"{r.get('query_text')}={r.get('indicators',{}).get('TOTAL_SHOWS')}"
+            f"/{r.get('indicators',{}).get('TOTAL_CLICKS')}"
+            for r in rows[:20])
+        print(f"::notice title=Показы/клики {label}::count={answer['count']} "
+              f"период={answer['from']}…{answer['to']} {detail[:800] or 'пусто'}")
     print('::warning title=Сводка::' + json.dumps(
         {k: summary.get(k) for k in ('sqi', 'searchable_pages_count',
                                      'excluded_pages_count')}, ensure_ascii=False))
