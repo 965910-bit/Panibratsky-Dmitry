@@ -1,0 +1,41 @@
+name: Google queries export
+on:
+  workflow_dispatch:
+  schedule:
+    # Monthly, after the inspection run, so the coverage report has fresh demand.
+    - cron: '13 6 2 * *'
+permissions:
+  contents: read
+jobs:
+  export:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Collect the queries Google showed the site for
+        env:
+          SCM_WM_GOOGLE_CLIENT_ID: ${{ secrets.SCM_WM_GOOGLE_CLIENT_ID }}
+          SCM_WM_GOOGLE_CLIENT_SECRET: ${{ secrets.SCM_WM_GOOGLE_CLIENT_SECRET }}
+          SCM_WM_GOOGLE_REFRESH_TOKEN: ${{ secrets.SCM_WM_GOOGLE_REFRESH_TOKEN }}
+        run: python scripts/webmaster_google_queries.py
+      - name: Compare the queries with what the site answers
+        run: |
+          if [ -f "audit/продвижение/google-запросы.csv" ]; then
+            python scripts/demand_coverage.py "audit/продвижение/google-запросы.csv"
+          else
+            echo "::notice title=Coverage::выгрузка не создана, сравнение пропущено"
+          fi
+      - name: Keep the export for inspection
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: google-queries
+          path: audit/продвижение/google-запросы.csv
+          if-no-files-found: ignore
+          retention-days: 30
