@@ -67,6 +67,7 @@ def validate(root=ROOT, pages=None):
     build_sitemap(root, pages)
     parsed = {}
     blocks = 0
+    breadcrumbs = 0
     for name in pages:
         url = BASE + name
         page = Page()
@@ -81,6 +82,8 @@ def validate(root=ROOT, pages=None):
             if not isinstance(data, (dict, list)) or not data:
                 raise ValueError(f'{url}: JSON-LD must be a nonempty object or array')
             blocks += 1
+            if '"BreadcrumbList"' in block:
+                breadcrumbs += 1
             for item in data if isinstance(data, list) else [data]:
                 if not isinstance(item, dict) or item.get('@type') != 'Article':
                     continue
@@ -103,7 +106,8 @@ def validate(root=ROOT, pages=None):
             if parsed[target] != mapping:
                 raise ValueError(f'{url}: hreflang cluster not reciprocal with {target}')
     return {'pages': len(pages), 'json_ld_blocks': blocks,
-            'pages_with_hreflang': sum(bool(item) for item in parsed.values())}
+            'pages_with_hreflang': sum(bool(item) for item in parsed.values()),
+            'pages_with_breadcrumbs': breadcrumbs}
 
 
 def main():
