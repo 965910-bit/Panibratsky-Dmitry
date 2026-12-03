@@ -153,20 +153,24 @@ def read_wordstat(path):
     """
     rows = []
     with open(path, encoding='utf-8-sig', newline='') as handle:
-        for row in csv.reader(handle):
-            # Wordstat copies as tab-separated text; comma CSV arrives from
-            # Excel. Split on tabs as well so a paste needs no conversion.
-            if len(row) == 1 and '\t' in row[0]:
-                row = row[0].split('\t')
+        for raw_line in handle:
+            # Tab first: a comma inside a query ("№4 (13), 2026") would
+            # otherwise split the phrase and leave the count in the middle.
+            if '\t' in raw_line:
+                row = raw_line.rstrip('\r\n').split('\t')
+            else:
+                row = next(csv.reader([raw_line]))
             cells = [c.strip() for c in row if c and c.strip()]
             if len(cells) < 2:
                 continue
-            phrase = number = None
-            for cell in cells:
-                if re.fullmatch(r'\d[\d\s\u00a0]*', cell) and number is None:
-                    number = int(re.sub(r'\D', '', cell))
-                elif phrase is None and not cell.isdigit():
-                    phrase = cell
+            # The count is taken from the end of the row, never by scanning for
+            # any number: a real query was "журнал «логистика 360» №4 (13), 2026"
+            # and the old scan read 2026 as the impression count.
+            tail = cells[-1]
+            if not re.fullmatch(r'\d[\d\s\u00a0]*', tail):
+                continue
+            number = int(re.sub(r'\D', '', tail))
+            phrase = ' '.join(cells[:-1]).strip()
             if not phrase or number is None:
                 continue
             if phrase.lower() in ('запрос', 'слово', 'поисковый запрос', 'фраза'):
