@@ -19,10 +19,10 @@ def j(url,**k):
 s,d=j(YANDEX_API+'/user'); uid=d['user_id']
 s,d=j(YANDEX_API+f'/user/{uid}/hosts'); hid=[h['host_id'] for h in d['hosts'] if h.get('verified')][0]
 base=YANDEX_API+f'/user/{uid}/hosts/'+urllib.parse.quote(hid,safe='')
-st,q=j(base+'/recrawl/queue'); print('SCHEDULED:', st, json.dumps(q,ensure_ascii=False)[:600])
+st,q=j(base+'/recrawl/queue'); print('::notice title=SCHEDULED::'+str(st)+' '+json.dumps(q,ensure_ascii=False)[:500])
 print()
 st,b=j(base+'/recrawl/queue',method='POST',body={'url':'https://scm-news.ru/'})
-print('POST root:', st, json.dumps(b,ensure_ascii=False)[:400])
+print('::notice title=POST root::'+str(st)+' '+json.dumps(b,ensure_ascii=False)[:400])
 for u in ['https://scm-news.ru/about.html','https://scm-news.ru/blog.html']:
     st,b=j(base+'/recrawl/queue',method='POST',body={'url':u})
-    print('POST',u,':',st, json.dumps(b,ensure_ascii=False)[:400])
+    print('::warning title=POST '+u+'::'+str(st)+' '+json.dumps(b,ensure_ascii=False)[:400])
