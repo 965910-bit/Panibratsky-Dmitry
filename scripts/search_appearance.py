@@ -22,6 +22,10 @@ from generate_sitemap import PAGES, ROOT
 DIRECTIVE = 'index, follow, max-image-preview:large, max-snippet:-1'
 ICON = 'icons/android/launchericon-192x192.png'
 APPLE_ICON = 'icons/ios/icon-180.png'
+# Yandex recommends 120x120 or SVG and says that when a page declares several
+# icons the robot may pick any of them, apple-touch-icon included. Declaring
+# the size we already ship removes that lottery. 192 stays for Android.
+APPLE_120 = 'icons/ios/icon-120.png'
 CARD_SIZE = (1200, 675)
 CAREER_IMAGE = 'images/gerasimov-career-share.jpg'
 
@@ -118,6 +122,9 @@ def render(page, html):
         f'<link rel="icon" href="{ICON}" sizes="192x192" type="image/png">',
     ]
     tags += existing_apple or [f'<link rel="apple-touch-icon" href="{APPLE_ICON}">']
+    # Guarantee a 120x120 exists even on pages that already had other sizes.
+    if APPLE_120 not in ' '.join(tags):
+        tags.append(f'<link rel="apple-touch-icon" href="{APPLE_120}" sizes="120x120">')
     tags.append('<link rel="manifest" href="manifest.json">')
     meta = block(pad, newline, tags, trailing=True)
     html = html[:match.end()] + meta + re.sub(r'^(?:[ \t]*\n)+', '', html[match.end():])
@@ -175,6 +182,7 @@ def verify(pages=PAGES, root=ROOT):
             'max-image-preview': 'max-image-preview:large' in head,
             'icon': head.count('rel="icon"') == 1,
             'apple': head.count('rel="apple-touch-icon"') >= 1,
+            'apple_120': APPLE_120 in head,
             'manifest': head.count('rel="manifest"') == 1,
             'og:image': head.count('property="og:image"') == 1,
             'twitter:image': head.count('name="twitter:image"') == 1,
