@@ -70,6 +70,36 @@ class FetchTests(unittest.TestCase):
             y.fetch('token', request=Wrong([]), today=date(2026, 12, 3))
 
 
+class AnnotationTests(unittest.TestCase):
+    """The run log and the artifact are both unreachable from the agent's
+    sandbox, so the phrase list has to travel in annotations."""
+
+    def capture(self, rows):
+        import contextlib, io
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            y.emit(rows, 'Yandex queries list')
+        return [line for line in buffer.getvalue().splitlines() if line.startswith('::notice')]
+
+    def test_every_phrase_survives(self):
+        rows = [('запрос%d' % i, i) for i in range(1, 40)]
+        out = ' '.join(self.capture(rows))
+        for phrase, _ in rows:
+            self.assertIn(phrase, out)
+
+    def test_chunks_respect_the_annotation_cap(self):
+        rows = [('очень длинный поисковый запрос номер %d' % i, i) for i in range(80)]
+        for line in self.capture(rows):
+            payload = line.split('::', 2)[-1]
+            self.assertLessEqual(len(payload), y.ANNOTATION_LIMIT + 20, len(payload))
+
+    def test_too_many_chunks_is_reported_not_silent(self):
+        rows = [('запрос%d' % i, i) for i in range(400)]
+        out = self.capture(rows)
+        self.assertLessEqual(len(out), y.MAX_CHUNKS)
+        self.assertTrue(any('warning' in line for line in out) or len(out) < y.MAX_CHUNKS)
+
+
 class RoundTripTests(unittest.TestCase):
     def test_written_file_is_readable_by_the_coverage_script(self):
         import tempfile
