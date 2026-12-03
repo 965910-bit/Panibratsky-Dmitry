@@ -1,0 +1,30 @@
+name: Yandex permissions audit
+
+# Every write to Webmaster returns 504 while reads return 200. Yandex's own
+# error reference says a missing scope answers 403 ACCESS_FORBIDDEN with a
+# "Required scope" line, and that reading statistics needs webmaster:verify.
+# So this asks the endpoints that require verify: if one answers 200, the
+# token already holds write scope and the 504 is not a permissions problem.
+# Read-only apart from one recrawl POST, which is the failing operation.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Ask the API what the token may do
+        env:
+          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
+        run: python scripts/yandex_permissions_audit.py
