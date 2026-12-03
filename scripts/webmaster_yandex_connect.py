@@ -113,9 +113,7 @@ def gh_check():
             raise SetupError('Не удалось определить репозиторий.')
         p = subprocess.run(['gh','secret','list','--repo',repo], capture_output=True, text=True, timeout=30, check=True)
         names = {line.split('\t',1)[0].strip() for line in p.stdout.splitlines() if line.strip()}
-        if SECRET_NAME in names:
-            raise SetupError('Секрет уже существует. Перезапись не выполняется.')
-        return repo
+        return repo, SECRET_NAME in names
     except (OSError, subprocess.SubprocessError):
         raise SetupError('Не удалось проверить доступ GitHub CLI к репозиторию.') from None
 
@@ -135,7 +133,19 @@ def main():
         if input('Продолжить? Введите ДА: ').strip().upper() != 'ДА':
             print('Отменено. Изменений не выполняли.')
             return 0
-        repo = gh_check()
+        repo, already = gh_check()
+        if already:
+            # The old grant cannot be renewed at all: a Yandex refresh token
+            # dies with its access token, so re-issuing is the only path and
+            # replacing the secret is the point, not an accident.
+            print('Секрет SCM_WM_YANDEX_ACCESS_TOKEN уже существует.')
+            if input('Заменить его новым токеном? Введите ЗАМЕНИТЬ: ').strip().upper() != 'ЗАМЕНИТЬ':
+                print('Отменено. Секрет не изменён.')
+                return 0
+        print('Права задаются на странице приложения, не здесь:')
+        print('  oauth.yandex.ru → ваше приложение → Доступ к API')
+        print('  нужны оба: webmaster:hostinfo и webmaster:verify')
+        print('  если отмечен только один — Яндекс выдаст неполные права.')
         cid = input('ID приложения Яндекс OAuth: ').strip()
         secret = getpass.getpass('Секрет приложения Яндекс OAuth (не пароль Яндекс ID): ')
         if not cid or not secret or any(x in cid+secret for x in '\r\n'):
