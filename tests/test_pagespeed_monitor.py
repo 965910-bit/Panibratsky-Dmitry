@@ -23,6 +23,17 @@ class Tests(unittest.TestCase):
         self.assertEqual(source,'local_lighthouse');self.assertEqual(result['field_lcp'],'unknown')
         def failure():raise p.PageSpeedError('network_or_response')
         with self.assertRaises(p.PageSpeedError):p.measure(remote=failure,local=lambda:self.fail('unexpected fallback'))
+    def test_failure_keeps_lighthouses_reason(self):
+        import subprocess
+        err=subprocess.CalledProcessError(1,['lighthouse'],stderr=b'\nERROR: Chrome not found\n::group::noise\n')
+        def boom(*a,**k):raise err
+        with self.assertRaises(p.PageSpeedError) as ctx:p.local_lighthouse(run=boom)
+        self.assertIn('Chrome not found',str(ctx.exception))
+        self.assertNotIn('::group',str(ctx.exception))
+    def test_reason_handles_missing_stderr(self):
+        self.assertEqual(p.reason(None),'no_stderr')
+        self.assertEqual(p.reason(b''),'no_stderr')
+        self.assertLessEqual(len(p.reason(b'x'*500)),200)
     def test_guard_before_network(self):
         with patch.dict('os.environ',{'GITHUB_EVENT_NAME':'pull_request'},clear=True),patch.object(p,'request') as req:
             self.assertEqual(p.main(),1);req.assert_not_called()
