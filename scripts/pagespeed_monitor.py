@@ -35,12 +35,27 @@ def local_lighthouse(*, run=subprocess.run):
     args=[str(executable),SITE,'--output=json','--quiet','--only-categories=performance',
           '--chrome-flags=--headless --no-sandbox --disable-dev-shm-usage']
     try:
-        completed=run(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=150,check=True)
+        completed=run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=150,check=True)
         if len(completed.stdout)>MAX_BYTES:raise PageSpeedError('local_response_too_large')
         lighthouse=json.loads(completed.stdout)
         if not isinstance(lighthouse,dict):raise PageSpeedError('invalid_local_response')
         return {'lighthouseResult':lighthouse}
-    except (OSError,subprocess.SubprocessError,UnicodeError,ValueError):raise PageSpeedError('local_lighthouse_failed') from None
+    except subprocess.CalledProcessError as error:
+        # Swallowing stderr is why the 2 December failure read only
+        # "local_lighthouse_failed". Keep the reason, but short and one-line.
+        raise PageSpeedError('local_lighthouse_failed: '+reason(error.stderr)) from None
+    except (OSError,subprocess.SubprocessError,UnicodeError,ValueError):
+        raise PageSpeedError('local_lighthouse_failed') from None
+
+
+def reason(stderr):
+    """One short line of Lighthouse's own complaint, safe for a CI annotation."""
+    try:text=stderr.decode('utf-8','replace') if isinstance(stderr,bytes) else str(stderr or '')
+    except Exception:return 'no_stderr'
+    for line in reversed([x.strip() for x in text.splitlines() if x.strip()]):
+        if line.startswith('::'):continue  # never re-emit workflow commands
+        return ''.join(c for c in line if c.isprintable())[:200]
+    return 'no_stderr'
 
 
 def measure(*, remote=request, local=local_lighthouse):
