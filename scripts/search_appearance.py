@@ -55,10 +55,14 @@ STRIP = [
     re.compile(r'[ \t]*<link[^>]+rel="icon"[^>]*>[ \t]*\n?', re.I),
     re.compile(r'[ \t]*<meta[^>]+property="og:(?:image|site_name)(?::[a-z]+)?"[^>]*>[ \t]*\n?', re.I),
     re.compile(r'[ \t]*<meta[^>]+name="twitter:image"[^>]*>[ \t]*\n?', re.I),
+    # Social cards: a page without these shows the raw <title> and a scraped
+    # sentence in a messenger preview, which is what most shared links look like.
+    re.compile(r'[ \t]*<meta[^>]+property="og:(?:title|description|type|url)"[^>]*>[ \t]*\n?', re.I),
 ]
 MANIFEST = re.compile(r'[ \t]*<link[^>]+rel="manifest"[^>]*>[ \t]*\n?', re.I)
 APPLE_LINK = re.compile(r'[ \t]*(<link[^>]+rel="apple-touch-icon"[^>]*>)[ \t]*\n?', re.I)
 CANONICAL = re.compile(r'([ \t]*<link[^>]+rel="canonical"[^>]*>)(\n?)', re.I)
+DESCRIPTION = re.compile(r'<meta[^>]+name="description"[^>]+content="([^"]*)"', re.I)
 OG_TITLE = re.compile(r'<meta[^>]+property="og:title"[^>]+content="([^"]*)"', re.I)
 PAGE_TITLE = re.compile(r'<title>(.*?)</title>', re.I | re.S)
 OG_URL = re.compile(r'([ \t]*<meta[^>]+property="og:url"[^>]*>)(\n?)', re.I)
@@ -146,19 +150,27 @@ def render(page, html):
         f'<meta property="og:image:alt" content="{alt_text}">',
         f'<meta name="twitter:image" content="{image_url}">',
     ]
-    url_match = OG_URL.search(html, 0, head_end)
-    if url_match:
-        pad = url_match.group(1)[:len(url_match.group(1)) - len(url_match.group(1).lstrip())]
-        html = (html[:url_match.end()] + block(pad, url_match.group(2), og)
-                + html[url_match.end():])
-    else:
-        # No og:url in <head>: keep the preview tags right after the icon link,
-        # a stable anchor that this generator rewrites on every run.
-        anchor = html.find(f'<link rel="icon" href="{ICON}"')
-        if anchor < 0:
-            raise ValueError(f'{page or "index.html"}: icon anchor missing')
-        close = html.index('>', anchor) + 1
-        html = html[:close] + block(pad, '\n', og, trailing=True) + html[close:]
+    # The card is built from the page's own title and description, so a page that
+    # improves its title improves its preview without a second edit.
+    og.insert(0, f'<meta property="og:title" content="{alt_text}">')
+    desc = DESCRIPTION.search(head)
+    if desc:
+        og.insert(1, f'<meta property="og:description" content="{desc.group(1).replace(chr(34), "&quot;")}">')
+    og.append('<meta property="og:type" content="article">')
+    # og:url is what stops a messenger and Google from merging the page with
+    # the mirror or with an untagged copy.
+    canonical_url = CANONICAL.search(html)
+    if canonical_url:
+        href = re.search(r'href="([^"]*)"', canonical_url.group(1))
+        if href:
+            og.append(f'<meta property="og:url" content="{href.group(1)}">')
+    # The icon link is rewritten by this same function on every run, so it is a
+    # stable anchor; using an existing og:url as the anchor duplicated it.
+    anchor = html.find(f'<link rel="icon" href="{ICON}"')
+    if anchor < 0:
+        raise ValueError(f'{page or "index.html"}: icon anchor missing')
+    close = html.index('>', anchor) + 1
+    html = html[:close] + block(pad, '\n', og, trailing=True) + html[close:]
     return html
 
 
