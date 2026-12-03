@@ -12,7 +12,12 @@ def fake_yandex(url, token, scheme, method='GET', body=None):
     if 'recrawl/quota' in url:
         return {'quota_remainder': 37}
     if 'user-added-sitemaps' in url:
-        return {'sitemaps': [{'sitemap_url': 'https://scm-news.ru/sitemap.xml'}]}
+        return {'sitemaps': [], 'count': 0}
+    if '/sitemaps' in url:
+        return {'sitemaps': [{'sitemap_url': 'https://scm-news.ru/sitemap.xml',
+                              'last_access_date': '2026-10-08T06:05:14+03:00',
+                              'urls_count': 16, 'errors_count': 1,
+                              'sources': ['ROBOTS_TXT']}]}
     if 'diagnostics' in url:
         return {'problems': {'THREATS': {'state': 'ABSENT'},
                              'ERRORS_IN_SITEMAPS': {'state': 'PRESENT'},
@@ -42,6 +47,31 @@ class YandexTests(unittest.TestCase):
         self.assertEqual(e.yandex_snapshot('')['status'], 'error')
 
 
+class SitemapSourceTests(unittest.TestCase):
+    """A live run said 'sitemap: нет' while the crawler had it all along,
+    because the empty submitted list was read instead of the crawler's."""
+
+    def test_crawler_list_wins_over_empty_submitted_list(self):
+        result = e.yandex_snapshot('token', request=fake_yandex)
+        self.assertEqual(result['sitemaps'], ['https://scm-news.ru/sitemap.xml'])
+        detail = result['sitemaps_detail'][0]
+        self.assertEqual(detail['urls'], 16)
+        self.assertEqual(detail['errors'], 1)
+        self.assertEqual(detail['sources'], ['ROBOTS_TXT'])
+
+    def test_summary_shows_the_stale_visit(self):
+        text = e.summary({'generated_at': 'x',
+                          'yandex': {'status': 'ok',
+                                     'sitemaps': ['https://scm-news.ru/sitemap.xml'],
+                                     'sitemaps_detail': [{'last_access': '2026-10-08',
+                                                          'urls': 16, 'errors': 1}],
+                                     'recrawl_quota_remaining': 50,
+                                     'diagnostics_present': []},
+                          'google': {'status': 'ok'}})
+        self.assertIn('2026-10-08', text)
+        self.assertIn('16', text)
+
+
 class GoogleTests(unittest.TestCase):
     def test_broken_google_does_not_raise(self):
         def boom(*a, **k):
@@ -64,6 +94,32 @@ class GoogleTests(unittest.TestCase):
         self.assertEqual(result['sitemaps'], ['ok.xml'])
         self.assertEqual(result['sitemaps_with_errors'], ['bad.xml'])
         self.assertEqual(result['clicks_last_month'], 5)
+
+
+class CounterTests(unittest.TestCase):
+    """The first live run died on str > int. Counters are strings in the API."""
+
+    def test_string_counters(self):
+        self.assertFalse(e._errors({'errors': '0'}))
+        self.assertTrue(e._errors({'errors': '3'}))
+        self.assertFalse(e._errors({}))
+
+    def test_unreadable_counter_is_an_error_not_health(self):
+        self.assertTrue(e._errors({'errors': 'n/a'}))
+
+    def test_sitemap_lists_from_string_errors(self):
+        def request(url, token, scheme, query=None):
+            if url.endswith('/sitemaps'):
+                return {'sitemap': [{'path': 'a.xml', 'errors': '0'},
+                                    {'path': 'b.xml', 'errors': '2'}]}
+            if 'searchAnalytics' in url:
+                return {'rows': [{'clicks': 1, 'impressions': 2}]}
+            return {'siteUrl': 'sc-domain:scm-news.ru'}
+        result = e.google_snapshot(('a', 'b', 'c'), request=request,
+                                   refresh=lambda *a: 'token')
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['sitemaps'], ['a.xml'])
+        self.assertEqual(result['sitemaps_with_errors'], ['b.xml'])
 
 
 class BuildTests(unittest.TestCase):
