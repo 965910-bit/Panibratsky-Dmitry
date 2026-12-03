@@ -83,5 +83,29 @@ class BuildTests(unittest.TestCase):
         self.assertIn('quota', text)
 
 
+class PublishTests(unittest.TestCase):
+    def test_comment_carries_marker_and_no_secrets(self):
+        seen = {}
+
+        def call(url, token, *, method='GET', body=None):
+            seen['url'] = url
+            seen['body'] = body['body']
+            return {'id': 7}
+
+        doc = {'generated_at': 'now', 'site': e.SITE, 'note': 'x',
+               'yandex': {'status': 'ok', 'recrawl_quota_remaining': 50},
+               'google': {'status': 'error', 'error': 'quota'}}
+        result = e.publish(doc, 'owner/repo', 'token', call=call)
+        self.assertEqual(result, 7)
+        self.assertIn('/issues/244/comments', seen['url'])
+        self.assertTrue(seen['body'].startswith(e.MARKER))
+        self.assertIn('quota', seen['body'])
+        self.assertNotIn('token', seen['body'])
+
+    def test_missing_credentials_skip_quietly(self):
+        self.assertIsNone(e.publish({}, 'owner/repo', ''))
+        self.assertIsNone(e.publish({}, 'not a repo', 'token', call=lambda *a, **k: None))
+
+
 if __name__ == '__main__':
     unittest.main()

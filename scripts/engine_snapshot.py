@@ -146,6 +146,34 @@ def summary(document):
     return '\n'.join(lines)
 
 
+MARKER = '<!-- engine-snapshot:v1 -->'
+
+
+def publish(document, repo, token, *, call=None):
+    """Post the snapshot as an issue comment so it can be read from anywhere.
+
+    Artefacts live on blob storage this environment cannot reach, and CI logs
+    come back empty. The GitHub API is the one channel that works, so the
+    snapshot goes there. No secrets: only states, counts and quota.
+    """
+    if call is None:
+        from live_seo_issue import request as call
+    if not repo or not token:
+        return None
+    import json as json_module
+    import re
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo):
+        return None
+    body = (MARKER + '\n\n' + summary(document) + '\n\n<details><summary>JSON</summary>\n\n'
+            '```json\n' + json_module.dumps(document, ensure_ascii=False, indent=2)
+            + '\n```\n</details>')
+    if len(body) > 60000:
+        body = body[:60000]
+    result = call(f'https://api.github.com/repos/{repo}/issues/244/comments', token,
+                  method='POST', body={'body': body})
+    return result.get('id') if isinstance(result, dict) else None
+
+
 def main():
     path = os.environ.get('SNAPSHOT_PATH', 'engine-snapshot.json')
     yandex_token = os.environ.pop('SCM_WM_YANDEX_ACCESS_TOKEN', '')
@@ -163,6 +191,14 @@ def main():
     if summary_path:
         with open(summary_path, 'a', encoding='utf-8') as handle:
             handle.write(summary(document) + '\n')
+    token = os.environ.pop('GITHUB_TOKEN', '')
+    repo = os.environ.get('GITHUB_REPOSITORY', '')
+    try:
+        comment = publish(document, repo, token)
+        if comment:
+            print('::notice title=Engine snapshot::commented=' + str(comment))
+    except Exception as error:
+        print('::warning title=Engine snapshot::comment_failed=' + type(error).__name__)
     # Never fail the run on a read: a missing answer is data too.
     return 0
 
