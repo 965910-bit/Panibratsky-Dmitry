@@ -21,9 +21,9 @@ import urllib.parse
 
 from webmaster_actions import ActionError, ApiError, NetworkError, SITE, YANDEX_API, api
 
-PAGE = 100  # documented maximum for these three resources
-MAX_PAGES = 60  # bounded: 6000 urls is far past what this site has
-PAUSE = 0.5  # a shared call quota exists; do not hammer
+PAGE = 50   # well under the documented maximum; smaller answers, fewer timeouts
+MAX_PAGES = 120  # bounded: still far past what this site has
+PAUSE = 1.5  # a shared call quota exists; do not hammer
 
 # Read by people, so each code gets a plain sentence.
 REASONS = {
@@ -48,12 +48,34 @@ REASONS = {
 }
 
 
+def _fetch(url, token, request, attempts=3):
+    """GET with a real pause between attempts.
+
+    The shared client retries reads three times in about three seconds,
+    which is not enough for a rate limit or a cold report. These resources
+    are documented read-only, so repeating one cannot change anything.
+    """
+    last = None
+    for attempt in range(attempts):
+        try:
+            return request(url, token, 'OAuth')
+        except (NetworkError, ApiError) as error:
+            last = error
+            status = getattr(error, 'status', None)
+            # Only transient conditions are worth waiting out.
+            if isinstance(error, ApiError) and status not in (429, 500, 502, 503, 504):
+                raise
+            if attempt < attempts - 1:
+                time.sleep(4 * (attempt + 1))
+    raise last
+
+
 def _paged(base, token, key, request=api):
     """Fetch one paged sample resource fully, up to a bound."""
     items = []
     offset = 0
     for _ in range(MAX_PAGES):
-        page = request(f'{base}?offset={offset}&limit={PAGE}', token, 'OAuth')
+        page = _fetch(f'{base}?offset={offset}&limit={PAGE}', token, request)
         chunk = page.get(key)
         if not isinstance(chunk, list):
             raise ActionError(f'invalid {key}')
@@ -87,7 +109,7 @@ def host_base(token, request=api):
 def collect(token, request=api):
     """Return the three lists, each already reduced to plain fields."""
     base = host_base(token, request)
-    summary = request(base + '/summary', token, 'OAuth')
+    summary = _fetch(base + '/summary', token, request)
     in_search = _paged(base + '/search-urls/in-search/samples', token, 'samples', request)
     events = _paged(base + '/search-urls/events/samples', token, 'samples', request)
     indexed = _paged(base + '/indexing/samples', token, 'samples', request)
