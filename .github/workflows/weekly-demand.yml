@@ -40,6 +40,13 @@ jobs:
       - name: Report — what arrived and what the site answers
         run: python scripts/weekly_demand_report.py >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Send the report to Telegram
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python scripts/telegram_report.py /tmp/demand-report.txt
+
       - name: Keep the raw exports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

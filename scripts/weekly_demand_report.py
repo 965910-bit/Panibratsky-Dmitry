@@ -8,6 +8,7 @@ list worth acting on. It changes nothing -- decisions stay with a person.
 Exits 0 even when there is nothing to report: a quiet week is an answer too,
 and a red run for "no queries" would train everyone to ignore the alarm.
 """
+import os
 import sys
 from pathlib import Path
 
@@ -104,9 +105,38 @@ def report(rows):
 
 
 def main():
-    print('## Спрос за прошедшую неделю')
-    print()
-    return report(collect())
+    import contextlib
+    import io
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        print('Спрос за прошедшую неделю')
+        print()
+        code = report(collect())
+    text = buffer.getvalue()
+    # Summary keeps the markdown; Telegram gets the same text with the report
+    # headings kept but the pipe tables flattened, which reads badly on a phone.
+    print(text)
+    out = Path(os.environ.get('DEMAND_REPORT_FILE', '/tmp/demand-report.txt'))
+    out.write_text(flatten(text), encoding='utf-8')
+    return code
+
+
+def flatten(text):
+    """Turn the report into something a phone shows without a table."""
+    lines = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith('|') and set(stripped) <= set('|-: '):
+            continue
+        if stripped.startswith('|'):
+            cells = [c.strip() for c in stripped.strip('|').split('|')]
+            lines.append(' · '.join(c for c in cells if c))
+        else:
+            lines.append(line.lstrip('#').strip() if line.startswith('#') else line)
+    # No parse_mode in the Telegram call, so markdown would arrive as literal
+    # asterisks. Strip it instead of escaping it.
+    text = '\n'.join(lines)
+    return text.replace('**', '').replace('`', '')
 
 
 if __name__ == '__main__':
