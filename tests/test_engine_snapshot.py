@@ -12,7 +12,12 @@ def fake_yandex(url, token, scheme, method='GET', body=None):
     if 'recrawl/quota' in url:
         return {'quota_remainder': 37}
     if 'user-added-sitemaps' in url:
-        return {'sitemaps': [{'sitemap_url': 'https://scm-news.ru/sitemap.xml'}]}
+        return {'sitemaps': [], 'count': 0}
+    if '/sitemaps' in url:
+        return {'sitemaps': [{'sitemap_url': 'https://scm-news.ru/sitemap.xml',
+                              'last_access_date': '2026-10-08T06:05:14+03:00',
+                              'urls_count': 16, 'errors_count': 1,
+                              'sources': ['ROBOTS_TXT']}]}
     if 'diagnostics' in url:
         return {'problems': {'THREATS': {'state': 'ABSENT'},
                              'ERRORS_IN_SITEMAPS': {'state': 'PRESENT'},
@@ -40,6 +45,31 @@ class YandexTests(unittest.TestCase):
 
     def test_no_token_is_reported_plainly(self):
         self.assertEqual(e.yandex_snapshot('')['status'], 'error')
+
+
+class SitemapSourceTests(unittest.TestCase):
+    """A live run said 'sitemap: нет' while the crawler had it all along,
+    because the empty submitted list was read instead of the crawler's."""
+
+    def test_crawler_list_wins_over_empty_submitted_list(self):
+        result = e.yandex_snapshot('token', request=fake_yandex)
+        self.assertEqual(result['sitemaps'], ['https://scm-news.ru/sitemap.xml'])
+        detail = result['sitemaps_detail'][0]
+        self.assertEqual(detail['urls'], 16)
+        self.assertEqual(detail['errors'], 1)
+        self.assertEqual(detail['sources'], ['ROBOTS_TXT'])
+
+    def test_summary_shows_the_stale_visit(self):
+        text = e.summary({'generated_at': 'x',
+                          'yandex': {'status': 'ok',
+                                     'sitemaps': ['https://scm-news.ru/sitemap.xml'],
+                                     'sitemaps_detail': [{'last_access': '2026-10-08',
+                                                          'urls': 16, 'errors': 1}],
+                                     'recrawl_quota_remaining': 50,
+                                     'diagnostics_present': []},
+                          'google': {'status': 'ok'}})
+        self.assertIn('2026-10-08', text)
+        self.assertIn('16', text)
 
 
 class GoogleTests(unittest.TestCase):

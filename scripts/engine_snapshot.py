@@ -54,9 +54,18 @@ def yandex_snapshot(token, request=api):
         out['host_id'] = host
         quota = request(base + '/recrawl/quota', token, 'OAuth')
         out['recrawl_quota_remaining'] = quota.get('quota_remainder')
-        maps = request(base + '/user-added-sitemaps?limit=100', token, 'OAuth')
-        out['sitemaps'] = [m.get('sitemap_url') for m in maps.get('sitemaps', [])
-                           if isinstance(m, dict)]
+        # /sitemaps is the crawler's view and carries last_access_date and
+        # errors_count. /user-added-sitemaps is only what was submitted, and it
+        # can be empty while the crawler knows the map perfectly well. Reading
+        # the wrong one made the summary say 'sitemap: нет' while it existed.
+        maps = request(base + '/sitemaps?limit=100', token, 'OAuth')
+        listed = [m for m in maps.get('sitemaps', []) if isinstance(m, dict)]
+        out['sitemaps'] = [m.get('sitemap_url') for m in listed]
+        out['sitemaps_detail'] = [
+            {'url': m.get('sitemap_url'), 'last_access': m.get('last_access_date'),
+             'urls': m.get('urls_count'), 'errors': m.get('errors_count'),
+             'sources': m.get('sources')}
+            for m in listed]
         problems = request(base + '/diagnostics', token, 'OAuth').get('problems')
         if isinstance(problems, dict):
             states = {}
@@ -148,6 +157,10 @@ def summary(document):
     lines.append(f"**Яндекс:** {yandex.get('status')}")
     if yandex.get('status') == 'ok':
         lines.append('- sitemap: ' + (', '.join(yandex.get('sitemaps') or []) or 'нет'))
+        for entry in yandex.get('sitemaps_detail') or []:
+            lines.append(
+                f"  - робот был: {entry.get('last_access') or 'никогда'}; "
+                f"адресов: {entry.get('urls')}; ошибок: {entry.get('errors')}")
         lines.append(f"- квота переобхода: {yandex.get('recrawl_quota_remaining')}")
         present = yandex.get('diagnostics_present') or []
         lines.append('- проблемы по данным API: ' + (', '.join(present) or 'нет'))
