@@ -26,7 +26,7 @@ from webmaster_readonly import DOMAIN_PROPERTY, SITE, GOOGLE_API, request_json
 
 # 90 days is the window where Search Console still returns final data for a
 # low-traffic property, and 1000 rows is far more than this site can produce.
-WINDOW_DAYS = 90
+WINDOW_DAYS = int(os.environ.get('QUERIES_WINDOW_DAYS', '7'))
 ROW_LIMIT = 1000
 OUT = 'audit/продвижение/google-запросы.csv'
 

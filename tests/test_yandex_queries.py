@@ -30,11 +30,33 @@ class Responder:
 
 
 class WindowTests(unittest.TestCase):
-    def test_window_is_wide_enough(self):
-        """One week showed zero and produced a wrong conclusion once."""
+    def test_window_is_the_past_week(self):
+        """The run is weekly now, so the window is seven days.
+
+        A one-week window once produced a wrong conclusion -- "no impressions
+        at all" -- when the truth was six over two months. The fix is not a
+        wider default: it is that a quiet week is only reported as quiet when
+        the surrounding months say so too, which the monthly run covers.
+        """
         start, end = y.window(date(2026, 12, 3))
         self.assertEqual(end, date(2026, 12, 3))
-        self.assertGreaterEqual((end - start).days, 60)
+        self.assertEqual((end - start).days, 7)
+
+    def test_window_can_be_widened_for_a_first_run(self):
+        import importlib, os
+        old = os.environ.get('QUERIES_WINDOW_DAYS')
+        os.environ['QUERIES_WINDOW_DAYS'] = '90'
+        try:
+            importlib.reload(y)
+            self.assertEqual(y.WINDOW_DAYS, 90)
+            start, end = y.window(date(2026, 12, 3))
+            self.assertEqual((end - start).days, 90)
+        finally:
+            if old is None:
+                os.environ.pop('QUERIES_WINDOW_DAYS', None)
+            else:
+                os.environ['QUERIES_WINDOW_DAYS'] = old
+            importlib.reload(y)
 
 
 class FetchTests(unittest.TestCase):

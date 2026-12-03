@@ -18,7 +18,9 @@ from pathlib import Path
 from webmaster_readonly import YANDEX_API, request_json
 
 SITE = 'https://scm-news.ru/'
-WINDOW_DAYS = 90
+# A weekly run asks for the week that just finished. The first run after a
+# quiet month still gets a 90-day view by passing --days 90.
+WINDOW_DAYS = int(os.environ.get('QUERIES_WINDOW_DAYS', '7'))
 OUT = 'audit/продвижение/яндекс-запросы.csv'
 
 # Annotations are readable through the API even when the run log and the
