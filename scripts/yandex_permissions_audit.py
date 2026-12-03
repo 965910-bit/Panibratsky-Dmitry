@@ -104,7 +104,14 @@ def endpoints(user_id, host_id):
         # These read statistics and, by Yandex's own reference, need verify.
         ('summary', base + '/summary', 'GET', None),
         ('sqi_history', base + '/sqi-history', 'GET', None),
-        ('popular_queries', base + '/search-queries/popular', 'GET', None),
+        # order_by is required; without it the API answers 400 FIELD_VALIDATION_ERROR.
+        ('popular_queries', base + '/search-queries/popular?order_by=TOTAL_SHOWS'
+                            '&query_indicator=TOTAL_SHOWS&limit=5', 'GET', None),
+        # The three resources the coverage join reads, each asked alone so a
+        # failure can be attributed to one of them instead of all three.
+        ('in_search', base + '/search-urls/in-search/samples?offset=0&limit=5', 'GET', None),
+        ('search_events', base + '/search-urls/events/samples?offset=0&limit=5', 'GET', None),
+        ('indexing_samples', base + '/indexing/samples?offset=0&limit=5', 'GET', None),
         ('indexing_history', base + '/indexing/history', 'GET', None),
         ('recrawl_quota', base + '/recrawl/quota', 'GET', None),
         # The exact write that has been failing.
