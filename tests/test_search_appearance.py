@@ -40,10 +40,20 @@ class SearchAppearanceTests(unittest.TestCase):
         html = self.render(page('https://scm-news.ru/about.html'))
         self.assertEqual(html.count('max-image-preview:large'), 1)
         self.assertEqual(html.count('rel="icon"'), 1)
-        self.assertEqual(html.count('rel="apple-touch-icon"'), 1)
+        # Two by design: 180x180 for iOS, 120x120 because Yandex recommends
+        # that size and may pick any declared icon.
+        self.assertEqual(html.count('rel="apple-touch-icon"'), 2)
+        self.assertIn('icon-120.png', html)
         self.assertEqual(html.count('rel="manifest"'), 1)
         self.assertEqual(html.count('property="og:image"'), 1)
         self.assertEqual(html.count('name="twitter:image"'), 1)
+        self.assertEqual(self.render(html), html)
+
+    def test_page_that_already_declares_120_does_not_get_a_second(self):
+        """trends.html shipped 120x120 itself; regenerating must not double it."""
+        html = self.render(page('https://scm-news.ru/about.html',
+                                extra='<link rel="apple-touch-icon" href="icons/ios/icon-120.png" sizes="120x120">\n'))
+        self.assertEqual(html.count('icon-120.png'), 1)
         self.assertEqual(self.render(html), html)
 
     def test_old_logo_and_duplicate_robots_are_replaced(self):
