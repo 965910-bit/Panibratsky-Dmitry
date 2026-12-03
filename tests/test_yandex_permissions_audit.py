@@ -36,6 +36,28 @@ class VerdictTests(unittest.TestCase):
         self.assertIn('NETWORK', result)
 
 
+class DetailTests(unittest.TestCase):
+    def test_successful_write_detail_is_kept(self):
+        """A 202 carries task_id and quota_remainder; that proves it landed."""
+        import io, json as j
+        class Response:
+            status = 202
+            def read(self, n=None):
+                return j.dumps({'task_id': 't-1', 'quota_remainder': 49}).encode()
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        original = a.urllib.request.urlopen
+        a.urllib.request.urlopen = lambda req, timeout=None: Response()
+        try:
+            result = a.call('https://api.webmaster.yandex.net/v4/x', 't', method='POST',
+                            body={'url': 'https://scm-news.ru/'})
+        finally:
+            a.urllib.request.urlopen = original
+        self.assertTrue(result['ok'])
+        self.assertEqual(result['detail']['task_id'], 't-1')
+        self.assertEqual(result['detail']['quota_remainder'], 49)
+
+
 class ShapeTests(unittest.TestCase):
     def test_every_endpoint_has_a_label_and_a_method(self):
         rows = a.endpoints(1, 'https:scm-news.ru:443')

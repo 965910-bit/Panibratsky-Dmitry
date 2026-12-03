@@ -42,8 +42,19 @@ def call(url, token, method='GET', body=None, scheme='OAuth'):
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             raw = response.read(200_000)
+            # A 202 from the recrawl queue carries task_id and quota_remainder.
+            # Keeping them answers 'did anything actually happen' directly,
+            # instead of inferring it from the quota later.
+            detail = None
+            try:
+                parsed = json.loads(raw) if raw else {}
+                if isinstance(parsed, dict):
+                    detail = {k: v for k, v in parsed.items()
+                              if k in ('task_id', 'quota_remainder', 'state', 'url')}
+            except ValueError:
+                detail = None
             return {'status': response.status, 'error_code': None,
-                    'error_message': None, 'ok': True}
+                    'error_message': None, 'detail': detail or None, 'ok': True}
     except urllib.error.HTTPError as error:
         text = ''
         try:
@@ -135,6 +146,8 @@ def main():
     for label, url, method, body in endpoints(user_id, host_id):
         result = call(url, token, method=method, body=body)
         outcome = verdict(result)
+        if result.get('detail'):
+            outcome += ' ' + json.dumps(result['detail'], ensure_ascii=False)
         lines.append(f'{label}: {outcome}')
         print(f'::notice title=Permission audit {label}::{outcome}')
     # One compact line with everything, so the whole picture survives in one place.
