@@ -21,6 +21,35 @@ SITE = 'https://scm-news.ru/'
 WINDOW_DAYS = 90
 OUT = 'audit/продвижение/яндекс-запросы.csv'
 
+# Annotations are readable through the API even when the run log and the
+# artifact are not, so the phrases themselves travel that way. GitHub keeps
+# at most ten annotations per step, hence a hard cap on chunks.
+ANNOTATION_LIMIT = 900
+MAX_CHUNKS = 8
+
+
+def emit(rows, label):
+    """Print the phrase list as notice annotations, chunked.
+
+    Returns the number of chunks printed. The full file stays an artifact;
+    this is the copy that survives when the artifact cannot be downloaded.
+    """
+    pieces, current = [], ''
+    for phrase, count in rows:
+        item = '%s: %d; ' % (phrase, count)
+        if len(current) + len(item) > ANNOTATION_LIMIT:
+            pieces.append(current)
+            current = ''
+        current += item
+    if current:
+        pieces.append(current)
+    for i, piece in enumerate(pieces[:MAX_CHUNKS], 1):
+        print('::notice title=%s (%d/%d)::%s' % (label, i, min(len(pieces), MAX_CHUNKS), piece))
+    if len(pieces) > MAX_CHUNKS:
+        print('::warning title=%s::список не поместился в аннотации, полный файл — в артефакте' % label)
+    return min(len(pieces), MAX_CHUNKS)
+
+
 
 class QueriesError(Exception):
     pass
@@ -105,6 +134,7 @@ def main():
         len(rows), total, start, end))
     for phrase, count in rows[:15]:
         print('%6d  %s' % (count, phrase))
+    emit(rows, 'Yandex queries list')
     print('файл: ' + str(target))
     return 0
 
