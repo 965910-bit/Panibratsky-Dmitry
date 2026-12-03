@@ -49,7 +49,7 @@ CARDS = {
 STRIP = [
     re.compile(r'[ \t]*<meta[^>]+name="robots"[^>]*>[ \t]*\n?', re.I),
     re.compile(r'[ \t]*<link[^>]+rel="icon"[^>]*>[ \t]*\n?', re.I),
-    re.compile(r'[ \t]*<meta[^>]+property="og:image(?::[a-z]+)?"[^>]*>[ \t]*\n?', re.I),
+    re.compile(r'[ \t]*<meta[^>]+property="og:(?:image|site_name)(?::[a-z]+)?"[^>]*>[ \t]*\n?', re.I),
     re.compile(r'[ \t]*<meta[^>]+name="twitter:image"[^>]*>[ \t]*\n?', re.I),
 ]
 MANIFEST = re.compile(r'[ \t]*<link[^>]+rel="manifest"[^>]*>[ \t]*\n?', re.I)
@@ -131,6 +131,9 @@ def render(page, html):
     alt_text = alt_text.replace('"', '&quot;')
     og = [
         f'<meta property="og:image" content="{image_url}">',
+        # Google derives the site name from here; without it the brand is
+        # whatever each individual <title> happens to say.
+        '<meta property="og:site_name" content="SCM News">',
         f'<meta property="og:image:width" content="{size[0]}">',
         f'<meta property="og:image:height" content="{size[1]}">',
         f'<meta property="og:image:alt" content="{alt_text}">',
