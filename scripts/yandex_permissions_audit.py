@@ -91,6 +91,10 @@ def endpoints(user_id, host_id):
     home = SITE + 'index.html' if not SITE.endswith('/') else SITE
     return [
         ('list_sites', YANDEX_API + '/user/' + str(user_id) + '/hosts', 'GET', None),
+        # Who this account is on the host: owner, administrator or observer.
+        # A role below owner would explain a refused recrawl with valid scope.
+        ('owners', base + '/owners', 'GET', None),
+        ('verification', base + '/verification', 'GET', None),
         # These read statistics and, by Yandex's own reference, need verify.
         ('summary', base + '/summary', 'GET', None),
         ('sqi_history', base + '/sqi-history', 'GET', None),
@@ -146,6 +150,8 @@ def main():
     for label, url, method, body in endpoints(user_id, host_id):
         result = call(url, token, method=method, body=body)
         outcome = verdict(result)
+        if label == 'owners' and result.get('ok'):
+            outcome += ' ' + json.dumps(result.get('detail'), ensure_ascii=False)[:400]
         if result.get('detail'):
             outcome += ' ' + json.dumps(result['detail'], ensure_ascii=False)
         lines.append(f'{label}: {outcome}')
