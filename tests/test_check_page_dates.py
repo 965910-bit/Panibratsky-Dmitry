@@ -48,6 +48,21 @@ class PageDateTests(unittest.TestCase):
                 '{"@type":"Article","dateModified":"2026-12-02"}</script>', encoding='utf-8')
             self.assertEqual(cpd.check(root, today=datetime.date(2026, 12, 3)), [])
 
+    def test_uppercase_month_is_still_a_date(self):
+        # scm-problems and scm-architect write "16 НОЯБРЯ 2026" in caps; before
+        # this the whole rule skipped them without saying so.
+        self.assertEqual(cpd.parse_dates('ИССЛЕДОВАНИЕ / 16 НОЯБРЯ 2026'), [(2026, 11, 16)])
+        self.assertEqual(cpd.parse_dates('16 Ноября 2026'), [(2026, 11, 16)])
+
+    def test_uppercase_mismatch_is_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'page.html').write_text(
+                '<p class="page-verified">Проверено 2 ДЕКАБРЯ 2026.</p>'
+                '<script type="application/ld+json">'
+                '{"@type":"Article","dateModified":"2026-12-01"}</script>', encoding='utf-8')
+            self.assertEqual(cpd.check(root, today=datetime.date(2026, 12, 3))[0][1][:12], 'dateModified')
+
     def test_flags_block_without_readable_date(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -25,14 +25,16 @@ MONTHS = {
     'января': 1, 'февраля': 2, 'марта': 3, 'апреля': 4, 'мая': 5, 'июня': 6,
     'июля': 7, 'августа': 8, 'сентября': 9, 'октября': 10, 'ноября': 11, 'декабря': 12,
 }
-DATE_RE = re.compile(r'(\d{1,2})\s+(' + '|'.join(MONTHS) + r')\s+(\d{4})')
+# Dates on this site are often typed in caps ("ИССЛЕДОВАНИЕ / 16 НОЯБРЯ 2026"),
+# so month matching must be case-insensitive or those pages silently skip the rule.
+DATE_RE = re.compile(r'(\d{1,2})\s+(' + '|'.join(MONTHS) + r')\s+(\d{4})', re.I)
 VERIFIED_RE = re.compile(r'<p class="page-verified">(.*?)</p>', re.S)
 JSONLD_RE = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
 
 
 def parse_dates(text: str) -> list[tuple[int, int, int]]:
     """Return every Russian long date in the text as (year, month, day)."""
-    return [(int(y), MONTHS[m], int(d)) for d, m, y in DATE_RE.findall(text)]
+    return [(int(y), MONTHS[m.lower()], int(d)) for d, m, y in DATE_RE.findall(text)]
 
 
 def date_modified(text: str) -> tuple[int, int, int] | None:
