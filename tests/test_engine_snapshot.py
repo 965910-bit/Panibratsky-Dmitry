@@ -72,6 +72,34 @@ class SitemapSourceTests(unittest.TestCase):
         self.assertIn('16', text)
 
 
+class ExpiredTokenTests(unittest.TestCase):
+    """A Yandex grant cannot be renewed; only the owner can authorise again.
+    A silent daily failure would hide that for months."""
+
+    def test_401_says_what_to_do(self):
+        from webmaster_actions import ApiError
+
+        def request(url, token, scheme, method='GET', body=None):
+            raise ApiError(401, 'TOKEN_EXPIRED')
+        result = e.yandex_snapshot('t', request=request)
+        self.assertEqual(result['status'], 'error')
+        self.assertIn('webmaster_yandex_connect.py', result['action'])
+
+    def test_other_errors_do_not_carry_the_action(self):
+        from webmaster_actions import ApiError
+
+        def request(url, token, scheme, method='GET', body=None):
+            raise ApiError(403, 'ACCESS_FORBIDDEN')
+        self.assertNotIn('action', e.yandex_snapshot('t', request=request))
+
+    def test_summary_shows_the_action(self):
+        text = e.summary({'generated_at': 'x',
+                          'yandex': {'status': 'error', 'error': '401',
+                                     'action': 'нужен новый токен'},
+                          'google': {'status': 'ok'}})
+        self.assertIn('что нужно сделать', text)
+
+
 class GoogleTests(unittest.TestCase):
     def test_broken_google_does_not_raise(self):
         def boom(*a, **k):
