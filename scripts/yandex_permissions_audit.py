@@ -49,8 +49,14 @@ def call(url, token, method='GET', body=None, scheme='OAuth'):
             try:
                 parsed = json.loads(raw) if raw else {}
                 if isinstance(parsed, dict):
-                    detail = {k: v for k, v in parsed.items()
-                              if k in ('task_id', 'quota_remainder', 'state', 'url')}
+                    known = {k: v for k, v in parsed.items()
+                             if k in ('task_id', 'quota_remainder', 'state', 'url')}
+                    # Anything else that is small enough to read: the owners
+                    # answer carries the roles and is the whole point here.
+                    rest = {k: v for k, v in parsed.items() if k not in known}
+                    if rest and len(json.dumps(rest, ensure_ascii=False)) <= 300:
+                        known.update(rest)
+                    detail = known
             except ValueError:
                 detail = None
             return {'status': response.status, 'error_code': None,
