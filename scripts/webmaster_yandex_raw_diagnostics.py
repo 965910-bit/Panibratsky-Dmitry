@@ -29,7 +29,10 @@ def main():
     try:
         base = find_host(token)
         diagnostics = api(base + '/diagnostics', token, 'OAuth')
-        sitemaps = api(base + '/user-added-sitemaps?limit=100', token, 'OAuth')
+        # /sitemaps is what the crawler reports; /user-added-sitemaps is only
+        # the list of what was submitted. They can legitimately differ.
+        sitemaps = api(base + '/sitemaps?limit=100', token, 'OAuth')
+        added = api(base + '/user-added-sitemaps?limit=100', token, 'OAuth')
     except (ActionError, ApiError, NetworkError) as error:
         print('::error title=Raw diagnostics::' + str(error))
         return 1
@@ -37,12 +40,14 @@ def main():
     # empty and artefacts sit on an unreachable host. Annotations and issue
     # comments are the channels that can actually be read.
     raw = json.dumps(
-        {'diagnostics': diagnostics, 'sitemaps': sitemaps},
+        {'diagnostics': diagnostics, 'crawler_sitemaps': sitemaps,
+         'submitted_sitemaps': added},
         ensure_ascii=False, sort_keys=True)
     print('RAW_JSON=' + raw)
     # One annotation carries a single line, so split on the codes that matter.
     print('::notice title=Raw diagnostics::' + raw[:600].replace('\n', ' '))
-    print('::warning title=Raw sitemaps::' + json.dumps(sitemaps, ensure_ascii=False)[:300].replace('\n', ' '))
+    print('::warning title=Crawler sitemaps::' + json.dumps(sitemaps, ensure_ascii=False)[:500].replace('\n', ' '))
+    print('::warning title=Submitted sitemaps::' + json.dumps(added, ensure_ascii=False)[:300].replace('\n', ' '))
     return 0
 
 
