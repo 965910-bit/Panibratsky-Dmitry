@@ -1,0 +1,94 @@
+import sys, unittest
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import yandex_index_coverage as m
+
+S = 'https://scm-news.ru/'
+
+
+def site(*names):
+    return [S + n for n in names]
+
+
+class ReportTests(unittest.TestCase):
+    def test_counts_only_sitemap_urls_that_are_in_search(self):
+        data = {'searchable_pages_count': 2,
+                'in_search': [{'url': S + 'a.html'}, {'url': S + 'stray.html'}],
+                'events': [], 'indexed': []}
+        result = m.report(data, site('a.html', 'b.html'))
+        self.assertEqual(result['in_search'], 1)          # stray.html not counted
+        self.assertEqual(result['missing'], 1)
+        self.assertIn(S + 'stray.html', result['in_search_not_in_sitemap'])
+
+    def test_reason_comes_from_the_latest_event(self):
+        data = {'in_search': [], 'indexed': [],
+                'events': [
+                    {'url': S + 'a.html', 'event': 'REMOVED_FROM_SEARCH',
+                     'reason': 'LOW_QUALITY', 'event_date': '2026-11-01'},
+                    {'url': S + 'a.html', 'event': 'APPEARED_IN_SEARCH',
+                     'reason': None, 'event_date': '2026-11-05'}]}
+        buckets = m.report(data, site('a.html'))['buckets']
+        self.assertEqual(list(buckets), ['APPEARED_NOT_IN_SAMPLE'])
+
+    def test_each_gap_gets_its_own_label(self):
+        data = {'in_search': [], 'indexed': [{'url': S + 'crawled.html', 'status': 'HTTP_2XX'}],
+                'events': []}
+        buckets = m.report(data, site('crawled.html', 'unknown.html'))['buckets']
+        self.assertEqual(buckets['NO_EVENT'][0]['url'], S + 'crawled.html')
+        self.assertEqual(buckets['NEVER_SEEN'][0]['url'], S + 'unknown.html')
+
+    def test_noindex_is_reported_with_its_sentence(self):
+        data = {'in_search': [], 'indexed': [],
+                'events': [{'url': S + 'a.html', 'event': 'REMOVED_FROM_SEARCH',
+                            'reason': 'NO_INDEX', 'event_date': '2026-11-01'}]}
+        result = m.report(data, site('a.html'))
+        text = '\n'.join(m.lines(result))
+        self.assertIn('NO_INDEX', text)
+        self.assertIn('noindex', text)
+
+    def test_every_reason_in_the_dictionary_has_a_sentence(self):
+        for code in ('NOTHING_FOUND', 'DUPLICATE', 'LOW_QUALITY', 'ROBOTS_URL_ERROR',
+                     'NOT_CANONICAL', 'NEVER_SEEN', 'NO_EVENT', 'APPEARED_NOT_IN_SAMPLE'):
+            self.assertTrue(m.REASONS[code].strip())
+
+    def test_http_error_carries_the_code_through(self):
+        data = {'in_search': [], 'indexed': [{'url': S + 'a.html', 'status': 'HTTP_4XX',
+                                              'http_code': 404}],
+                'events': [{'url': S + 'a.html', 'event': 'REMOVED_FROM_SEARCH',
+                            'reason': 'HTTP_ERROR', 'event_date': '2026-11-01'}]}
+        item = m.report(data, site('a.html'))['buckets']['HTTP_ERROR'][0]
+        self.assertEqual(item['http_code'], 404)
+
+
+class PagingTests(unittest.TestCase):
+    def test_short_page_stops_paging(self):
+        calls = []
+
+        def request(url, token, scheme):
+            calls.append(url)
+            return {'samples': [{'url': S + 'a.html'}], 'count': 1}
+        items = m._paged(S + 'x', 't', 'samples', request)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(len(calls), 1)  # no second call after a short page
+
+    def test_paging_stops_at_the_count(self):
+        calls = []
+
+        def request(url, token, scheme):
+            calls.append(url)
+            start = int(url.split('offset=')[1].split('&')[0])
+            chunk = [{'url': S + f'{i}.html'} for i in range(start, min(start + 100, 150))]
+            return {'samples': chunk, 'count': 150}
+        items = m._paged(S + 'x', 't', 'samples', request)
+        self.assertEqual(len(items), 150)
+        self.assertEqual(len(calls), 2)
+
+    def test_malformed_answer_raises_instead_of_silently_empty(self):
+        def request(url, token, scheme):
+            return {'wrong_key': []}
+        with self.assertRaises(m.ActionError):
+            m._paged(S + 'x', 't', 'samples', request)
+
+
+if __name__ == '__main__':
+    unittest.main()
