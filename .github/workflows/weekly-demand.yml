@@ -1,0 +1,52 @@
+name: Weekly demand report
+on:
+  workflow_dispatch:
+  schedule:
+    # Sunday 00:00 UTC. GitHub queues scheduled runs and can be a few minutes
+    # late under load; the report window is the past seven days either way.
+    - cron: '0 0 * * 0'
+permissions:
+  contents: read
+concurrency:
+  group: weekly-demand
+  cancel-in-progress: false
+jobs:
+  report:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Yandex — queries for the past week
+        continue-on-error: true
+        env:
+          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
+        run: python scripts/yandex_queries.py
+
+      - name: Google — queries for the past week
+        continue-on-error: true
+        env:
+          SCM_WM_GOOGLE_CLIENT_ID: ${{ secrets.SCM_WM_GOOGLE_CLIENT_ID }}
+          SCM_WM_GOOGLE_CLIENT_SECRET: ${{ secrets.SCM_WM_GOOGLE_CLIENT_SECRET }}
+          SCM_WM_GOOGLE_REFRESH_TOKEN: ${{ secrets.SCM_WM_GOOGLE_REFRESH_TOKEN }}
+        run: python scripts/webmaster_google_queries.py
+
+      - name: Report — what arrived and what the site answers
+        run: python scripts/weekly_demand_report.py >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the raw exports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: weekly-demand
+          path: |
+            audit/продвижение/яндекс-запросы.csv
+            audit/продвижение/google-запросы.csv
+          if-no-files-found: ignore
+          retention-days: 90

@@ -132,6 +132,25 @@ def load_pages(root=ROOT):
     return pages
 
 
+def load_markup(root=ROOT):
+    """Raw HTML of each indexed page.
+
+    load_texts() strips the tags by design, which also strips the JSON-LD.
+    Reading Person from a stripped text is impossible, so the raw markup is
+    kept separately rather than making the text loader do two jobs.
+    """
+    from xml.etree import ElementTree
+    ns = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
+    tree = ElementTree.parse(root / 'sitemap.xml')
+    out = {}
+    for node in tree.getroot().findall(ns + 'url'):
+        rel = node.find(ns + 'loc').text.replace('https://scm-news.ru/', '') or 'index.html'
+        path = root / rel
+        if path.exists():
+            out[rel] = path.read_text(encoding='utf-8', errors='replace')
+    return out
+
+
 def load_texts(root=ROOT):
     from xml.etree import ElementTree
     ns = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
@@ -243,10 +262,49 @@ def coverage(phrase, pages, texts=None):
 
 
 # Below this many mentions the phrase is a passing reference, not a topic.
+# A person's full name is the exception: it appears once, in the sentence that
+# introduces them, and that once is the answer. Counting it twice would ask a
+# page to repeat the name for no reader's benefit.
 SHALLOW = 2
 
 
-def analyse(rows, pages, texts=None):
+def names_the_person(page_text, phrase):
+    """True when the page presents the phrase as a person's name.
+
+    Structured data is the machine-readable form of "this page is about this
+    person", so it is the honest signal, not a second mention in prose.
+    """
+    import json
+
+    def people(node):
+        """Walk every level: about.html nests Person inside ProfilePage as
+        mainEntity, and a top-level-only scan missed it."""
+        if isinstance(node, dict):
+            if node.get('@type') == 'Person':
+                yield node
+            for value in node.values():
+                yield from people(value)
+        elif isinstance(node, list):
+            for value in node:
+                yield from people(value)
+
+    wanted = [part for part in normalise(phrase).split() if len(part) >= MIN_WORD]
+    if not wanted:
+        return False
+    for match in re.finditer(r'<script type="application/ld\+json">(.*?)</script>',
+                             page_text, re.S):
+        try:
+            data = json.loads(match.group(1))
+        except ValueError:
+            continue
+        for person in people(data):
+            name = normalise(str(person.get('name', '')))
+            if all(part in name for part in wanted):
+                return True
+    return False
+
+
+def analyse(rows, pages, texts=None, markup=None):
     """Status is one of: covered, thin, gap.
 
     thin exists because the first version reported a page as covering
@@ -258,6 +316,13 @@ def analyse(rows, pages, texts=None):
     for phrase, count in sorted(rows, key=lambda r: -r[1]):
         hits = coverage(phrase, pages, texts)
         deep = [(n, d) for n, d in hits if d >= SHALLOW]
+        if not deep and texts:
+            # A profile page that names the person in structured data is a
+            # full answer even though the name appears once.
+            named = [n for n, _ in hits
+                     if markup and n in markup and names_the_person(markup[n], phrase)]
+            if named:
+                deep = [(named[0], SHALLOW)]
         if deep:
             status = 'covered'
         elif hits:
@@ -301,7 +366,7 @@ def main(argv):
     if not source.exists():
         print('нет файла: ' + str(source), file=sys.stderr)
         return 2
-    report = analyse(read_wordstat(source), load_pages(), load_texts())
+    report = analyse(read_wordstat(source), load_pages(), load_texts(), load_markup())
     result = summary(report)
     print('фраз: %d, суммарный спрос: %d' % (result['phrases'], result['demand_total']))
     if result['share_covered'] is not None:
