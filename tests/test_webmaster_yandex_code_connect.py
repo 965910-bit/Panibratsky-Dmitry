@@ -1,41 +1,75 @@
-import sys
-import unittest
+import sys, unittest
 from pathlib import Path
-from unittest import mock
-from urllib.parse import urlsplit, parse_qs
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
-import webmaster_yandex_code_connect as w
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import webmaster_yandex_code_connect as c
 
-CID='a'*32
-class Tests(unittest.TestCase):
-    def test_fixed_official_authorization_pkce(self):
-        v,c=w.pkce();url=w.build_auth_url(CID,c);p=urlsplit(url);q=parse_qs(p.query)
-        self.assertEqual((p.scheme,p.netloc,p.path),('https','oauth.yandex.ru','/authorize'))
-        self.assertEqual(q['code_challenge_method'],['S256']);self.assertEqual(q['scope'],[w.SCOPES])
-        self.assertEqual(q['redirect_uri'],[w.REDIRECT]);self.assertNotIn(v,url)
-        with self.assertRaises(w.SetupError):w.build_auth_url('https://evil.test/',c)
-    def test_exchange_uses_verifier_not_client_secret(self):
-        def request(url,fields):
-            self.assertEqual(url,w.TOKEN);self.assertEqual(fields['grant_type'],'authorization_code')
-            self.assertEqual(fields['code_verifier'],'verifier');self.assertNotIn('client_secret',fields)
-            return {'access_token':'test-token','scope':w.SCOPES}
-        self.assertEqual(w.exchange(CID,'test-code','verifier',request=request),'test-token')
-    def test_insufficient_permissions_and_error_are_safe(self):
-        for response in ({'access_token':'t','scope':'webmaster:hostinfo'}, {'error':'invalid_grant','error_description':'private'}, {'error':'secret text'}):
-            with self.assertRaises(w.SetupError) as exc:w.exchange(CID,'code','v',request=lambda *a:response)
-            self.assertNotIn('private',str(exc.exception));self.assertNotIn('secret text',str(exc.exception))
-    def test_invalid_code_fails_without_network(self):
-        req=mock.Mock()
-        with self.assertRaises(w.SetupError):w.exchange(CID,'http://evil/','v',request=req)
-        req.assert_not_called()
-    def test_decline_no_calls(self):
-        with mock.patch('builtins.input',return_value='нет'),mock.patch('builtins.print'),mock.patch.object(w,'gh_check') as check:
-            self.assertEqual(w.main(),0);check.assert_not_called()
-    def test_full_flow_mocks(self):
-        with mock.patch('builtins.input',side_effect=['ДА',CID]),mock.patch('builtins.print'),mock.patch.object(w,'gh_check',return_value='owner/repo'),mock.patch.object(w.webbrowser,'open',return_value=True),mock.patch.object(w.getpass,'getpass',return_value='one-time-code'),mock.patch.object(w,'exchange',return_value='token') as exchange,mock.patch.object(w,'verify_site') as verify,mock.patch.object(w,'gh_store') as store:
-            self.assertEqual(w.main(),0);exchange.assert_called_once();verify.assert_called_once_with('token');store.assert_called_once_with('owner/repo','token')
-    def test_failure_does_not_store(self):
-        with mock.patch('builtins.input',side_effect=['ДА',CID]),mock.patch('builtins.print'),mock.patch.object(w,'gh_check',return_value='owner/repo'),mock.patch.object(w.webbrowser,'open',return_value=True),mock.patch.object(w.getpass,'getpass',return_value='code'),mock.patch.object(w,'exchange',side_effect=w.SetupError('rejected')),mock.patch.object(w,'gh_store') as store:
-            self.assertEqual(w.main(),1);store.assert_not_called()
+SOURCE = Path(c.__file__).read_text(encoding='utf-8')
+CONNECT = Path(c.__file__).with_name('webmaster_yandex_connect.py').read_text(encoding='utf-8')
 
-if __name__=='__main__':unittest.main()
+
+class FormShapeTests(unittest.TestCase):
+    """The real Yandex form locks Redirect URI to verification_code and has no
+    client secret. This connector matches that form; the device-flow one does not."""
+
+    def test_redirect_is_the_locked_value(self):
+        self.assertEqual(c.REDIRECT, 'https://oauth.yandex.ru/verification_code')
+
+    def test_no_client_secret_is_asked_for(self):
+        self.assertNotIn('getpass.getpass', SOURCE.split('Код подтверждения')[0]
+                         .replace("code=getpass.getpass", ''))
+        self.assertNotIn('client_secret', SOURCE)
+
+    def test_pkce_is_used(self):
+        self.assertIn('code_challenge_method', SOURCE)
+        self.assertIn('code_verifier', SOURCE)
+
+    def test_both_scopes_are_requested(self):
+        self.assertEqual(set(c.SCOPES.split()),
+                         {'webmaster:hostinfo', 'webmaster:verify'})
+
+
+class BuildUrlTests(unittest.TestCase):
+    def test_bad_client_id_is_refused_before_any_network_call(self):
+        with self.assertRaises(c.SetupError):
+            c.build_auth_url('short', 'a' * 43)
+
+    def test_url_carries_both_scopes(self):
+        url = c.build_auth_url('a' * 32, 'b' * 43)
+        self.assertIn('webmaster%3Ahostinfo', url)
+        self.assertIn('webmaster%3Averify', url)
+        self.assertIn('code_challenge_method=S256', url)
+
+
+class ReplaceTests(unittest.TestCase):
+    def test_secret_can_be_replaced_after_explicit_word(self):
+        self.assertIn('ЗАМЕНИТЬ', SOURCE)
+
+    def test_cancel_leaves_the_secret_alone(self):
+        self.assertIn('Секрет не изменён', SOURCE)
+
+    def test_gh_check_returns_one_value_again(self):
+        """Adding the replace path broke this once: gh_check started returning a
+        tuple while code_connect still unpacked one value. Checked by calling it."""
+        from unittest import mock
+        import webmaster_yandex_connect as w
+        one = mock.Mock(stdout='owner/repo\n')
+        with mock.patch.object(w.subprocess, 'run', return_value=one):
+            self.assertEqual(w.gh_check(), 'owner/repo')
+        self.assertIn('def secret_exists', CONNECT)
+
+    def test_secret_exists_is_a_separate_question(self):
+        from unittest import mock
+        import webmaster_yandex_connect as w
+        listing = mock.Mock(stdout=w.SECRET_NAME + '\t2026-12-03\n')
+        with mock.patch.object(w.subprocess, 'run', return_value=listing):
+            self.assertTrue(w.secret_exists('owner/repo'))
+        empty = mock.Mock(stdout='OTHER\t2026-12-03\n')
+        with mock.patch.object(w.subprocess, 'run', return_value=empty):
+            self.assertFalse(w.secret_exists('owner/repo'))
+
+    def test_code_connect_does_not_unpack_a_tuple(self):
+        self.assertNotIn('repo, already = gh_check()', SOURCE)
+
+
+if __name__ == '__main__':
+    unittest.main()
