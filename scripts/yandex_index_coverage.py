@@ -62,6 +62,10 @@ def _fetch(url, token, request, attempts=3):
         except (NetworkError, ApiError) as error:
             last = error
             status = getattr(error, 'status', None)
+            # Which url and which attempt: a bare 'network error' hides both,
+            # and that is what made two runs unexplained.
+            print(f'::warning title=Read failed::{url.rsplit("/", 1)[-1][:60]} '
+                  f'attempt={attempt + 1} status={status} {type(error).__name__}')
             # Only transient conditions are worth waiting out.
             if isinstance(error, ApiError) and status not in (429, 500, 502, 503, 504):
                 raise
