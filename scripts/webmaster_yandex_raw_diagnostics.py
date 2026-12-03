@@ -33,9 +33,16 @@ def main():
     except (ActionError, ApiError, NetworkError) as error:
         print('::error title=Raw diagnostics::' + str(error))
         return 1
-    # The whole point is to see values this repository does not model.
-    print('RAW_DIAGNOSTICS=' + json.dumps(diagnostics, ensure_ascii=False, sort_keys=True))
-    print('RAW_SITEMAPS=' + json.dumps(sitemaps, ensure_ascii=False, sort_keys=True))
+    # stdout is invisible from the working environment: CI logs come back
+    # empty and artefacts sit on an unreachable host. Annotations and issue
+    # comments are the channels that can actually be read.
+    raw = json.dumps(
+        {'diagnostics': diagnostics, 'sitemaps': sitemaps},
+        ensure_ascii=False, sort_keys=True)
+    print('RAW_JSON=' + raw)
+    # One annotation carries a single line, so split on the codes that matter.
+    print('::notice title=Raw diagnostics::' + raw[:600].replace('\n', ' '))
+    print('::warning title=Raw sitemaps::' + json.dumps(sitemaps, ensure_ascii=False)[:300].replace('\n', ' '))
     return 0
 
 
