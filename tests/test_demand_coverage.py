@@ -29,6 +29,26 @@ class ParsingTests(unittest.TestCase):
             self.assertEqual([r[1] for r in d.read_wordstat(p)], [5])
 
 
+class ParserNumberTests(unittest.TestCase):
+    """A real query contained '№4 (13), 2026' and the old parser read it as an
+    impression count of 2026, which turned a 53-impression table into 20313."""
+
+    def test_number_in_the_phrase_is_not_the_count(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp, 'w.csv')
+            p.write_text('запрос\tпоказы\nжурнал «логистика 360» №4 (13), 2026\t1\n',
+                         encoding='utf-8')
+            self.assertEqual(d.read_wordstat(p), [('журнал «логистика 360» №4 (13), 2026', 1)])
+
+    def test_row_without_a_trailing_number_is_skipped(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp, 'w.csv')
+            p.write_text('запрос\tпоказы\nсклад\tмного\n', encoding='utf-8')
+            self.assertEqual(d.read_wordstat(p), [])
+
+
 class BodyTextTests(unittest.TestCase):
     def test_placeholder_does_not_count_as_content(self):
         html = '<p>склад</p><input placeholder="таможня, лидеры">'
