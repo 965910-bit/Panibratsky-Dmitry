@@ -1,0 +1,87 @@
+import json, sys, tempfile, unittest
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import engine_snapshot as e
+
+
+def fake_yandex(url, token, scheme, method='GET', body=None):
+    if url.endswith('/user'):
+        return {'user_id': 42}
+    if url.endswith('/hosts'):
+        return {'hosts': [{'ascii_host_url': e.SITE, 'verified': True, 'host_id': 'h1'}]}
+    if 'recrawl/quota' in url:
+        return {'quota_remainder': 37}
+    if 'user-added-sitemaps' in url:
+        return {'sitemaps': [{'sitemap_url': 'https://scm-news.ru/sitemap.xml'}]}
+    if 'diagnostics' in url:
+        return {'problems': {'THREATS': {'state': 'ABSENT'},
+                             'ERRORS_IN_SITEMAPS': {'state': 'PRESENT'},
+                             'DNS_ERROR': {'state': 'WAT'}}}
+    raise AssertionError(url)
+
+
+class YandexTests(unittest.TestCase):
+    def test_reads_only_what_the_api_documents(self):
+        result = e.yandex_snapshot('token', request=fake_yandex)
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['recrawl_quota_remaining'], 37)
+        self.assertEqual(result['diagnostics']['THREATS'], 'ABSENT')
+        self.assertEqual(result['diagnostics']['DNS_ERROR'], 'UNKNOWN_STATE')
+        self.assertEqual(result['diagnostics']['NO_SITEMAPS'], 'NOT_REPORTED')
+        self.assertEqual(result['diagnostics_present'], ['ERRORS_IN_SITEMAPS'])
+
+    def test_unverified_host_is_an_error_not_a_crash(self):
+        def bad(url, token, scheme, method='GET', body=None):
+            if url.endswith('/user'):
+                return {'user_id': 1}
+            return {'hosts': [{'ascii_host_url': e.SITE, 'verified': False, 'host_id': 'h'}]}
+        result = e.yandex_snapshot('token', request=bad)
+        self.assertEqual(result['status'], 'error')
+
+    def test_no_token_is_reported_plainly(self):
+        self.assertEqual(e.yandex_snapshot('')['status'], 'error')
+
+
+class GoogleTests(unittest.TestCase):
+    def test_broken_google_does_not_raise(self):
+        def boom(*a, **k):
+            raise RuntimeError('quota')
+        result = e.google_snapshot(('a', 'b', 'c'), request=boom,
+                                   refresh=lambda *a: 'token')
+        self.assertEqual(result['status'], 'error')
+        self.assertIn('quota', result['error'])
+
+    def test_sitemap_errors_are_separated(self):
+        def request(url, token, scheme, query=None):
+            if url.endswith('/sitemaps'):
+                return {'sitemap': [{'path': 'ok.xml', 'errors': 0},
+                                    {'path': 'bad.xml', 'errors': 3}]}
+            if 'searchAnalytics' in url:
+                return {'rows': [{'clicks': 5, 'impressions': 90}]}
+            return {'siteUrl': 'sc-domain:scm-news.ru'}
+        result = e.google_snapshot(('a', 'b', 'c'), request=request,
+                                   refresh=lambda *a: 'token')
+        self.assertEqual(result['sitemaps'], ['ok.xml'])
+        self.assertEqual(result['sitemaps_with_errors'], ['bad.xml'])
+        self.assertEqual(result['clicks_last_month'], 5)
+
+
+class BuildTests(unittest.TestCase):
+    def test_file_is_written_and_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'snap.json'
+            e.build(str(path), {'status': 'ok'}, {'status': 'ok'})
+            loaded = json.loads(path.read_text(encoding='utf-8'))
+            self.assertEqual(sorted(loaded), ['generated_at', 'google', 'note', 'site', 'yandex'])
+            self.assertIn('read-only', loaded['note'].lower())
+
+    def test_summary_states_errors_instead_of_hiding_them(self):
+        text = e.summary({'generated_at': 'now',
+                          'yandex': {'status': 'error', 'error': 'no token'},
+                          'google': {'status': 'error', 'error': 'quota'}})
+        self.assertIn('no token', text)
+        self.assertIn('quota', text)
+
+
+if __name__ == '__main__':
+    unittest.main()
