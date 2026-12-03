@@ -66,6 +66,32 @@ class GoogleTests(unittest.TestCase):
         self.assertEqual(result['clicks_last_month'], 5)
 
 
+class CounterTests(unittest.TestCase):
+    """The first live run died on str > int. Counters are strings in the API."""
+
+    def test_string_counters(self):
+        self.assertFalse(e._errors({'errors': '0'}))
+        self.assertTrue(e._errors({'errors': '3'}))
+        self.assertFalse(e._errors({}))
+
+    def test_unreadable_counter_is_an_error_not_health(self):
+        self.assertTrue(e._errors({'errors': 'n/a'}))
+
+    def test_sitemap_lists_from_string_errors(self):
+        def request(url, token, scheme, query=None):
+            if url.endswith('/sitemaps'):
+                return {'sitemap': [{'path': 'a.xml', 'errors': '0'},
+                                    {'path': 'b.xml', 'errors': '2'}]}
+            if 'searchAnalytics' in url:
+                return {'rows': [{'clicks': 1, 'impressions': 2}]}
+            return {'siteUrl': 'sc-domain:scm-news.ru'}
+        result = e.google_snapshot(('a', 'b', 'c'), request=request,
+                                   refresh=lambda *a: 'token')
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual(result['sitemaps'], ['a.xml'])
+        self.assertEqual(result['sitemaps_with_errors'], ['b.xml'])
+
+
 class BuildTests(unittest.TestCase):
     def test_file_is_written_and_readable(self):
         with tempfile.TemporaryDirectory() as tmp:

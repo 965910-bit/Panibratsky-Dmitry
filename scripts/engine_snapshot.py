@@ -78,6 +78,21 @@ def yandex_snapshot(token, request=api):
     return out
 
 
+def _errors(entry):
+    """True when Search Console reports any error for this sitemap.
+
+    Counters arrive as strings; an unreadable value counts as an error so a
+    broken sitemap is never silently filed as healthy.
+    """
+    value = entry.get('errors')
+    if value is None:
+        return False
+    try:
+        return int(str(value).strip()) > 0
+    except (TypeError, ValueError):
+        return True
+
+
 def google_snapshot(credentials, request=request_json, refresh=refresh_google):
     """Search Console summary the API will give us, read-only."""
     out = {}
@@ -93,10 +108,15 @@ def google_snapshot(credentials, request=request_json, refresh=refresh_google):
         out['clicks_last_month'] = first.get('clicks')
         out['impressions_last_month'] = first.get('impressions')
         sitemaps = request(url + '/sitemaps', token, 'Bearer')
-        out['sitemaps'] = [s.get('path') for s in sitemaps.get('sitemap', [])
-                           if isinstance(s, dict) and s.get('errors', 0) == 0]
-        out['sitemaps_with_errors'] = [s.get('path') for s in sitemaps.get('sitemap', [])
-                                       if isinstance(s, dict) and s.get('errors', 0) > 0]
+        listed = [s for s in sitemaps.get('sitemap', []) if isinstance(s, dict)]
+        # The API returns these counters as strings, which is how a naive
+        # '>' comparison blew up the first run. Count what is there.
+        out['sitemaps'] = [s.get('path') for s in listed if not _errors(s)]
+        out['sitemaps_with_errors'] = [s.get('path') for s in listed if _errors(s)]
+        out['sitemaps_detail'] = [
+            {'path': s.get('path'), 'errors': s.get('errors'),
+             'warnings': s.get('warnings'), 'lastDownloaded': s.get('lastDownloaded')}
+            for s in listed]
         out['status'] = 'ok'
     except Exception as error:  # a broken Google call must not hide Yandex data
         out['status'] = 'error'
