@@ -41,7 +41,13 @@ def exchange(client_id, code, verifier, *, request=oauth_request):
         raise SetupError('Яндекс не выдал доступ.')
     scope=response.get('scope')
     if scope is not None and (not isinstance(scope,str) or not set(SCOPES.split()).issubset(set(scope.split()))):
-        raise SetupError('Яндекс предоставил недостаточно прав.')
+        # The usual cause is a ticked-only-one-scope application. Scopes are
+        # not retroactive, so re-running this script is the whole fix.
+        raise SetupError(
+            'Яндекс выдал неполные права. В приложении отмечено не всё: '
+            'oauth.yandex.ru, ваше приложение, «Доступ к данным» — нужны ОБА, '
+            'webmaster:hostinfo и webmaster:verify. Права не расширяются '
+            'задним числом: отметьте оба и запустите скрипт заново.')
     token=response.get('access_token')
     if not isinstance(token,str) or not token or '\n' in token or '\r' in token:
         raise SetupError('Яндекс не выдал токен доступа.')

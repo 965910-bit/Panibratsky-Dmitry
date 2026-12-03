@@ -40,6 +40,28 @@ class BuildUrlTests(unittest.TestCase):
         self.assertIn('code_challenge_method=S256', url)
 
 
+class PartialGrantTests(unittest.TestCase):
+    """Ticking one scope is the easy mistake: hostinfo alone still lists sites,
+    so a partial grant looks like success until the first real request."""
+
+    def test_message_says_both_scopes_are_needed(self):
+        try:
+            c.exchange('a'*32, 'code1234', 'v'*43,
+                       request=lambda *a: {'access_token':'t','scope':'webmaster:hostinfo'})
+        except c.SetupError as exc:
+            text=str(exc)
+            self.assertIn('webmaster:hostinfo', text)
+            self.assertIn('webmaster:verify', text)
+            self.assertIn('не расширяются', text)
+        else:
+            self.fail('частичное право принято')
+
+    def test_full_grant_passes(self):
+        token=c.exchange('a'*32,'code1234','v'*43,
+            request=lambda *a:{'access_token':'GOOD','scope':'webmaster:hostinfo webmaster:verify'})
+        self.assertEqual(token,'GOOD')
+
+
 class ReplaceTests(unittest.TestCase):
     def test_secret_can_be_replaced_after_explicit_word(self):
         self.assertIn('ЗАМЕНИТЬ', SOURCE)
