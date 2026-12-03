@@ -34,10 +34,10 @@ class YandexConnectTests(unittest.TestCase):
         # from "refuse" to "say so and require an explicit word".
         repo=mock.Mock(stdout='owner/repository\n')
         listing=mock.Mock(stdout=w.SECRET_NAME+'\tdate\n')
-        with mock.patch.object(w.subprocess,'run',side_effect=[repo,listing]):
-            name, already = w.gh_check()
-        self.assertEqual(name,'owner/repository')
-        self.assertTrue(already)
+        with mock.patch.object(w.subprocess,'run',return_value=repo):
+            self.assertEqual(w.gh_check(),'owner/repository')
+        with mock.patch.object(w.subprocess,'run',return_value=listing):
+            self.assertTrue(w.secret_exists('owner/repository'))
     def test_slow_down_increases_interval(self):
         replies=iter([{'error':'slow_down'},{'access_token':'TOKEN'}])
         now=[0]; pauses=[]

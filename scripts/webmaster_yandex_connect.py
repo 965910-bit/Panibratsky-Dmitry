@@ -111,11 +111,23 @@ def gh_check():
         repo = p.stdout.strip()
         if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo):
             raise SetupError('Не удалось определить репозиторий.')
-        p = subprocess.run(['gh','secret','list','--repo',repo], capture_output=True, text=True, timeout=30, check=True)
-        names = {line.split('\t',1)[0].strip() for line in p.stdout.splitlines() if line.strip()}
-        return repo, SECRET_NAME in names
     except (OSError, subprocess.SubprocessError):
         raise SetupError('Не удалось проверить доступ GitHub CLI к репозиторию.') from None
+    return repo
+
+
+def secret_exists(repo):
+    """True when the token secret is already set.
+
+    Kept separate from gh_check so both connectors can ask the same
+    question without changing its return type.
+    """
+    try:
+        p = subprocess.run(['gh','secret','list','--repo',repo], capture_output=True, text=True, timeout=30, check=True)
+    except (OSError, subprocess.SubprocessError):
+        raise SetupError('Не удалось прочитать список секретов GitHub.') from None
+    return any(line.split('\t',1)[0].strip() == SECRET_NAME
+               for line in p.stdout.splitlines() if line.strip())
 
 
 def gh_store(repo, token):
@@ -133,8 +145,8 @@ def main():
         if input('Продолжить? Введите ДА: ').strip().upper() != 'ДА':
             print('Отменено. Изменений не выполняли.')
             return 0
-        repo, already = gh_check()
-        if already:
+        repo = gh_check()
+        if secret_exists(repo):
             # The old grant cannot be renewed at all: a Yandex refresh token
             # dies with its access token, so re-issuing is the only path and
             # replacing the secret is the point, not an accident.

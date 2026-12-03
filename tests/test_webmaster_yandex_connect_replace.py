@@ -11,7 +11,10 @@ class ExistingSecretTests(unittest.TestCase):
     secret is the normal path. Refusing outright blocked re-issue entirely."""
 
     def test_existing_secret_is_reported_not_fatal(self):
-        self.assertIn('return repo, SECRET_NAME in names', SOURCE)
+        # The question moved to its own function so gh_check keeps returning
+        # one value; both connectors need the answer.
+        self.assertIn('def secret_exists', SOURCE)
+        self.assertIn('if secret_exists(repo):', SOURCE)
 
     def test_replacement_needs_an_explicit_word(self):
         self.assertIn("Введите ЗАМЕНИТЬ", SOURCE)
