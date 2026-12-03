@@ -1,0 +1,26 @@
+name: Yandex raw diagnostics (one-off)
+
+# Prints the raw payload once, so the four UNKNOWN_STATE codes are explained
+# by the API instead of guessed at. Read-only. Delete after use.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  raw:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Print raw diagnostics
+        env:
+          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
+        run: python scripts/webmaster_yandex_raw_diagnostics.py
