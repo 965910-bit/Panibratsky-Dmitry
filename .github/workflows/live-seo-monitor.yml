@@ -32,7 +32,21 @@ jobs:
           python scripts/live_seo_check.py | tee "$RUNNER_TEMP/live-seo-report.json"
       - name: Summarise the check
         if: always()
-        run: python scripts/live_seo_summary.py "$RUNNER_TEMP/live-seo-report.json" >> "$GITHUB_STEP_SUMMARY"
+        run: python scripts/live_seo_summary.py "$RUNNER_TEMP/live-seo-report.json" "$RUNNER_TEMP/seo-report.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Send the summary to Telegram
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          # A delivery failure must not turn a green check red, and must not
+          # hide a red one either: the exit code is swallowed here, not by
+          # continue-on-error, which this workflow forbids on purpose.
+          if [ -s "$RUNNER_TEMP/seo-report.txt" ]; then
+            python scripts/telegram_report.py "$RUNNER_TEMP/seo-report.txt" || true
+          else
+            echo "::notice title=Telegram::отчёт не сформирован, отправка пропущена"
+          fi
       - name: Open or resolve public SEO alert in GitHub Issues
         if: always() && !cancelled() && (steps.seo_check.outcome == 'success' || steps.seo_check.outcome == 'failure')
         env:

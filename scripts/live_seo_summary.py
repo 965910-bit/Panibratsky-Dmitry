@@ -31,7 +31,17 @@ def render(path):
     return '\n'.join(lines) + '\n'
 
 
+def plain(markdown):
+    """Same text without markdown, for Telegram, which gets no parse_mode."""
+    import re
+    text = re.sub(r'<code>(.*?)</code>', r'\1', markdown)
+    return (text.replace('## ', '').replace('**', '').strip() + '\n')
+
+
 if __name__ == '__main__':
-    if len(sys.argv) != 2:
-        raise SystemExit('Usage: live_seo_summary.py <report.json>')
-    print(render(sys.argv[1]), end='')
+    if len(sys.argv) < 2:
+        raise SystemExit('Usage: live_seo_summary.py <report.json> [plain.txt]')
+    rendered = render(sys.argv[1])
+    if len(sys.argv) > 2:
+        Path(sys.argv[2]).write_text(plain(rendered), encoding='utf-8')
+    print(rendered, end='')
