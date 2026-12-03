@@ -12,6 +12,7 @@ def build(doc):
     if not isinstance(doc,dict) or doc.get('schema')!=1:raise ValueError('snapshot schema')
     ga=doc['ga4']; search=doc['search_console']
     if not isinstance(search,list) or len(search)!=2 or not isinstance(ga.get('events'),dict) or not set(ga['events']).issubset(GOALS):raise ValueError('snapshot shape')
+    if not isinstance(ga.get('sources',[]),list):raise ValueError('snapshot sources shape')
     book=Workbook();info=book.active;info.title='Описание'
     for row in [('Приватный срез продвижения','GA4 и Search Console'),
       ('Создан UTC',doc['created_at']),('Актуальность','Снимок на время запуска; даты системы и источника могут расходиться — проверяйте период.'),
@@ -26,6 +27,14 @@ def build(doc):
     for key,label in [('active_users','Активные пользователи'),('sessions','Сеансы'),('page_views','Просмотры страниц')]:sheet.append([label,totals.get(key)])
     for k,label in [('totals_metadata','Общие показатели'),('events_metadata','События')]:
         sheet.append([label+' — выборка','да' if ga[k]['sampled'] else 'нет']);sheet.append([label+' — пороговая фильтрация','да' if ga[k]['thresholded'] else 'нет'])
+    sources_sheet=book.create_sheet('Источники')
+    sources_sheet.append(['Канал','Источник','Сеансы за 28 дней'])
+    rows_src=ga.get('sources') or []
+    for row in sorted(rows_src,key=lambda x:(-x['sessions'],x['channel'],x['source'])):
+        sources_sheet.append([row['channel'],row['source'],row['sessions']])
+    if not rows_src:sources_sheet.append(['Строк нет в ответе','',None])
+    sources_sheet.append(['Сумма строк не равна общему числу сеансов: часть трафика может попасть в «(other)» из-за пороговой фильтрации.'])
+    sources_sheet.append(['Google Поиск в GA4 — это канал Organic Search, источник google.'])
     events=book.create_sheet('Цели');events.append(['Согласованное событие','Количество в ответе'])
     for name in GOALS:events.append([name,ga['events'].get(name)])
     events.append(['Пустая ячейка = строка отсутствовала; это не доказанный ноль.'])
