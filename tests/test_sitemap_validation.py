@@ -1,3 +1,4 @@
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,6 +67,20 @@ class SitemapValidationTests(unittest.TestCase):
             sitemap.build_sitemap(self.root, self.pages)
         self.page('about.html', canonical + '<meta name="robots" content="index,follow">')
         sitemap.build_sitemap(self.root, self.pages)
+
+    def test_every_url_carries_a_real_lastmod(self):
+        """Yandex had not re-fetched the map since 2026-10-08; no lastmod meant
+        no signal that anything had changed. Every URL must say when."""
+        xml = sitemap.build_sitemap().decode('utf-8')
+        locs = xml.count('<loc>')
+        stamps = re.findall(r'<lastmod>([^<]+)</lastmod>', xml)
+        self.assertEqual(len(stamps), locs, 'every url needs exactly one lastmod')
+        for stamp in stamps:
+            self.assertRegex(stamp, r'^\d{4}-\d{2}-\d{2}$')
+            self.assertGreaterEqual(stamp, '2026-01-01')
+
+    def test_lastmod_falls_back_silently_when_git_is_absent(self):
+        self.assertIsNone(sitemap.page_lastmod('/tmp', repo='/tmp/definitely-not-a-repo'))
 
     def test_replace_failure_preserves_existing_file_and_cleans_temp(self):
         target = self.root / 'sitemap.xml'
