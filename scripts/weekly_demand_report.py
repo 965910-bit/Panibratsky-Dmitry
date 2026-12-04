@@ -20,13 +20,21 @@ SOURCES = (
 )
 
 
+def plural(n, one, few, many):
+    n = abs(int(n))
+    if n % 10 == 1 and n % 100 != 11:
+        return one
+    if 2 <= n % 10 <= 4 and not (12 <= n % 100 <= 14):
+        return few
+    return many
+
+
 def collect():
     """Every available source, with demand summed per phrase across both."""
     rows, seen = [], {}
-    for label, path in SOURCES:
+    for _label, path in SOURCES:
         target = Path(path)
         if not target.exists():
-            print('::notice title=Weekly demand::%s — выгрузки нет' % label)
             continue
         for phrase, count in dc.read_wordstat(target):
             key = phrase.lower()
@@ -52,7 +60,10 @@ def report(rows):
     summary = dc.summary(result)
     total = summary['demand_total']
 
-    print('## За неделю: %d запросов, %d показов' % (summary['phrases'], total))
+    print('## За неделю: %d %s, %d %s' % (
+        summary['phrases'], plural(summary['phrases'], 'запрос', 'запроса', 'запросов'),
+        total, plural(total, 'показ', 'показа', 'показов'),
+    ))
     print()
     print('| Статус | Показов | Доля |')
     print('|---|---|---|')
@@ -68,7 +79,10 @@ def report(rows):
         print('### Что стоит написать или дописать')
         print()
         for row in gaps[:10]:
-            print('- **%s** — %d показов' % (row['phrase'], row['count']))
+            print('- **%s** — %d %s' % (
+                row['phrase'], row['count'],
+                plural(row['count'], 'показ', 'показа', 'показов'),
+            ))
         print()
 
     thin = [r for r in result if r['status'] == 'thin']
@@ -77,8 +91,10 @@ def report(rows):
         print()
         for row in thin[:10]:
             where = row['pages'][0] if row['pages'] else '—'
-            print('- **%s** — %d показов, единственное упоминание на `%s`'
-                  % (row['phrase'], row['count'], where))
+            print('- **%s** — %d %s, единственное упоминание на `%s`' % (
+                row['phrase'], row['count'],
+                plural(row['count'], 'показ', 'показа', 'показов'), where,
+            ))
         print()
 
     names = [r for r in result
@@ -96,8 +112,11 @@ def report(rows):
         print('### Сайт уже отвечает')
         print()
         for row in covered[:12]:
-            print('- %s — %d показов, `%s`' % (row['phrase'], row['count'],
-                                              row['pages'][0] if row['pages'] else '—'))
+            print('- %s — %d %s, `%s`' % (
+                row['phrase'], row['count'],
+                plural(row['count'], 'показ', 'показа', 'показов'),
+                row['pages'][0] if row['pages'] else '—',
+            ))
         print()
     print('Вывод — повод посмотреть страницу, а не приговор. Покрытие пословное,')
     print('а не смысловое.')

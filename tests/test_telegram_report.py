@@ -4,8 +4,10 @@ Every parse mode turns some of the query text into markup or a command, and
 query text is written by strangers. Plain text cannot be injected into.
 """
 import json
+import os
 import sys, unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -58,6 +60,30 @@ class SendTests(unittest.TestCase):
         opener, _ = self.opener(ok=False)
         with self.assertRaises(t.TelegramError):
             t.send('x', token='T', chat='C', opener=opener)
+
+    def test_prefers_report_env_vars_over_legacy(self):
+        opener, calls = self.opener()
+        env = {
+            'TELEGRAM_REPORT_BOT_TOKEN': 'REPORT_TOKEN',
+            'TELEGRAM_BOT_TOKEN': 'LEGACY_TOKEN',
+            'TELEGRAM_REPORT_CHAT_ID': 'REPORT_CHAT',
+            'TELEGRAM_CHAT_ID': 'LEGACY_CHAT',
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            t.send('hi', opener=opener)
+        self.assertIn('REPORT_TOKEN', calls[0]['url'])
+        self.assertEqual(calls[0]['body']['chat_id'], 'REPORT_CHAT')
+
+    def test_falls_back_to_legacy_env_vars(self):
+        opener, calls = self.opener()
+        env = {
+            'TELEGRAM_BOT_TOKEN': 'LEGACY_TOKEN',
+            'TELEGRAM_CHAT_ID': 'LEGACY_CHAT',
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            t.send('hi', opener=opener)
+        self.assertIn('LEGACY_TOKEN', calls[0]['url'])
+        self.assertEqual(calls[0]['body']['chat_id'], 'LEGACY_CHAT')
 
 
 class ChunkTests(unittest.TestCase):

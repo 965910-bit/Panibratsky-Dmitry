@@ -1,0 +1,54 @@
+name: Recrawl JSON queue
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Max URLs to claim per run'
+        required: true
+        default: '5'
+      apply:
+        description: 'Commit updated queue state (false = dry run)'
+        required: true
+        type: choice
+        options: ['false', 'true']
+        default: 'false'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: recrawl-json-queue
+  cancel-in-progress: false
+
+jobs:
+  queue:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Inspect JSON recrawl queue
+        run: |
+          python -c "
+          import sys
+          sys.path.insert(0, 'scripts')
+          import recrawl_json_queue as q
+          state = q.load_queue()
+          pending = [u for u, it in state['items'].items() if it.get('state') == 'pending']
+          print(f'Cursor: {state.get(\"cursor\")}')
+          print(f'Total items: {len(state[\"items\"])}, pending: {len(pending)}')
+          "
+      - name: Commit queue state if changed
+        if: inputs.apply == 'true'
+        run: |
+          if [ -n "$(git status --porcelain audit/продвижение/recrawl-queue.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add audit/продвижение/recrawl-queue.json
+            git commit -m "chore: update recrawl JSON queue"
+            git push
+          fi

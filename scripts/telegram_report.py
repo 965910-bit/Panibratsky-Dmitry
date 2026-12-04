@@ -39,10 +39,18 @@ def chunks(text, limit=LIMIT):
 
 
 def send(text, token=None, chat=None, *, opener=urllib.request.urlopen):
-    token = token or os.environ.get('TELEGRAM_BOT_TOKEN', '')
-    chat = chat or os.environ.get('TELEGRAM_CHAT_ID', '')
+    token = (
+        token
+        or os.environ.get('TELEGRAM_REPORT_BOT_TOKEN')
+        or os.environ.get('TELEGRAM_BOT_TOKEN', '')
+    )
+    chat = (
+        chat
+        or os.environ.get('TELEGRAM_REPORT_CHAT_ID')
+        or os.environ.get('TELEGRAM_CHAT_ID', '')
+    )
     if not token or not chat:
-        raise TelegramError('нет TELEGRAM_BOT_TOKEN или TELEGRAM_CHAT_ID')
+        raise TelegramError('нет TELEGRAM_REPORT_BOT_TOKEN или TELEGRAM_REPORT_CHAT_ID')
     if not isinstance(text, str) or not text.strip():
         raise TelegramError('пустое сообщение')
     sent = 0
