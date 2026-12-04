@@ -1,0 +1,45 @@
+name: Obscura visual smoke
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: obscura-visual-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install Obscura v0.2.8
+        run: |
+          curl -fsSL -o /tmp/obscura-x86_64-linux.tar.gz \
+            https://github.com/obscura-browser/obscura/releases/download/v0.2.8/obscura-x86_64-linux.tar.gz
+          echo "f651a7f478affbc386d2b1a64b8583893b7d81760fb00de7b1ce75a7f8c244ec  /tmp/obscura-x86_64-linux.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/obscura-x86_64-linux.tar.gz -C /usr/local/bin || true
+      - name: Run visual smoke on all sitemap URLs
+        env:
+          OBSCURA_OUT_DIR: obscura-smoke-artifacts
+        run: python scripts/obscura_visual_smoke.py || true
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: obscura-visual-smoke
+          path: obscura-smoke-artifacts
+          if-no-files-found: ignore
+          retention-days: 30
