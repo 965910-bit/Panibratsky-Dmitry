@@ -28,11 +28,16 @@ class YandexConnectTests(unittest.TestCase):
         w.verify_site('secret',req)
         def bad(url,token,scheme):return {'user_id':1} if url.endswith('/user') else {'hosts':[{'ascii_host_url':w.SITE,'verified':False}]}
         with self.assertRaises(w.SetupError):w.verify_site('secret',bad)
-    def test_existing_secret_is_not_overwritten(self):
+    def test_existing_secret_is_reported_and_left_alone(self):
+        # A Yandex refresh token dies with its access token, so re-issuing is
+        # the only path and replacing the secret is normal. The guard moved
+        # from "refuse" to "say so and require an explicit word".
         repo=mock.Mock(stdout='owner/repository\n')
         listing=mock.Mock(stdout=w.SECRET_NAME+'\tdate\n')
-        with mock.patch.object(w.subprocess,'run',side_effect=[repo,listing]):
-            with self.assertRaises(w.SetupError):w.gh_check()
+        with mock.patch.object(w.subprocess,'run',return_value=repo):
+            self.assertEqual(w.gh_check(),'owner/repository')
+        with mock.patch.object(w.subprocess,'run',return_value=listing):
+            self.assertTrue(w.secret_exists('owner/repository'))
     def test_slow_down_increases_interval(self):
         replies=iter([{'error':'slow_down'},{'access_token':'TOKEN'}])
         now=[0]; pauses=[]

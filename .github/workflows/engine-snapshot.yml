@@ -1,0 +1,46 @@
+name: Engine snapshot
+
+# The working environment cannot reach Yandex, Google or the site. GitHub
+# Actions can. This produces one JSON file with both engines' current answers
+# and keeps it as an artifact, so nobody has to read CI notices to know the
+# state. Read-only: no submissions, no settings, no indexing requests.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '40 6 * * *'
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: engine-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Collect read-only answers from both engines
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
+          SCM_WM_GOOGLE_CLIENT_ID: ${{ secrets.SCM_WM_GOOGLE_CLIENT_ID }}
+          SCM_WM_GOOGLE_CLIENT_SECRET: ${{ secrets.SCM_WM_GOOGLE_CLIENT_SECRET }}
+          SCM_WM_GOOGLE_REFRESH_TOKEN: ${{ secrets.SCM_WM_GOOGLE_REFRESH_TOKEN }}
+          SNAPSHOT_PATH: engine-snapshot.json
+        run: python scripts/engine_snapshot.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: engine-snapshot
+          path: engine-snapshot.json
+          retention-days: 30

@@ -111,13 +111,23 @@ def gh_check():
         repo = p.stdout.strip()
         if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo):
             raise SetupError('Не удалось определить репозиторий.')
-        p = subprocess.run(['gh','secret','list','--repo',repo], capture_output=True, text=True, timeout=30, check=True)
-        names = {line.split('\t',1)[0].strip() for line in p.stdout.splitlines() if line.strip()}
-        if SECRET_NAME in names:
-            raise SetupError('Секрет уже существует. Перезапись не выполняется.')
-        return repo
     except (OSError, subprocess.SubprocessError):
         raise SetupError('Не удалось проверить доступ GitHub CLI к репозиторию.') from None
+    return repo
+
+
+def secret_exists(repo):
+    """True when the token secret is already set.
+
+    Kept separate from gh_check so both connectors can ask the same
+    question without changing its return type.
+    """
+    try:
+        p = subprocess.run(['gh','secret','list','--repo',repo], capture_output=True, text=True, timeout=30, check=True)
+    except (OSError, subprocess.SubprocessError):
+        raise SetupError('Не удалось прочитать список секретов GitHub.') from None
+    return any(line.split('\t',1)[0].strip() == SECRET_NAME
+               for line in p.stdout.splitlines() if line.strip())
 
 
 def gh_store(repo, token):
@@ -136,6 +146,18 @@ def main():
             print('Отменено. Изменений не выполняли.')
             return 0
         repo = gh_check()
+        if secret_exists(repo):
+            # The old grant cannot be renewed at all: a Yandex refresh token
+            # dies with its access token, so re-issuing is the only path and
+            # replacing the secret is the point, not an accident.
+            print('Секрет SCM_WM_YANDEX_ACCESS_TOKEN уже существует.')
+            if input('Заменить его новым токеном? Введите ЗАМЕНИТЬ: ').strip().upper() != 'ЗАМЕНИТЬ':
+                print('Отменено. Секрет не изменён.')
+                return 0
+        print('Права задаются на странице приложения, не здесь:')
+        print('  oauth.yandex.ru → ваше приложение → Доступ к API')
+        print('  нужны оба: webmaster:hostinfo и webmaster:verify')
+        print('  если отмечен только один — Яндекс выдаст неполные права.')
         cid = input('ID приложения Яндекс OAuth: ').strip()
         secret = getpass.getpass('Секрет приложения Яндекс OAuth (не пароль Яндекс ID): ')
         if not cid or not secret or any(x in cid+secret for x in '\r\n'):

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Рабочий лист: проектирование сети складов с расчётом, а не на глаз</title>
+    <meta name="description" content="Учебный рабочий лист к книге: как сравнить два варианта сети складов, проверить мощности в пик и посчитать денежные потоки. С формулами, таблицами и оговорками.">
+    <link rel="canonical" href="https://scm-news.ru/scm-book-worksheet.html">
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+    <link rel="icon" href="icons/android/launchericon-192x192.png" sizes="192x192" type="image/png">    <meta property="og:title" content="Рабочий лист: проектирование сети складов с расчётом, а не на глаз">
+    <meta property="og:description" content="Учебный рабочий лист к книге: как сравнить два варианта сети складов, проверить мощности в пик и посчитать денежные потоки. С формулами, таблицами и оговорками.">
+    <meta property="og:image" content="https://scm-news.ru/images/gerasimov-career-share.jpg">
+    <meta property="og:site_name" content="SCM News">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Рабочий лист: проектирование сети складов с расчётом, а не на глаз">
+    <meta name="twitter:image" content="https://scm-news.ru/images/gerasimov-career-share.jpg">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://scm-news.ru/scm-book-worksheet.html">
+
+    <link rel="apple-touch-icon" href="icons/ios/icon-180.png">
+    <link rel="apple-touch-icon" href="icons/ios/icon-120.png" sizes="120x120">
+    <link rel="manifest" href="manifest.json">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/vendor/font-awesome-6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="css/executive-pages.css">
+<link rel="stylesheet" href="css/mobile-app.css">
+<script src="js/executive-theme.js"></script><script src="js/executive-pages.js" defer></script>
+<style>
+    .executive-main { max-width: 1180px; margin-inline: auto; padding: 8px 24px 64px; }
+    h1, h2, h3 { overflow-wrap: anywhere; }
+    .case-lead { font-size: 18px; line-height: 1.65; color: #334155; max-width: 78ch; margin: 18px 0 10px; }
+    .case-note { font-size: 14px; line-height: 1.6; color: #64748b; max-width: 78ch; }
+    .case-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 24px; margin-top: 24px; }
+    .case-card h2 { font-size: 26px; line-height: 1.25; margin: 0 0 6px; }
+    .case-meta { font-size: 13px; color: #64748b; letter-spacing: .02em; text-transform: uppercase; margin-bottom: 16px; }
+    .case-card h3 { font-size: 17px; margin: 20px 0 8px; color: #1e40af; }
+    .case-card p, .case-card li { font-size: 16px; line-height: 1.7; color: #1e293b; }
+    .case-card ul, .case-card ol { padding-left: 22px; }
+    .case-card li { margin-top: 6px; }
+    .case-result { display: flex; gap: 12px; align-items: baseline; margin: 14px 0 6px; padding: 14px 16px; background: #f1f5f9; border-radius: 12px; }
+    .case-result strong { font-size: 30px; letter-spacing: -.02em; }
+    .case-result span { font-size: 14px; color: #475569; }
+    .case-src { font-size: 14px; color: #475569; margin-top: 14px; }
+    .case-src a { color: #1d4ed8; }
+    .case-limits { border-left: 3px solid #f59e0b; background: #fffbeb; padding: 12px 16px; border-radius: 8px; margin-top: 16px; }
+    .case-limits p { font-size: 15px; }
+    footer.executive-foot { border-top: 1px solid #e2e8f0; margin-top: 40px; padding-top: 20px; font-size: 14px; color: #64748b; }
+    .worksheet-table { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 12px 0; }
+    .worksheet-table th, .worksheet-table td { padding: 10px; overflow-wrap: anywhere; word-break: break-word; }
+    @media (max-width: 480px) {
+        .executive-main { padding-inline: 16px; }
+        .case-card { padding: 16px; border-radius: 12px; }
+        .case-card h2 { font-size: 22px; }
+        .case-result { flex-wrap: wrap; gap: 6px; }
+    }
+</style>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Главная","item":"https://scm-news.ru/"},{"@type":"ListItem","position":2,"name":"База знаний","item":"https://scm-news.ru/wiki.html"},{"@type":"ListItem","position":3,"name":"Рабочий лист: сеть складов","item":"https://scm-news.ru/scm-book-worksheet.html"}]}</script>
+</head>
+<body class="executive-page executive-inventory">
+
+<a class="executive-skip" href="#page-content">Перейти к содержанию</a>
+<div class="executive-bar" role="banner"><div class="executive-bar-inner">
+<a class="executive-brand" href="/" aria-label="Дмитрий Герасимов — на главную"><span class="executive-brand-mark">G<span>.</span></span><span class="executive-brand-name">ГЕРАСИМОВ<small>ДМИТРИЙ</small></span></a>
+<button class="executive-menu" type="button" aria-expanded="false" aria-controls="executive-nav">Меню</button>
+<nav class="executive-nav" id="executive-nav" aria-label="Основная навигация"><a href="about.html">Обо мне</a><a href="/#cases">Результаты</a><a href="/#expertise">Экспертиза</a><a href="/#experience">Опыт</a><a href="career.html">Карьера</a><a href="/#resources">Материалы</a><a class="executive-contact" href="/#contact">Связаться <span>↗</span></a></nav>
+<button class="executive-theme" type="button" aria-label="Переключить светлую тему" title="Переключить тему">☼</button>
+</div></div>
+<main id="page-content" class="executive-main">
+    <h1>Проектирование сети складов: рабочий лист с расчётом</h1>
+    <p class="case-lead">Это практический лист из рабочей тетради к книге «Мост в цифровое будущее». Он показывает, как сравнить два варианта сети складов так, чтобы решение опиралось на числа и ограничения, а не на «нам кажется, что так дешевле».</p>
+    <div class="case-limits">
+        <p><strong>Что это и чего здесь нет.</strong> Все числа ниже — учебные. Это не данные предприятия, не отраслевые нормативы и не готовая глава книги: лист подготовлен по опубликованным материалам сайта как рабочий материал для редакторского решения. Книга написана и готовится к изданию. Формулы и порядок шагов применять к своим данным можно; выводы по чужим цифрам — нельзя.</p>
+    </div>
+
+    <section class="case-card">
+        <h2>1. Сравнение двух вариантов по целевой функции</h2>
+        <p class="case-meta">Первый вопрос: при каком объёме какой вариант дешевле</p>
+        <p>Два варианта обслуживают заказы и оба укладываются в заданный срок. У варианта X фиксированные расходы 4 000 ₽ в день и доставка 80 ₽ за заказ. У варианта Y — 6 000 ₽ в день и 50 ₽ за заказ.</p>
+        <p><strong>Формула:</strong> стоимость в день = постоянные расходы + стоимость доставки × число заказов.</p>
+        <ul>
+            <li>100 заказов: X = 4 000 + 80 × 100 = <strong>12 000 ₽</strong>; Y = 6 000 + 50 × 100 = <strong>11 000 ₽</strong>. Дешевле Y.</li>
+            <li>50 заказов: X = 4 000 + 80 × 50 = <strong>8 000 ₽</strong>; Y = 6 000 + 50 × 50 = <strong>8 500 ₽</strong>. Дешевле X.</li>
+        </ul>
+        <p><strong>Точка безразличия:</strong> 4 000 + 80q = 6 000 + 50q, откуда 30q = 2 000 и q ≈ 66,7 заказа в день. Ниже этого объёма выгоднее X, выше — Y.</p>
+        <div class="case-limits"><p><strong>Границы:</strong> это сравнение двух <em>заданных</em> вариантов, а не оптимум всей сети. Точка безразличия ничего не говорит о том, хватит ли мощности в пик, выдержит ли маршрут обещанный срок и что будет при отказе одной площадки.</p></div>
+    </section>
+
+    <section class="case-card">
+        <h2>2. Мощность: где ломается расчёт по средней стоимости</h2>
+        <p class="case-meta">Второй вопрос: пройдёт ли пик</p>
+        <p>Соберём спрос по клиентам и температурным режимам. В обычный день клиент A требует 40 сухих и 10 охлаждённых единиц, клиент B — 30 сухих и 20 охлаждённых: всего 100. В пиковый день A требует 60 и 10, B — 40 и 20: всего 130.</p>
+        <p>Склад X рассчитан на 100 единиц в день и имеет холодную зону на 30. Склад Y — на 50 и холодную зону на 20.</p>
+        <ul>
+            <li>В обычный день X по суммарной мощности проходит (100 из 100), по холоду тоже (20 из 30).</li>
+            <li>В пик спрос 130 против мощности 100: <strong>X один пик не покрывает</strong>. Дефицит — 30 единиц, которые нужно закрыть второй площадкой, сменой или резервом.</li>
+        </ul>
+        <div class="case-limits"><p><strong>Границы:</strong> расчёт по средней стоимости дал бы «Y дешевле» и на этом остановился. Но если Y физически не может обслужить нужный объём или маршрут не укладывается в срок, дешёвый вариант просто недопустим. Сначала отсекаются недопустимые варианты, и только потом сравниваются цены.</p></div>
+    </section>
+
+    <section class="case-card">
+        <h2>3. Проверка направлений по обещанному сроку</h2>
+        <p class="case-meta">Третий вопрос: доедет ли вовремя</p>
+        <p>Обещание — не позднее 3 часов после выпуска заказа. Километры и время ниже условные, с учётом погрузки и разгрузки; наличие техники и окон нужно подтверждать отдельно.</p>
+        <table class="worksheet-table">
+            <thead><tr style="background:#1e40af; color:#fff;"><th style="padding:10px; text-align:left;">Направление</th><th style="padding:10px;">Км в одну сторону</th><th style="padding:10px;">Время, ч</th><th style="padding:10px;">Решение</th></tr></thead>
+            <tbody>
+                <tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:10px;">X → A</td><td style="padding:10px; text-align:center;">60</td><td style="padding:10px; text-align:center;">2</td><td style="padding:10px;">Допустим</td></tr>
+                <tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:10px;">X → B</td><td style="padding:10px; text-align:center;">80</td><td style="padding:10px; text-align:center;">2,5</td><td style="padding:10px;">Допустим</td></tr>
+                <tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:10px;">Y → A</td><td style="padding:10px; text-align:center;">120</td><td style="padding:10px; text-align:center;">4</td><td style="padding:10px;"><strong>За пределом обещанного срока</strong></td></tr>
+                <tr><td style="padding:10px;">Y → B</td><td style="padding:10px; text-align:center;">50</td><td style="padding:10px; text-align:center;">2</td><td style="padding:10px;">Допустим</td></tr>
+            </tbody>
+        </table>
+        <p><strong>Правило:</strong> направление, которое не укладывается в обещанный срок, исключают из допустимых, а не назначают ему нулевую стоимость или «примерно те же три часа». Недопустимый маршрут, посчитанный как дешёвый, портит весь вывод.</p>
+    </section>
+
+    <section class="case-card">
+        <h2>4. Денежные потоки: сколько стоит решение на самом деле</h2>
+        <p class="case-meta">Четвёртый вопрос: окупается ли вложение</p>
+        <p>Вариант: вложение 1 млн ₽ в момент 0 плюс 0,2 млн ₽ оборотного капитала тогда же. Экономия до налога — 0,8 млн ₽ в конце каждого из двух лет, ставка налога 20%. В конце второго года оборотный капитал возвращается (0,2 млн ₽) и остаётся остаточная стоимость 0,1 млн ₽ после налога. Ставка дисконтирования 10%.</p>
+        <p><strong>Экономия после налога:</strong> 0,8 × (1 − 0,2) = 0,64 млн ₽ в год.</p>
+        <p><strong>NPV</strong> = −1,2 + 0,64 / 1,1 + (0,64 + 0,2 + 0,1) / 1,1² ≈ <strong>+0,159 млн ₽</strong>.</p>
+        <div class="case-limits"><p><strong>Границы:</strong> NPV положительный, но небольшой относительно вложений — решение чувствительно к ставке, налогам и остаточной стоимости. Без учёта возврата оборотного капитала и остаточной стоимости результат был бы другим. Одинаково важны база цен и период: сравнивать потоки в разных ценах нельзя.</p></div>
+    </section>
+
+    <section class="case-card">
+        <h2>5. Как заполнить лист на своих данных</h2>
+        <ol>
+            <li><strong>Контекст:</strong> продукт, клиент, границы процесса, период и единица измерения.</li>
+            <li><strong>Данные:</strong> какие источники, за какие даты, где пропуски и кто владелец данных. Пробел заполняется вопросом, а не предположением.</li>
+            <li><strong>Матрица спроса:</strong> строки «клиент × товар × период × температурный режим» с единицами, требуемым сроком и источником.</li>
+            <li><strong>Ограничения:</strong> мощность каждой площадки по тому же периоду, холодная зона, персонал, окна приёмки, юридические требования.</li>
+            <li><strong>Допустимые направления:</strong> время и стоимость по каждому маршруту, всё, что не укладывается в срок, — вон.</li>
+            <li><strong>Сравнение:</strong> целевая функция по допустимым вариантам, точка безразличия, сценарии пика и отказа площадки.</li>
+            <li><strong>Деньги:</strong> потоки за период, налоги, оборотный капитал и его возврат, остаточная стоимость, ставка.</li>
+            <li><strong>Решение и проверка:</strong> что выбрали, на каких данных, кто владелец, когда пересматриваем.</li>
+        </ol>
+        <p class="case-src">Продолжение темы на сайте: <a href="scm-network-operations.html">сеть и операции цепи поставок</a> · <a href="inventory-methodology.html">методика управления запасами</a> · <a href="scm-case-studies.html">кейсы с цифрами из резюме</a> · <a href="library.html">библиотека методологий и KPI</a>.</p>
+    </section>
+
+    <footer class="executive-foot">
+        <p>Рабочий лист — учебный материал. Числа в примерах не относятся к конкретному предприятию. Книга «Мост в цифровое будущее» и тетрадь «Полевой дневник лидера цепи поставок» готовятся к изданию; <a href="scm-review-questions.html">бесплатный чек-лист</a> доступен сейчас.</p>
+    </footer>
+<section class="related" aria-labelledby="related-heading"><h2 id="related-heading">Что посмотреть дальше</h2><ul class="related-list"><li><a href="scm-review-questions.html">Чек-лист диагностики</a></li><li><a href="scm-reading-practice.html">Практика чтения</a></li><li><a href="index.html#book">О книге</a></li></ul></section></main>
+
+<script src="js/analytics-consent.js" defer></script>
+<script src="js/visitor-events.js" defer></script>
+</body>
+</html>

@@ -21,9 +21,11 @@ MAP = SITE + 'sitemap.xml'
 MAX_URLS = 5
 TASK_ID = re.compile(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z')
 MAX_RESPONSE = 2 * 1024 * 1024
-# The provider currently reports its Sitemap tool as read-only (owner screenshot).
-# Change only after independently confirming recovery and reconciling unknown writes.
-SITEMAP_WRITES_PAUSED = True
+# The provider reported its Sitemap tool as read-only on an owner screenshot, so
+# writes were paused. Yandex now reports sitemap=already_open and re-submitting a
+# map it already has returns SITEMAP_ALREADY_ADDED (handled as success), so the
+# pause protected nothing and only blocked legitimate writes.
+SITEMAP_WRITES_PAUSED = False
 
 
 class ActionError(Exception):

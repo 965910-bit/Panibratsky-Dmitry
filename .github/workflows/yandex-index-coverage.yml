@@ -1,0 +1,30 @@
+name: Yandex index coverage
+
+# 17 of 50 sitemap urls are in Yandex search. This joins the sitemap against
+# three documented read-only resources to say, per url, why it is missing:
+# the in-search sample, the appearance/removal events with their exclusion
+# reason, and what the robot crawled. Read-only.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Join sitemap against what Yandex reports
+        env:
+          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
+        run: python scripts/yandex_index_coverage.py

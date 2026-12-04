@@ -1,0 +1,44 @@
+name: Yandex recrawl
+
+# The crawler last fetched sitemap.xml on 2026-10-08 and had seen 16 of the
+# 50 urls. This asks it to revisit changed pages, within the daily quota the
+# API reports. Dry run by default: nothing is submitted unless apply is true.
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'How many urls to submit (1-50, one per quota unit)'
+        required: true
+        default: '5'
+      apply:
+        description: 'Submit for real (false = dry run)'
+        required: true
+        type: choice
+        options: ['false', 'true']
+        default: 'false'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yandex-recrawl
+  cancel-in-progress: false
+
+jobs:
+  recrawl:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Ask Yandex to revisit changed pages
+        env:
+          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
+        run: |
+          python scripts/webmaster_yandex_recrawl_all.py \
+            --limit "${{ inputs.limit }}" ${{ inputs.apply == 'true' && '--apply' || '' }}

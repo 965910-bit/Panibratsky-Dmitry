@@ -37,6 +37,32 @@ class SEOValidationTests(unittest.TestCase):
             target.write_text(page('', '<link rel="canonical" href="https://wrong.example/">'))
             with self.assertRaises(ValueError): seo_guard.validate(root, [''])
 
+    def test_article_headline_must_be_the_visible_heading(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / 'index.html'
+            article = ('<script type="application/ld+json">'
+                       '{"@type":"Article","headline":"%s"}</script>')
+            target.write_text(page('', article % 'Как искать причины',
+                                   '<main><h1>Как искать причины</h1></main>'), encoding='utf-8')
+            self.assertEqual(seo_guard.validate(root, [''])['json_ld_blocks'], 1)
+            # a different headline would let the markup promise a title the reader never sees
+            target.write_text(page('', article % 'Совсем другой заголовок',
+                                   '<main><h1>Как искать причины</h1></main>'), encoding='utf-8')
+            with self.assertRaises(ValueError):
+                seo_guard.validate(root, [''])
+
+    def test_line_break_in_heading_is_a_word_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / 'index.html'
+            article = ('<script type="application/ld+json">'
+                       '{"@type":"Article","headline":"Сбой виден у клиента. Причина в узле."}</script>')
+            target.write_text(page('', article,
+                                   '<main><h1>Сбой виден у клиента.<br>Причина в узле.</h1></main>'),
+                              encoding='utf-8')
+            self.assertEqual(seo_guard.validate(root, [''])['json_ld_blocks'], 1)
+
     def test_hreflang_self_reference_reciprocity_and_canonical(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

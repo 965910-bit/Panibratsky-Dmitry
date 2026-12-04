@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Report unresolved literal local links and asset paths in tracked HTML (not a browser audit)."""
+"""Report unresolved literal local links and unsafe new-tab links in tracked HTML.
+
+Also flags `target="_blank"` links without `noopener`: the opened page then gets
+a `window.opener` handle back, which is a real security defect, not a style nit.
+Not a browser audit.
+"""
 import json
 import posixpath
 from html.parser import HTMLParser
@@ -14,12 +19,15 @@ class References(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.references = []
         self.skipped_dynamic = 0
+        self.unsafe_blank = 0
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         selected = []
         if tag == 'a':
             selected.append('href')
+            if a.get('target') == '_blank' and 'noopener' not in (a.get('rel') or ''):
+                self.unsafe_blank += 1
         if tag == 'link' and set(a.get('rel', '').lower().split()) & {'stylesheet', 'icon', 'manifest', 'apple-touch-icon'}:
             selected.append('href')
         if tag in {'script', 'img', 'iframe', 'source', 'audio', 'video', 'embed', 'input'}:
@@ -54,16 +62,18 @@ def check_reference(page, path, known):
 
 def scan():
     known = set(tracked_files())
-    issues, references, skipped = [], 0, 0
+    issues, references, skipped, unsafe = [], 0, 0, 0
     for page in files():
         parser = References()
         parser.feed((ROOT / page).read_text(encoding='utf-8'))
         skipped += parser.skipped_dynamic
+        unsafe += parser.unsafe_blank
         for line, tag, attr, value, path in parser.references:
             references += 1
             if check_reference(page, path, known) is None:
                 issues.append({'page': page, 'line': line, 'tag': tag, 'attribute': attr, 'value': value})
-    return {'pages': len(files()), 'local_references': references, 'dynamic_skipped': skipped, 'unresolved': issues}
+    return {'pages': len(files()), 'local_references': references, 'dynamic_skipped': skipped,
+            'unsafe_target_blank': unsafe, 'unresolved': issues}
 
 
 def main():
