@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Калькулятор точки заказа (ROP) и страхового запаса | SCM News</title>
+  <meta name="description" content="Бесплатный онлайн-калькулятор точки заказа (ROP) и страхового запаса: расчёт по среднему спросу, сроку поставки и уровню сервиса.">
+  <link rel="canonical" href="https://scm-news.ru/rop-calculator.html">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta property="og:title" content="Калькулятор точки заказа (ROP) и страхового запаса | SCM News">
+  <meta property="og:description" content="Онлайн-расчёт точки заказа (ROP) и страхового запаса для управления цепями поставок.">
+  <meta property="og:image" content="https://scm-news.ru/images/social/scm-news-knowledge.jpg">
+  <style>
+    :root { --bg:#0c0c10; --card:#16171f; --text:#eef0f6; --muted:#9aa3b2; --accent:#4ea1ff; --border:#272a36; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
+    .wrap { max-width:860px; margin:0 auto; padding:32px 20px 64px; }
+    a { color:var(--accent); text-decoration:none; }
+    h1 { font-size:clamp(1.6rem,3vw,2.2rem); margin:8px 0 12px; }
+    p.lead { color:var(--muted); margin-bottom:24px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:20px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; }
+    label { display:block; font-size:.9rem; color:var(--muted); margin-bottom:6px; }
+    input, select { width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:#0f1016; color:var(--text); font-size:1rem; }
+    .results { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; margin-top:18px; }
+    .metric { background:#0f1016; border:1px solid var(--border); border-radius:10px; padding:14px; }
+    .metric .label { font-size:.82rem; color:var(--muted); }
+    .metric .val { font-size:1.5rem; font-weight:700; margin-top:4px; color:var(--accent); }
+    .cta { margin-top:24px; padding:16px; border-left:3px solid var(--accent); background:#121521; border-radius:8px; }
+  </style>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "Как рассчитывается точка заказа (ROP)?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Точка заказа (ROP) = (Средний дневной спрос × Срок поставки в днях) + Страховой запас."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Как уровень сервиса влияет на страховой запас?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Чем выше целевой уровень сервиса (например, 95% или 99%), тем больше коэффициент Z и тем выше страховой запас, защищающий от дефицита при колебаниях спроса."
+        }
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <main class="wrap">
+    <p><a href="/">← На главную</a> · <a href="/library.html">Библиотека</a> · <a href="/inventory-methodology.html">Методология запасов</a></p>
+    <h1>Калькулятор точки заказа (ROP) и страхового запаса</h1>
+    <p class="lead">Быстрый расчёт момента пополнения запаса и страхового буфера с учётом вариативности спроса и целевого уровня сервиса.</p>
+
+    <section class="card">
+      <div class="grid">
+        <div>
+          <label for="demand">Средний спрос в день (шт.)</label>
+          <input id="demand" type="number" min="0" step="0.1" value="25">
+        </div>
+        <div>
+          <label for="sigma">Стандартное отклонение спроса в день (шт.)</label>
+          <input id="sigma" type="number" min="0" step="0.1" value="6">
+        </div>
+        <div>
+          <label for="lead">Срок поставки (дней)</label>
+          <input id="lead" type="number" min="1" step="1" value="7">
+        </div>
+        <div>
+          <label for="service">Целевой уровень сервиса</label>
+          <select id="service">
+            <option value="1.28">90% (Z = 1.28)</option>
+            <option value="1.65" selected>95% (Z = 1.65)</option>
+            <option value="2.05">98% (Z = 2.05)</option>
+            <option value="2.33">99% (Z = 2.33)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="results">
+        <div class="metric">
+          <div class="label">Страховой запас (Safety Stock)</div>
+          <div class="val" id="ss">—</div>
+        </div>
+        <div class="metric">
+          <div class="label">Точка заказа (ROP)</div>
+          <div class="val" id="rop">—</div>
+        </div>
+        <div class="metric">
+          <div class="label">Спрос за время поставки</div>
+          <div class="val" id="ltDemand">—</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Формулы расчёта</h2>
+      <p><strong>Страховой запас:</strong> <code>SS = Z × σ × √L</code>, где <code>Z</code> — квантиль уровня сервиса, <code>σ</code> — стандартное отклонение дневного спроса, <code>L</code> — срок поставки в днях.</p>
+      <p><strong>Точка заказа:</strong> <code>ROP = (D × L) + SS</code>, где <code>D</code> — средний дневной спрос.</p>
+      <div class="cta">
+        Нужен разбор политики пополнения или аудит запасов? <a href="/#contacts">Связаться с Дмитрием Герасимовым →</a>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const ids = ['demand', 'sigma', 'lead', 'service'];
+      function calc() {
+        const d = Math.max(0, parseFloat(document.getElementById('demand').value) || 0);
+        const s = Math.max(0, parseFloat(document.getElementById('sigma').value) || 0);
+        const l = Math.max(1, parseFloat(document.getElementById('lead').value) || 1);
+        const z = parseFloat(document.getElementById('service').value) || 1.65;
+        const ltDemand = d * l;
+        const ss = z * s * Math.sqrt(l);
+        const rop = ltDemand + ss;
+        document.getElementById('ss').textContent = Math.ceil(ss) + ' шт.';
+        document.getElementById('rop').textContent = Math.ceil(rop) + ' шт.';
+        document.getElementById('ltDemand').textContent = Math.round(ltDemand) + ' шт.';
+      }
+      ids.forEach(id => document.getElementById(id).addEventListener('input', calc));
+      calc();
+    })();
+  </script>
+</body>
+</html>
