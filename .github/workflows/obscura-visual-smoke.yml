@@ -34,7 +34,17 @@ jobs:
       - name: Run visual smoke on all sitemap URLs
         env:
           OBSCURA_OUT_DIR: obscura-smoke-artifacts
+          OBSCURA_REPORT_FILE: /tmp/obscura-report.txt
         run: python scripts/obscura_visual_smoke.py || true
+      - name: Send summary to Telegram
+        if: always()
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: |
+          if [ -s /tmp/obscura-report.txt ]; then
+            python scripts/telegram_report.py /tmp/obscura-report.txt || true
+          fi
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
