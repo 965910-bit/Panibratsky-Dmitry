@@ -1,0 +1,65 @@
+name: Weekly SEO metadata audit
+
+on:
+  schedule:
+    - cron: '0 7 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seo-meta-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Audit title, description, canonical, and h1
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          html_files = sorted(Path('.').glob('*.html'))
+          issues = []
+          for f in html_files:
+              text = f.read_text(encoding='utf-8', errors='replace')
+              if 'noindex' in text.lower():
+                  continue
+              if not re.search(r'<title>\s*[^<]+</title>', text, re.I):
+                  issues.append(f'{f.name}: нет <title>')
+              if not re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\'][^"\']+["\']', text, re.I):
+                  issues.append(f'{f.name}: нет meta description')
+              if not re.search(r'<link[^>]+rel=["\']canonical["\']', text, re.I):
+                  issues.append(f'{f.name}: нет canonical')
+              if not re.search(r'<h1[\s>]', text, re.I):
+                  issues.append(f'{f.name}: нет <h1>')
+
+          lines = [
+              f'SEO-аудит метаданных: проверено {len(html_files)} HTML-файлов',
+              f'Замечаний: {len(issues)}',
+          ]
+          lines.extend(f'- {i}' for i in issues[:15])
+          Path('/tmp/seo-meta-audit.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+          print('\n'.join(lines))
+          PY
+      - name: Send summary to Telegram
+        if: always()
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: |
+          if [ -s /tmp/seo-meta-audit.txt ]; then
+            python scripts/telegram_report.py /tmp/seo-meta-audit.txt || true
+          fi
