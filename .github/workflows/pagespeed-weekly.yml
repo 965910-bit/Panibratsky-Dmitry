@@ -1,0 +1,69 @@
+name: Weekly PageSpeed Insights check
+
+on:
+  schedule:
+    - cron: '30 7 * * 5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pagespeed-weekly
+  cancel-in-progress: false
+
+jobs:
+  pagespeed:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Query Google PageSpeed Insights (mobile)
+        run: |
+          python - <<'PY'
+          import json
+          import urllib.request
+          from pathlib import Path
+
+          api = (
+              'https://www.googleapis.com/pagespeedonline/v5/runPagespeed'
+              '?url=https://scm-news.ru/&strategy=mobile'
+              '&category=performance&category=seo&category=accessibility&category=best-practices'
+          )
+          try:
+              with urllib.request.urlopen(api, timeout=60) as resp:
+                  data = json.loads(resp.read().decode('utf-8'))
+              cats = data.get('lighthouseResult', {}).get('categories', {})
+              lines = ['PageSpeed Insights (mobile) для scm-news.ru:']
+              for key, label in (
+                  ('performance', 'Performance'),
+                  ('seo', 'SEO'),
+                  ('accessibility', 'Accessibility'),
+                  ('best-practices', 'Best Practices'),
+              ):
+                  score = cats.get(key, {}).get('score')
+                  pct = round(score * 100) if isinstance(score, (int, float)) else '—'
+                  lines.append(f'- {label}: {pct}/100')
+          except Exception as exc:
+              lines = [f'PageSpeed Insights: не удалось получить данные ({exc})']
+
+          text = '\n'.join(lines) + '\n'
+          Path('/tmp/pagespeed-report.txt').write_text(text, encoding='utf-8')
+          print(text)
+          PY
+      - name: Send summary to Telegram
+        if: always()
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: |
+          if [ -s /tmp/pagespeed-report.txt ]; then
+            python scripts/telegram_report.py /tmp/pagespeed-report.txt || true
+          fi
