@@ -50,6 +50,9 @@ def check_url(url, idx, out_dir, obscura_bin='obscura'):
 
     if words is not None and words < MIN_WORDS:
         print(f'[BLANK?] {url}: only {words} words (< {MIN_WORDS})')
+        blank_flag = True
+    else:
+        blank_flag = False
 
     try:
         subprocess.run(
@@ -59,6 +62,7 @@ def check_url(url, idx, out_dir, obscura_bin='obscura'):
         )
     except Exception as exc:
         print(f'[WARN] {url}: obscura failed ({exc})')
+    return blank_flag
 
 
 def main():
@@ -66,8 +70,18 @@ def main():
     urls = load_sitemap_urls()
     print(f'Obscura visual smoke: {len(urls)} URLs from sitemap.xml')
     obscura_bin = os.environ.get('OBSCURA_BIN', 'obscura')
+    blank_urls = []
     for idx, url in enumerate(urls, start=1):
-        check_url(url, idx, OUT_DIR, obscura_bin=obscura_bin)
+        if check_url(url, idx, OUT_DIR, obscura_bin=obscura_bin):
+            blank_urls.append(url)
+    report_path = os.environ.get('OBSCURA_REPORT_FILE')
+    if report_path:
+        lines = [
+            f'Obscura визуальный смоук: проверено {len(urls)} URL',
+            f'Подозрение на белый экран (<{MIN_WORDS} слов): {len(blank_urls)}',
+        ]
+        lines.extend(f'- {u}' for u in blank_urls[:10])
+        Path(report_path).write_text('\n'.join(lines) + '\n', encoding='utf-8')
     return 0
 
 

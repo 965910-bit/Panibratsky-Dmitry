@@ -1,0 +1,56 @@
+name: Auto-enqueue changed HTML to JSON recrawl queue
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.html'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: recrawl-json-queue
+  cancel-in-progress: false
+
+jobs:
+  enqueue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Enqueue changed HTML pages
+        run: |
+          python - <<'PY'
+          import subprocess, sys
+          sys.path.insert(0, 'scripts')
+          import recrawl_json_queue as q
+
+          changed = subprocess.check_output(
+              ['git', 'diff', '--name-only', 'HEAD~1', 'HEAD', '--', '*.html'],
+              text=True,
+          ).splitlines()
+          urls = [f'https://scm-news.ru/{f}' for f in changed if f.strip() and '/' not in f]
+          if not urls:
+              print('No root HTML changes to enqueue.')
+              sys.exit(0)
+          rev = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          state = q.load_queue()
+          q.enqueue(state, urls, rev)
+          q.save_queue(q.DEFAULT_QUEUE_PATH, state)
+          print(f'Enqueued {len(urls)} URL(s) at {rev[:7]}')
+          PY
+      - name: Commit updated queue
+        run: |
+          if [ -n "$(git status --porcelain audit/продвижение/recrawl-queue.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add audit/продвижение/recrawl-queue.json
+            git commit -m "chore: auto-enqueue changed HTML to recrawl queue"
+            git push
+          fi
