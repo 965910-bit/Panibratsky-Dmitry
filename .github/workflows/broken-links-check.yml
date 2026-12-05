@@ -1,0 +1,60 @@
+name: Weekly broken internal links check
+
+on:
+  schedule:
+    - cron: '15 7 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: broken-links-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Check internal HTML links
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          html_files = sorted(Path('.').glob('*.html'))
+          broken = []
+          href_re = re.compile(r'href=["\']([^"\'#?]+)["\']', re.I)
+          for f in html_files:
+              text = f.read_text(encoding='utf-8', errors='replace')
+              for target in href_re.findall(text):
+                  if target.startswith(('http://', 'https://', 'mailto:', 'tel:', 'javascript:', '/')):
+                      continue
+                  if not Path(target).exists():
+                      broken.append(f'{f.name} -> {target}')
+          lines = [
+              f'Проверка внутренних ссылок: проверено {len(html_files)} HTML-файлов',
+              f'Битых относительных ссылок: {len(broken)}',
+          ]
+          lines.extend(f'- {b}' for b in broken[:15])
+          Path('/tmp/broken-links.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+          print('\n'.join(lines))
+          PY
+      - name: Send summary to Telegram
+        if: always()
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: |
+          if [ -s /tmp/broken-links.txt ]; then
+            python scripts/telegram_report.py /tmp/broken-links.txt || true
+          fi
