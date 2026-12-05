@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Калькулятор стоимости простоя транспорта и склада | SCM News</title>
+  <meta name="description" content="Бесплатный онлайн-калькулятор потерь от простоя транспорта и складских окон: расчёт за сутки, месяц и год.">
+  <link rel="canonical" href="https://scm-news.ru/demurrage-calculator.html">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta property="og:title" content="Калькулятор стоимости простоя транспорта и склада | SCM News">
+  <meta property="og:description" content="Быстрая оценка финансовых потерь от простоя транспорта на погрузке и разгрузке.">
+  <meta property="og:image" content="https://scm-news.ru/images/social/scm-news-knowledge.jpg">
+  <style>
+    :root { --bg:#0c0c10; --card:#16171f; --text:#eef0f6; --muted:#9aa3b2; --accent:#4ea1ff; --border:#272a36; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
+    .wrap { max-width:860px; margin:0 auto; padding:32px 20px 64px; }
+    a { color:var(--accent); text-decoration:none; }
+    h1 { font-size:clamp(1.6rem,3vw,2.2rem); margin:8px 0 12px; }
+    p.lead { color:var(--muted); margin-bottom:24px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:20px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; }
+    label { display:block; font-size:.9rem; color:var(--muted); margin-bottom:6px; }
+    input { width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:#0f1016; color:var(--text); font-size:1rem; }
+    .results { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; margin-top:18px; }
+    .metric { background:#0f1016; border:1px solid var(--border); border-radius:10px; padding:14px; }
+    .metric .label { font-size:.82rem; color:var(--muted); }
+    .metric .val { font-size:1.5rem; font-weight:700; margin-top:4px; color:var(--accent); }
+    .cta { margin-top:24px; padding:16px; border-left:3px solid var(--accent); background:#121521; border-radius:8px; }
+  </style>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "Как рассчитать стоимость простоя транспорта?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Стоимость простоя = Количество машин с простоем × Среднее время простоя сверх норматива (в часах) × Ставка часа простоя."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Как снизить потери от простоя на складе?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Основные меры: внедрение тайм-слотирования (YMS), выравнивание графика приёмки по часам, предварительный обмен документами (EDI) и контроль норматива погрузки."
+        }
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <main class="wrap">
+    <p><a href="/">← На главную</a> · <a href="/library.html">Библиотека</a> · <a href="/rop-calculator.html">Калькулятор ROP</a></p>
+    <h1>Калькулятор стоимости простоя транспорта и склада</h1>
+    <p class="lead">Оцените прямые потери от сверхнормативного ожидания машин на погрузке/разгрузке в сутки, месяц и год.</p>
+
+    <section class="card">
+      <div class="grid">
+        <div>
+          <label for="trucks">Машин с простоем в день</label>
+          <input id="trucks" type="number" min="0" step="1" value="6">
+        </div>
+        <div>
+          <label for="hours">Средний сверхнормативный простой (часов)</label>
+          <input id="hours" type="number" min="0" step="0.5" value="2.5">
+        </div>
+        <div>
+          <label for="rate">Ставка часа простоя (₽)</label>
+          <input id="rate" type="number" min="0" step="100" value="2500">
+        </div>
+        <div>
+          <label for="days">Рабочих дней в месяце</label>
+          <input id="days" type="number" min="1" max="31" step="1" value="22">
+        </div>
+      </div>
+
+      <div class="results">
+        <div class="metric">
+          <div class="label">Потери в день</div>
+          <div class="val" id="dayCost">—</div>
+        </div>
+        <div class="metric">
+          <div class="label">Потери в месяц</div>
+          <div class="val" id="monthCost">—</div>
+        </div>
+        <div class="metric">
+          <div class="label">Потери в год</div>
+          <div class="val" id="yearCost">—</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Формула расчёта</h2>
+      <p><strong>Дневные потери:</strong> <code>Машины × Часы простоя × Ставка</code>. Месячные и годовые потери масштабируются на число рабочих дней.</p>
+      <div class="cta">
+        Нужен аудит складских окон и снижение простоев? <a href="/#contacts">Связаться с Дмитрием Герасимовым →</a>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const fmt = new Intl.NumberFormat('ru-RU');
+      const ids = ['trucks', 'hours', 'rate', 'days'];
+      function calc() {
+        const t = Math.max(0, parseFloat(document.getElementById('trucks').value) || 0);
+        const h = Math.max(0, parseFloat(document.getElementById('hours').value) || 0);
+        const r = Math.max(0, parseFloat(document.getElementById('rate').value) || 0);
+        const d = Math.max(1, parseFloat(document.getElementById('days').value) || 22);
+        const day = t * h * r;
+        const month = day * d;
+        const year = month * 12;
+        document.getElementById('dayCost').textContent = fmt.format(Math.round(day)) + ' ₽';
+        document.getElementById('monthCost').textContent = fmt.format(Math.round(month)) + ' ₽';
+        document.getElementById('yearCost').textContent = fmt.format(Math.round(year)) + ' ₽';
+      }
+      ids.forEach(id => document.getElementById(id).addEventListener('input', calc));
+      calc();
+    })();
+  </script>
+</body>
+</html>
