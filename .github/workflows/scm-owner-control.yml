@@ -1,0 +1,61 @@
+name: SCM Owner Control - read-only diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scm-owner-control-diagnostic
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    # A manually dispatched main-branch run in this repository, not a PR,
+    # fork, schedule, tag, or re-run. The guard does not receive the App key.
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.repository_id == '1102759388' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check environment protection before scheduling the key-bearing job
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NODE_DEBUG: ''
+          NODE_OPTIONS: ''
+          NODE_USE_ENV_PROXY: '0'
+        run: node scripts/github_owner_control.cjs guard
+
+  diagnose:
+    needs: guard
+    if: >-
+      needs.guard.result == 'success' && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      github.run_attempt == '1'
+    # GitHub enforces the environment's protections before providing its secret.
+    # Create and protect this environment BEFORE storing the App key there.
+    environment: scm-owner-control
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the App and test three fixed read-only capabilities
+        env:
+          SCM_OWNER_CONTROL_PRIVATE_KEY: ${{ secrets.SCM_OWNER_CONTROL_PRIVATE_KEY }}
+          NODE_DEBUG: ''
+          NODE_OPTIONS: ''
+          NODE_USE_ENV_PROXY: '0'
+        run: node scripts/github_owner_control.cjs diagnose
