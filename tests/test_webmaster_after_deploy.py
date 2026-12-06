@@ -110,4 +110,55 @@ class Tests(unittest.TestCase):
         event={'action':'completed','workflow_run':dict(EVENT['workflow_run'],head_branch='other')}
         with self.assertRaises(actions.ActionError):w.build_plan(event,'org/repo','gh',fetch=Fake(),git=fake_git,ancestry=ancestry)
 
+    def private_env(self):
+        return {'SCM_WEBMASTER_AUTOMATION':'1', 'GITHUB_RUN_ATTEMPT':'1',
+                'GITHUB_EVENT_NAME':'workflow_run', 'GITHUB_REPOSITORY_ID':'1102759388',
+                'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED':'true', 'GITHUB_EVENT_PATH':'event.json',
+                'GITHUB_REPOSITORY':'org/repo', 'GITHUB_TOKEN':'gh-secret',
+                'SCM_WM_YANDEX_ACCESS_TOKEN':'provider-secret'}
+
+    def test_private_preflight_failure_prevents_provider_writes(self):
+        with mock.patch.dict('os.environ',self.private_env(),clear=True), \
+                mock.patch.object(w.telegram_report,'preflight_sensitive',side_effect=RuntimeError('secret')), \
+                mock.patch.object(w,'run') as run, mock.patch('builtins.print') as output:
+            self.assertEqual(w.main(),1)
+            run.assert_not_called()
+            self.assertNotIn('secret',str(output.call_args_list))
+
+    def test_provider_results_and_receipts_go_to_private_chat_not_log(self):
+        task='c7fe80c0-36e3-11e6-8b2d-df96aa592c0a'
+        result={'sources':{'google':{'status':'ok','result':{}},
+                           'yandex':{'status':'ok','result':{'recrawl':[{'url':actions.BASE+'wiki.html',
+                                                                          'status':'accepted','task_id':task}]},
+                                     'deferred_urls':[]}}}
+        with mock.patch.dict('os.environ',self.private_env(),clear=True), \
+                mock.patch.object(w.telegram_report,'preflight_sensitive',return_value=('bot','chat')), \
+                mock.patch.object(w.telegram_report,'send_sensitive_text') as send, \
+                mock.patch.object(w,'run',return_value=result), \
+                mock.patch('builtins.open',mock.mock_open(read_data='{}')), mock.patch('builtins.print') as output:
+            self.assertEqual(w.main(),0)
+            self.assertIn(task,send.call_args.args[0])
+            self.assertNotIn(task,str(output.call_args_list))
+            self.assertNotIn('provider-secret',str(output.call_args_list))
+
+    def test_delivery_failure_is_not_retried_and_outcome_is_not_success(self):
+        result={'sources':{'google':{'status':'ok','result':{}},
+                           'yandex':{'status':'ok','result':{'recrawl':[]},'deferred_urls':[]}}}
+        with mock.patch.dict('os.environ',self.private_env(),clear=True), \
+                mock.patch.object(w.telegram_report,'preflight_sensitive',return_value=('bot','chat')), \
+                mock.patch.object(w.telegram_report,'send_sensitive_text',side_effect=RuntimeError('secret')) as send, \
+                mock.patch.object(w,'run',return_value=result) as run, \
+                mock.patch('builtins.open',mock.mock_open(read_data='{}')), mock.patch('builtins.print') as output:
+            self.assertEqual(w.main(),1)
+            run.assert_called_once()
+            send.assert_called_once()
+            self.assertNotIn('secret',str(output.call_args_list))
+
+    def test_workflow_has_no_public_results_or_summary(self):
+        workflow=(Path(__file__).resolve().parents[1]/'.github/workflows/webmaster-after-pages.yml').read_text(encoding='utf-8')
+        self.assertIn('PRIVATE_REPORT_APPROVED_CHAT_ID',workflow)
+        self.assertIn('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED',workflow)
+        self.assertNotIn('GITHUB_STEP_SUMMARY',workflow)
+        self.assertNotIn('tee ',workflow)
+
 if __name__=='__main__':unittest.main()

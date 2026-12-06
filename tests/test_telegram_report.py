@@ -1,7 +1,9 @@
 """Reports are sent only after verifying the dedicated private destination."""
+import base64
 import json
 import os
 import sys
+import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
@@ -9,6 +11,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
+import demand_exports
+from demand_paths import data_path
 import telegram_report as t
 
 TOKEN = '12345:EXAMPLE_token'
@@ -35,13 +39,14 @@ class FakeTelegram:
         self.send_ok = send_ok
 
     def __call__(self, request, timeout=None):
-        self.calls.append({'url': request.full_url,
-                           'body': json.loads(request.data.decode('utf-8')),
-                           'timeout': timeout})
+        is_document = request.full_url.endswith('/sendDocument')
+        body = request.data if is_document else json.loads(request.data.decode('utf-8'))
+        self.calls.append({'url': request.full_url, 'body': body,
+                           'content_type': request.get_header('Content-type'), 'timeout': timeout})
         if request.full_url.endswith('/getChat'):
             return FakeResponse({'ok': self.verify_ok,
                                  'result': {'id': self.chat_id, 'type': self.kind}})
-        if request.full_url.endswith('/sendMessage'):
+        if request.full_url.endswith('/sendMessage') or is_document:
             return FakeResponse({'ok': self.send_ok, 'result': {
                 'message_id': 1, 'chat': {'id': self.chat_id, 'type': self.kind}}})
         raise AssertionError('unexpected API method')
@@ -68,7 +73,19 @@ class SendTests(unittest.TestCase):
         self.assertTrue(transport.calls[0]['url'].endswith('/getChat'))
         self.assertTrue(all(c['url'].endswith('/sendMessage') for c in transport.calls[1:]))
         self.assertTrue(all(c['body']['chat_id'] == CHAT for c in transport.calls))
-        self.assertEqual('\n'.join(c['body']['text'] for c in transport.calls[1:]), report)
+        self.assertEqual(''.join(c['body']['text'] for c in transport.calls[1:]), report)
+
+    def test_partial_delivery_stops_immediately_without_retry(self):
+        transport = FakeTelegram()
+        def fail_second(request, timeout=None):
+            if request.full_url.endswith('/sendMessage') and sum(
+                    call['url'].endswith('/sendMessage') for call in transport.calls) == 1:
+                transport.send_ok = False
+            return transport(request, timeout)
+        with self.assertRaises(t.TelegramError):
+            t.send('x' * (t.LIMIT * 3), token=TOKEN, chat=CHAT, opener=fail_second)
+        self.assertEqual([c['url'].rsplit('/', 1)[-1] for c in transport.calls],
+                         ['getChat', 'sendMessage', 'sendMessage'])
 
     def test_private_check_alone_never_sends_a_message(self):
         transport = FakeTelegram()
@@ -134,6 +151,157 @@ class SendTests(unittest.TestCase):
             with self.assertRaises(t.TelegramError):
                 t.send('hi', opener=FakeTelegram())
 
+    def make_export(self, tmp, source='yandex', rows=None):
+        metadata = {'requested': {'from': '2026-11-26', 'to': '2026-12-02'},
+                    'actual': None, 'row_limit_reached': False}
+        csv = Path(tmp) / 'queries.csv'
+        return demand_exports.write(csv, source, rows or [('склад', 5)], metadata)
+
+    @mock.patch.dict(os.environ, {'DEMAND_REPORT_APPROVED_CHAT_ID': CHAT})
+    def test_document_is_verified_and_sent_as_private_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.make_export(tmp, rows=[('=1+1, склад\nчасть', 5)])
+            transport = FakeTelegram()
+            self.assertEqual(t.send_document(path, 'yandex-queries.json', token=TOKEN, chat=CHAT, opener=transport), 1)
+            self.assertEqual([c['url'].rsplit('/', 1)[-1] for c in transport.calls],
+                             ['getChat', 'sendDocument'])
+            call = transport.calls[1]
+            self.assertIn('multipart/form-data; boundary=', call['content_type'])
+            self.assertIn(b'filename="yandex-queries.json"', call['body'])
+            self.assertIn(b'Content-Type: application/json; charset=utf-8', call['body'])
+            self.assertIn('=1+1, склад'.encode(), call['body'])
+            self.assertIn(b'\\n', call['body'])
+            self.assertNotIn(TOKEN.encode(), call['body'])
+            self.assertIn(CHAT.encode(), call['body'])
+
+    @mock.patch.dict(os.environ, {'DEMAND_REPORT_APPROVED_CHAT_ID': CHAT})
+    def test_document_rejects_non_private_chats_and_unsafe_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.make_export(tmp)
+            transport = FakeTelegram(kind='channel')
+            with self.assertRaises(t.TelegramError):
+                t.send_document(path, 'yandex-queries.json', token=TOKEN, chat=CHAT, opener=transport)
+            self.assertEqual(len(transport.calls), 1)
+            self.assertTrue(transport.calls[0]['url'].endswith('/getChat'))
+            for filename in ('../queries.json', 'bad"name.json', 'x.csv', 'google-queries.json'):
+                with self.subTest(filename=filename), self.assertRaises(t.TelegramError):
+                    t.send_document(path, filename, token=TOKEN, chat=CHAT, opener=FakeTelegram())
+            path.write_bytes(b'x' * (t.MAX_DOCUMENT + 1))
+            transport = FakeTelegram()
+            with self.assertRaises(t.TelegramError):
+                t.send_document(path, 'yandex-queries.json', token=TOKEN, chat=CHAT, opener=transport)
+            self.assertEqual(transport.calls, [])
+            if hasattr(os, 'O_NOFOLLOW'):
+                link = Path(tmp) / 'link.json'
+                link.symlink_to(path)
+                with self.assertRaises(t.TelegramError):
+                    t.send_document(link, 'yandex-queries.json', token=TOKEN, chat=CHAT, opener=FakeTelegram())
+
+    def test_direct_document_call_requires_owner_approval_before_read_or_network(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.make_export(tmp)
+            for approved in ('', '123456788', '-100123', '@channel'):
+                transport = FakeTelegram()
+                with self.subTest(approved=approved), \
+                        mock.patch.dict(os.environ, {'DEMAND_REPORT_APPROVED_CHAT_ID': approved}, clear=True), \
+                        mock.patch.object(demand_exports, 'read') as read:
+                    with self.assertRaises(t.TelegramError):
+                        t.send_document(path, 'yandex-queries.json', token=TOKEN, chat=CHAT, opener=transport)
+                    read.assert_not_called()
+                    self.assertEqual(transport.calls, [])
+
+    def test_demand_requires_explicit_approval_for_the_same_chat(self):
+        env = {'TELEGRAM_REPORT_BOT_TOKEN': TOKEN, 'TELEGRAM_REPORT_CHAT_ID': CHAT}
+        with tempfile.TemporaryDirectory() as tmp:
+            message = Path(tmp) / 'report.txt'
+            message.write_text('private report', encoding='utf-8')
+            for approved in ('', '123456788', '-100123', '@channel'):
+                with self.subTest(approved=approved), \
+                        mock.patch.dict(os.environ, {**env, 'DEMAND_REPORT_APPROVED_CHAT_ID': approved}, clear=True), \
+                        mock.patch.object(t, 'send') as send:
+                    self.assertEqual(t.main(['--require-demand-approval', str(message)]), 1)
+                    send.assert_not_called()
+            with mock.patch.dict(os.environ, {**env, 'DEMAND_REPORT_APPROVED_CHAT_ID': CHAT}, clear=True), \
+                    mock.patch.object(t, 'send', return_value=1) as send, \
+                    mock.patch.object(t, 'verify_private') as verify:
+                self.assertEqual(t.main(['--check-demand-approval']), 0)
+                verify.assert_called_once_with(TOKEN, CHAT, opener=None)
+                send.assert_not_called()
+                self.assertEqual(t.main(['--require-demand-approval', str(message)]), 0)
+                send.assert_called_once_with('private report')
+
+    def test_demand_preflight_checks_private_chat_before_collection(self):
+        with mock.patch.dict(os.environ, {'DEMAND_REPORT_APPROVED_CHAT_ID': CHAT}, clear=True):
+            for kind in ('channel', 'group', 'supergroup'):
+                transport = FakeTelegram(kind=kind)
+                with self.subTest(kind=kind), self.assertRaises(t.TelegramError):
+                    t.preflight_demand(TOKEN, CHAT, opener=transport)
+                self.assertEqual([c['url'].rsplit('/', 1)[-1] for c in transport.calls], ['getChat'])
+            transport = FakeTelegram()
+            self.assertEqual(t.preflight_demand(TOKEN, CHAT, opener=transport), (TOKEN, CHAT))
+            self.assertEqual([c['url'].rsplit('/', 1)[-1] for c in transport.calls], ['getChat'])
+
+    def test_sensitive_preflight_and_send_require_approved_private_chat(self):
+        for approved in ('', '123456788', '@channel'):
+            transport = FakeTelegram()
+            with self.subTest(approved=approved), mock.patch.dict(
+                    os.environ, {'PRIVATE_REPORT_APPROVED_CHAT_ID': approved}, clear=True):
+                with self.assertRaises(t.TelegramError):
+                    t.preflight_sensitive(TOKEN, CHAT, opener=transport)
+                with self.assertRaises(t.TelegramError):
+                    t.send_sensitive_text('private', TOKEN, CHAT, opener=transport)
+                self.assertEqual(transport.calls, [])
+        with mock.patch.dict(os.environ, {'PRIVATE_REPORT_APPROVED_CHAT_ID': CHAT}, clear=True):
+            transport = FakeTelegram(kind='channel')
+            with self.assertRaises(t.TelegramError):
+                t.send_sensitive_text('private', TOKEN, CHAT, opener=transport)
+            self.assertEqual(len(transport.calls), 1)
+            transport = FakeTelegram()
+            self.assertEqual(t.preflight_sensitive(TOKEN, CHAT, opener=transport), (TOKEN, CHAT))
+            self.assertEqual(t.send_sensitive_text('private', TOKEN, CHAT, opener=transport), 1)
+            self.assertEqual([c['url'].rsplit('/', 1)[-1] for c in transport.calls],
+                             ['getChat', 'getChat', 'sendMessage'])
+
+    def test_sensitive_cli_checks_approval_before_read_and_send(self):
+        env = {'TELEGRAM_REPORT_BOT_TOKEN': TOKEN, 'TELEGRAM_REPORT_CHAT_ID': CHAT}
+        with tempfile.TemporaryDirectory() as tmp:
+            message = Path(tmp) / 'private.txt'
+            message.write_text('private text', encoding='utf-8')
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(t, 'send_sensitive_text') as send:
+                self.assertEqual(t.main(['--require-sensitive-approval', str(message)]), 1)
+                send.assert_not_called()
+            with mock.patch.dict(os.environ, {**env, 'PRIVATE_REPORT_APPROVED_CHAT_ID': CHAT}, clear=True), \
+                    mock.patch.object(t, 'send_sensitive_text', return_value=1) as send:
+                self.assertEqual(t.main(['--require-sensitive-approval', str(message)]), 0)
+                send.assert_called_once_with('private text')
+                self.assertEqual(t.main(['--require-sensitive-approval', '--document', 'x', 'y']), 2)
+
+    def test_sensitive_bundle_enforces_kind_envelope_and_approval(self):
+        def encode(value):
+            return base64.b64encode(value).decode('ascii')
+        envelope = {'version': 1, 'cipher': 'AES-256-GCM+RSA-OAEP-SHA256',
+                    'key': encode(b'k' * 384), 'nonce': encode(b'n' * 12),
+                    'ciphertext': encode(b'c' * 32)}
+        bundle = {'snapshot': envelope, 'workbook': envelope}
+        transport = FakeTelegram()
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(t.TelegramError):
+                t.send_encrypted_bundle('promotion_snapshot', bundle, TOKEN, CHAT, opener=transport)
+        self.assertEqual(transport.calls, [])
+        with mock.patch.dict(os.environ, {'PRIVATE_REPORT_APPROVED_CHAT_ID': CHAT}, clear=True):
+            for kind, invalid in [('other', bundle), ('promotion_snapshot', {'snapshot': envelope}),
+                                  ('promotion_snapshot', {'snapshot': {'plaintext': 'private'}, 'workbook': envelope}),
+                                  ('ga4_config_backup', {'backup': dict(envelope, nonce='garbage')})]:
+                with self.subTest(kind=kind, invalid=invalid), self.assertRaises(t.TelegramError):
+                    t.send_encrypted_bundle(kind, invalid, TOKEN, CHAT, opener=transport)
+                self.assertEqual(transport.calls, [])
+            self.assertEqual(t.send_encrypted_bundle('promotion_snapshot', bundle, TOKEN, CHAT, opener=transport), 1)
+        self.assertEqual([c['url'].rsplit('/', 1)[-1] for c in transport.calls], ['getChat', 'sendDocument'])
+        self.assertIn(b'filename="promotion-snapshot-encrypted.json"', transport.calls[1]['body'])
+        self.assertIn(b'"kind":"promotion_snapshot"', transport.calls[1]['body'])
+        self.assertNotIn(TOKEN.encode(), transport.calls[1]['body'])
+
     def test_transport_errors_never_echo_credentials(self):
         def fail(request, timeout=None):
             raise urllib.error.URLError('secret request ' + request.full_url)
@@ -155,15 +323,22 @@ class ChunkTests(unittest.TestCase):
             self.assertLessEqual(len(part), t.LIMIT)
 
     def test_no_content_is_lost(self):
-        lines = ['строка %d' % i for i in range(500)]
-        joined = '\n'.join(t.chunks('\n'.join(lines)))
-        for line in lines:
-            self.assertIn(line, joined)
+        text = '\n\n' + '\n'.join('строка %d' % i for i in range(500)) + '\n\n'
+        self.assertEqual(''.join(t.chunks(text)), text)
 
-    def test_single_line_over_limit_is_cut_not_dropped(self):
-        parts = t.chunks('x' * (t.LIMIT * 2 + 5))
-        self.assertTrue(parts)
-        self.assertEqual(parts[0], 'x' * t.LIMIT)
+    def test_emoji_and_line_boundaries_respect_utf16_limit(self):
+        original = ('🚚' * 2200) + '\n\n' + ('Данные 📦\n' * 600)
+        parts = t.chunks(original)
+        self.assertEqual(''.join(parts), original)
+        self.assertTrue(all(len(part.encode('utf-16-le')) // 2 <= t.LIMIT for part in parts))
+        with self.assertRaises(ValueError):
+            t.chunks('🚚', limit=1)
+
+    def test_single_line_over_limit_is_split_without_losing_content(self):
+        original = 'x' * (t.LIMIT * 2 + 5)
+        parts = t.chunks(original)
+        self.assertEqual(''.join(parts), original)
+        self.assertTrue(all(len(part) <= t.LIMIT for part in parts))
 
 
 if __name__ == '__main__':

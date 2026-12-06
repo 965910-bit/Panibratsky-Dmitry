@@ -35,6 +35,28 @@ def api(endpoint, *args):
     return json.loads(command('gh', 'api', endpoint, *args))
 
 
+def api_list(endpoint, *, max_pages=20):
+    """Read bounded REST list pages without requiring newer gh --slurp support.
+
+    A malformed response or an incomplete result at the page limit is an
+    error, never an empty list or permission to publish.
+    """
+    if (not isinstance(endpoint, str) or not endpoint or not isinstance(max_pages, int)
+            or isinstance(max_pages, bool) or not 1 <= max_pages <= 20
+            or re.search(r'(?:\?|&)(?:page|per_page)=', endpoint)):
+        raise ValueError('Invalid paginated endpoint')
+    separator = '&' if '?' in endpoint else '?'
+    result = []
+    for page in range(1, max_pages + 1):
+        entries = api(f'{endpoint}{separator}per_page=100&page={page}')
+        if not isinstance(entries, list) or len(entries) > 100 or any(not isinstance(item, dict) for item in entries):
+            raise ValueError('Invalid paginated response')
+        result.extend(entries)
+        if len(entries) < 100:
+            return result
+    raise ValueError('Paginated response exceeds the safe limit')
+
+
 def validate_policy(repo, rules, details):
     if not repo.get('allow_auto_merge') or repo.get('default_branch') != 'main':
         raise ValueError('Auto-merge must be enabled and main must be the default branch')
@@ -102,9 +124,9 @@ def main():
         if command('git', 'rev-parse', 'HEAD') != base:
             raise ValueError('Checkout does not match workflow base')
         # Each kind has at most one open publication PR; do not overwrite or force-update it.
-        pulls = api(f'repos/{repository}/pulls?state=open&per_page=100', '--paginate', '--slurp')
+        pulls = api_list(f'repos/{repository}/pulls?state=open')
         prefix = f'scm-publication/{args.kind}/'
-        if any(p.get('head', {}).get('ref', '').startswith(prefix) for page in pulls for p in page):
+        if any(p.get('head', {}).get('ref', '').startswith(prefix) for p in pulls):
             raise ValueError('An earlier publication PR is still open; resolve it before retrying')
         command('git', 'config', '--local', 'user.email', 'action@github.com')
         command('git', 'config', '--local', 'user.name', 'GitHub Action')

@@ -1,35 +1,27 @@
 #!/usr/bin/env python3
-"""Report snapshot job failure without exposing private report contents."""
+"""Send a generic snapshot failure notice only to the approved private chat."""
 import os
 import sys
-from live_seo_issue import sync
+import telegram_report
 
-TITLE = 'Приватный отчёт: автоматический запуск завершился ошибкой'
-BODY = ('<!-- scm-private-snapshot-alert:v1 -->\n\n'
-        'Создание или публикация зашифрованного отчёта завершилась ошибкой. '
-        'Результат публикации может быть неизвестен: проверьте задачу с зашифрованными отчётами перед повторным запуском. '
-        'Это уведомление не подтверждает доставку владельцу или успешное восстановление.\n\n'
-        'Запуск: {run}\n\nЗадача закроется после успешного запуска формирования и публикации.\n')
+MESSAGE = ('Не удалось подтвердить создание или доставку приватного отчёта. '
+           'Если ошибка произошла во время отправки, доставка может быть неизвестна; '
+           'перед повтором проверьте личный чат. Настройки Google не изменялись.')
 
 
 def main():
     if (os.environ.get('GITHUB_EVENT_NAME') not in ('workflow_dispatch', 'schedule') or
-        os.environ.get('GITHUB_REF') != 'refs/heads/main' or
-        os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388'):
+            os.environ.get('GITHUB_REF') != 'refs/heads/main' or
+            os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388' or
+            os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED') != 'true'):
         print('Snapshot alert blocked.', file=sys.stderr)
         return 1
-    outcome = os.environ.get('SNAPSHOT_JOB_STATUS', '')
-    if outcome not in ('success', 'failure'):
-        print('Snapshot status uncertain; alert unchanged.', file=sys.stderr)
-        return 1
-    token = os.environ.pop('GITHUB_TOKEN', '')
     try:
-        result = sync(os.environ.get('GITHUB_REPOSITORY', ''), os.environ.get('GITHUB_RUN_ID', ''),
-                      token, outcome, title=TITLE, body_template=BODY)
-        print('::notice title=Private snapshot alert::status=' + result + '; delivery_and_recovery_unverified')
+        telegram_report.send_sensitive_text(MESSAGE)
+        print('::notice title=Private snapshot alert::private_notice_confirmed; report_delivery_uncertain')
         return 0
     except Exception:
-        print('::error title=Private snapshot alert::alert_unavailable; delivery_and_recovery_unverified', file=sys.stderr)
+        print('::error title=Private snapshot alert::private_notice_unconfirmed', file=sys.stderr)
         return 1
 
 

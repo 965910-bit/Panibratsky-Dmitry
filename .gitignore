@@ -1,3 +1,6 @@
+# Local build/test cache (never publish virtualenvs or downloaded wheels)
+/.cache/
+
 # Python
 __pycache__/
 *.py[cod]
@@ -50,9 +53,9 @@ Thumbs.db
 # Private, ephemeral Google Alerts candidates (never publish).
 /.local-news/
 
-# Выгрузка поисковых запросов: это данные аккаунта, а не исходники.
-# Создаётся воркфлоу google-queries-export и забирается артефактом.
+# Локальные выгрузки поисковых запросов и их JSON-копии — приватные данные.
+# Actions используют RUNNER_TEMP и не создают публичных артефактов.
 audit/продвижение/google-запросы.csv
-
-# Выгрузка запросов Яндекса: данные аккаунта, не исходники.
+audit/продвижение/google-запросы.csv.json
 audit/продвижение/яндекс-запросы.csv
+audit/продвижение/яндекс-запросы.csv.json

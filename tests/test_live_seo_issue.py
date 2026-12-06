@@ -53,7 +53,9 @@ class Tests(unittest.TestCase):
         with self.assertRaises(TimeoutError):a.sync(REPO,RUN,TOKEN,'failure',call=call)
         self.assertEqual(sum(method=='POST' for _,method in calls),1)
     def test_separate_templates_never_close_each_others_issue(self):
-        import webmaster_yandex_monitor as m
+        # GA4 form privacy still has a distinct public safety alert; Yandex
+        # health no longer creates or closes public issues.
+        import analytics_ga4_form_privacy_monitor as m
         user_issue=bot_issue()
         f=Fake([user_issue]);self.assertEqual(a.sync(REPO,RUN,TOKEN,'success',call=f,title=m.TITLE,body_template=m.BODY),'clear')
         self.assertTrue(all(c[1]=='GET' for c in f.calls))

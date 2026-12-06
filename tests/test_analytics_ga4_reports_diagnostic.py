@@ -1,3 +1,5 @@
+import contextlib
+import os
 import sys
 import unittest
 import io
@@ -24,6 +26,10 @@ class Tests(unittest.TestCase):
     def test_unknown_names_or_invalid_metric_fail(self):
         for name,value in [('private','2'),('presentation_download','-1')]:
             with self.assertRaises(r.ReportError):r.inspect(('a','b','c'),('d','e','f'),identify=self.find,refresh=lambda *a:'t',fetch=lambda *a:{'rows':[{'dimensionValues':[{'value':name}],'metricValues':[{'value':value}]}]})
+    def test_duplicate_zero_count_rows_are_rejected(self):
+        row={'dimensionValues':[{'value':'page_view'}],'metricValues':[{'value':'0'}]}
+        with self.assertRaises(r.ReportError):
+            r.inspect(('a','b','c'),('d','e','f'),identify=self.find,refresh=lambda *a:'t',fetch=lambda *a:{'rows':[row,row]})
     def test_property_and_endpoint_allowlist(self):
         for prop,method in [('https://evil','runReport'),('properties/1','other')]:
             with self.assertRaises(r.ReportError):r.request(prop,'token',method,{})
@@ -40,4 +46,17 @@ class Tests(unittest.TestCase):
         fetch=mock.Mock()
         with self.assertRaises(r.ReportError):r.inspect(('a','b','c'),('d','e','f'),identify=wrong,refresh=lambda *a:'t',fetch=fetch)
         fetch.assert_not_called()
+    def test_diagnostic_only_delivers_private_summary_and_does_not_log_events(self):
+        env={'GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REF':'refs/heads/main','GITHUB_REPOSITORY_ID':'1102759388','SCM_PRIVATE_REPORTS_OWNER_CONFIRMED':'true'}
+        result={'observed':[r.GOALS[0]],'page_view_observed':False,'thresholded':False,'sampled':False}
+        log=io.StringIO()
+        with mock.patch.dict(os.environ,env,clear=True),mock.patch.object(r.telegram_report,'preflight_sensitive',return_value=('bot','chat')), \
+             mock.patch.object(r,'inspect',return_value=result),mock.patch.object(r.telegram_report,'send_sensitive_text',return_value=1) as send, \
+             contextlib.redirect_stdout(log),contextlib.redirect_stderr(log):
+            self.assertEqual(r.main(),0)
+        self.assertIn(r.GOALS[0],send.call_args.args[0]);self.assertNotIn(r.GOALS[0],log.getvalue())
+        with mock.patch.dict(os.environ,env,clear=True),mock.patch.object(r.telegram_report,'preflight_sensitive',side_effect=ValueError('private')), \
+             mock.patch.object(r,'inspect') as inspect,contextlib.redirect_stderr(log):
+            self.assertEqual(r.main(),1);inspect.assert_not_called()
+        self.assertNotIn('ValueError',log.getvalue())
 if __name__=='__main__':unittest.main()

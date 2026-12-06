@@ -32,13 +32,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SCM_WEBMASTER_AUTOMATION: ${{ vars.SCM_WEBMASTER_AUTOMATION }}
+          SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+          PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}
           SCM_WM_GOOGLE_CLIENT_ID: ${{ secrets.SCM_WM_GOOGLE_CLIENT_ID }}
           SCM_WM_GOOGLE_CLIENT_SECRET: ${{ secrets.SCM_WM_GOOGLE_CLIENT_SECRET }}
           SCM_WM_GOOGLE_REFRESH_TOKEN: ${{ secrets.SCM_WM_GOOGLE_REFRESH_TOKEN }}
           SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
-        run: |
-          set -o pipefail
-          python scripts/webmaster_after_deploy.py | tee "$RUNNER_TEMP/webmaster-report.json"
-      - name: Summarise webmaster actions
-        if: always()
-        run: python scripts/webmaster_deploy_summary.py "$RUNNER_TEMP/webmaster-report.json" >> "$GITHUB_STEP_SUMMARY"
+        run: python scripts/webmaster_after_deploy.py

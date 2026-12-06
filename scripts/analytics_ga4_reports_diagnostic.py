@@ -5,6 +5,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+import telegram_report
 from analytics_ga4_diagnostic import GOALS, PROPERTY, AnalyticsError, inventory
 from webmaster_after_deploy import refresh_google
 from webmaster_readonly import NoRedirect
@@ -49,14 +50,16 @@ def inspect(admin_creds,report_creds,*,identify=inventory,refresh=refresh_google
           'dimensions':[{'name':'eventName'}],'metrics':[{'name':'eventCount'}],
           'dimensionFilter':{'filter':{'fieldName':'eventName','inListFilter':{'values':list(GOALS)+['page_view']}}},'limit':'100'}
     result=fetch(prop,token,'runReport',body)
+    if not isinstance(result,dict):raise ReportError('invalid_response')
     rows=result.get('rows',[])
     if not isinstance(rows,list) or len(rows)>len(GOALS)+1:raise ReportError('invalid_rows')
-    names=[]
+    names=[];seen=set()
     for row in rows:
         if not isinstance(row,dict) or not isinstance(row.get('dimensionValues'),list) or len(row['dimensionValues'])!=1:raise ReportError('invalid_rows')
         name=row['dimensionValues'][0].get('value') if isinstance(row['dimensionValues'][0],dict) else None
         values=row.get('metricValues')
-        if name not in (*GOALS,'page_view') or name in names or not isinstance(values,list) or len(values)!=1 or not isinstance(values[0],dict):raise ReportError('invalid_rows')
+        if name not in (*GOALS,'page_view') or name in seen or not isinstance(values,list) or len(values)!=1 or not isinstance(values[0],dict):raise ReportError('invalid_rows')
+        seen.add(name)
         count=values[0].get('value')
         if not isinstance(count,str) or not count.isascii() or not count.isdigit() or len(count)>20:raise ReportError('invalid_count')
         if int(count)>0:names.append(name)
@@ -69,18 +72,29 @@ def inspect(admin_creds,report_creds,*,identify=inventory,refresh=refresh_google
     if not isinstance(sampling,list):raise ReportError('invalid_metadata')
     return {'observed':[n for n in GOALS if n in names],'page_view_observed':'page_view' in names,'thresholded':threshold,'sampled':bool(sampling)}
 
+def private_summary(result):
+    observed=', '.join(result['observed']) if result['observed'] else 'строк нет в ответе'
+    page='строка есть' if result['page_view_observed'] else 'строка не возвращена'
+    return ('GA4: проверка согласованных событий за 28 дней до вчера.\n'
+            'События в ответе: '+observed+'\npage_view: '+page+'\n'
+            'Пороговая фильтрация: '+('да' if result['thresholded'] else 'нет')+'; '
+            'выборка: '+('да' if result['sampled'] else 'нет')+'.\n'
+            'Отсутствие строки не доказывает ноль или доставку события.')
+
+
 def main():
-    if (os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or os.environ.get('GITHUB_REF')!='refs/heads/main' or os.environ.get('GITHUB_REPOSITORY_ID')!='1102759388'):
+    if (os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or os.environ.get('GITHUB_REF')!='refs/heads/main'
+            or os.environ.get('GITHUB_REPOSITORY_ID')!='1102759388'
+            or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED')!='true'):
         print('Report diagnostic blocked.',file=sys.stderr);return 1
-    admin=[os.environ.pop(k,'') for k in ('SCM_GA4_CLIENT_ID','SCM_GA4_CLIENT_SECRET','SCM_GA4_REFRESH_TOKEN')]
-    report=[os.environ.pop(k,'') for k in ('SCM_GA4_REPORT_CLIENT_ID','SCM_GA4_REPORT_CLIENT_SECRET','SCM_GA4_REPORT_REFRESH_TOKEN')]
     try:
+        token,chat=telegram_report.preflight_sensitive()
+        admin=[os.environ.pop(k,'') for k in ('SCM_GA4_CLIENT_ID','SCM_GA4_CLIENT_SECRET','SCM_GA4_REFRESH_TOKEN')]
+        report=[os.environ.pop(k,'') for k in ('SCM_GA4_REPORT_CLIENT_ID','SCM_GA4_REPORT_CLIENT_SECRET','SCM_GA4_REPORT_REFRESH_TOKEN')]
         result=inspect(admin,report)
-        print('::notice title=GA4 report diagnostic::connected; known_events_observed='+str(len(result['observed']))+'; page_view_observed='+str(result['page_view_observed']).lower()+'; thresholded='+str(result['thresholded']).lower()+'; sampled='+str(result['sampled']).lower()+'; period=28daysAgo_to_yesterday; writes=0')
-        print('::notice title=GA4 observed project events::'+(','.join(result['observed']) or 'none'))
+        telegram_report.send_sensitive_text(private_summary(result),token,chat)
+        print('::notice title=GA4 report diagnostic::private_delivery_confirmed; writes=0')
         return 0
-    except ReportError as exc:
-        print('::error title=GA4 report diagnostic::'+exc.stage+'; writes=0',file=sys.stderr);return 1
     except Exception:
-        print('::error title=GA4 report diagnostic::authorization_or_identity_failed; writes=0',file=sys.stderr);return 1
+        print('::error title=GA4 report diagnostic::report_or_delivery_unconfirmed; writes=0',file=sys.stderr);return 1
 if __name__=='__main__':sys.exit(main())

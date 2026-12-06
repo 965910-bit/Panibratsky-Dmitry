@@ -1,22 +1,17 @@
 #!/usr/bin/env python3
-"""Ask Yandex to recrawl pages that changed, a few at a time.
+"""Bounded Yandex recrawl with private receipts and no blind retries.
 
-Why this exists: the crawler last fetched sitemap.xml on 2026-10-08 and had
-seen 16 of the 50 urls. A sitemap alone was not bringing it back, so this
-uses the recrawl queue the Webmaster API documents, within the daily quota.
-
-MAX_URLS in webmaster_actions is a deliberate guard of five distinct urls
-per call. It is respected, not raised: this script loops over batches of
-five, stops the moment the quota answers zero, and never retries a url the
-API already accepted.
+Manual dry run by default. Real writes require the explicit --apply flag (or
+workflow input), an owner-approved private chat and an eligible first run.
+Incomplete batches are unknown and are never retried automatically.
 """
 import argparse
 import json
 import os
 import sys
 
-from webmaster_actions import (ActionError, ApiError, MAX_URLS, NetworkError,
-                              yandex_action)
+import telegram_report
+from webmaster_actions import ActionError, MAX_URLS, TASK_ID, yandex_action
 from generate_sitemap import BASE, PAGES
 
 
@@ -26,41 +21,89 @@ def batches(items, size):
 
 
 def run(token, limit=5, apply=False, action=yandex_action, urls=None):
-    """Submit up to `limit` urls; return per-url outcomes and a tally."""
-    if type(limit) is not int or limit < 1 or limit > 50:
-        raise ActionError('limit must be between 1 and 50')
-    targets = list(urls if urls is not None else [BASE + name for name in PAGES])
-    if len(targets) > limit:
-        targets = targets[:limit]
-    results = []
-    for batch in batches(targets, MAX_URLS):
-        answer = action(token, batch, apply, manage_sitemap=False)
-        results.extend(answer.get('recrawl') or [])
+    """Return known receipts plus unknown/deferred URLs; never retry a batch."""
+    if type(limit) is not int or not 1 <= limit <= 50 or type(apply) is not bool:
+        raise ActionError('invalid limit or mode')
+    targets = list(urls if urls is not None else [BASE + name for name in PAGES])[:limit]
+    results, deferred = [], []
+    for start in range(0, len(targets), MAX_URLS):
+        batch = targets[start:start + MAX_URLS]
+        try:
+            answer = action(token, batch, apply, manage_sitemap=False)
+            entries = answer.get('recrawl') if isinstance(answer, dict) else None
+            if not isinstance(entries, list) or len(entries) != len(batch):
+                raise ActionError('incomplete batch')
+            cleaned = []
+            for url, entry in zip(batch, entries):
+                if not isinstance(entry, dict) or entry.get('url') != url:
+                    raise ActionError('invalid batch')
+                status = entry.get('status')
+                allowed = ('accepted', 'already_added', 'quota_exhausted') if apply else ('would_submit', 'quota_exhausted')
+                if status not in allowed:
+                    raise ActionError('invalid status')
+                row = {'url': url, 'status': status}
+                if status == 'accepted':
+                    task = entry.get('task_id')
+                    if not isinstance(task, str) or not TASK_ID.fullmatch(task):
+                        raise ActionError('invalid receipt')
+                    row['task_id'] = task
+                cleaned.append(row)
+        except Exception:
+            # Any earlier URL within this batch might have been accepted before
+            # an error; keep all of them unknown rather than claiming no write.
+            results.extend({'url': url, 'status': 'unknown' if apply else 'not_checked'} for url in batch)
+            deferred = targets[start + len(batch):]
+            break
+        results.extend(cleaned)
+        if any(row['status'] == 'quota_exhausted' for row in cleaned):
+            deferred = targets[start + len(batch):]
+            break
     tally = {}
-    for item in results:
-        tally[item['status']] = tally.get(item['status'], 0) + 1
-    return {'applied': bool(apply), 'requested': len(targets),
-            'tally': tally, 'results': results}
+    for row in results:
+        tally[row['status']] = tally.get(row['status'], 0) + 1
+    complete = not deferred and not any(row['status'] in ('unknown', 'not_checked', 'quota_exhausted') for row in results)
+    return {'applied': apply, 'requested': len(targets), 'complete': complete,
+            'tally': tally, 'results': results, 'deferred_urls': deferred}
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument('--limit', type=int, default=5)
-    parser.add_argument('--apply', action='store_true')
-    args = parser.parse_args()
-    token = os.environ.pop('SCM_WM_YANDEX_ACCESS_TOKEN', '')
-    try:
-        answer = run(token, limit=args.limit, apply=args.apply)
-    except (ActionError, ApiError, NetworkError) as error:
-        print('::error title=Yandex recrawl::' + str(error))
+    parser.add_argument('--limit', type=int, default=os.environ.get('YANDEX_RECRAWL_LIMIT', '5'))
+    parser.add_argument('--apply', action='store_true', default=os.environ.get('YANDEX_RECRAWL_APPLY') == 'true')
+    args = parser.parse_args(argv)
+    if (os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch'
+            or os.environ.get('GITHUB_REF') != 'refs/heads/main'
+            or os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388'
+            or os.environ.get('GITHUB_RUN_ATTEMPT') != '1'
+            or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED') != 'true'):
+        print('Yandex recrawl blocked.', file=sys.stderr)
         return 1
-    one_line = ', '.join(f'{k}={v}' for k, v in sorted(answer['tally'].items())) or 'none'
-    # stdout is invisible to whoever reads this from an agent; annotations are not.
-    print(f"::notice title=Yandex recrawl::applied={answer['applied']}; "
-          f"requested={answer['requested']}; {one_line}")
-    accepted = [r['url'] for r in answer['results'] if r['status'] == 'accepted']
-    if accepted:
-        print('::warning title=Yandex recrawl accepted::' + ' '.join(accepted)[:900])
+    try:
+        bot, chat = telegram_report.preflight_sensitive()
+    except Exception:
+        print('::error title=Yandex recrawl::private_preflight_failed; writes=0', file=sys.stderr)
+        return 1
+    try:
+        token = os.environ.pop('SCM_WM_YANDEX_ACCESS_TOKEN', '')
+        answer = run(token, limit=args.limit, apply=args.apply)
+        text = ('Переобход Яндекса: принятые задачи не гарантируют обход или индексацию. '
+                'При неизвестном исходе проверьте кабинет перед повтором.\n' +
+                json.dumps(answer, ensure_ascii=False, indent=2))
+        if len(text) > 32_000:
+            raise ActionError('report too large')
+    except Exception:
+        text = ('Проверка или запрос переобхода не завершены. Если была разрешена запись, '
+                'сверьте состояние в кабинете перед повтором.')
+        answer = {'complete': False}
+    try:
+        telegram_report.send_sensitive_text(text, bot, chat)
+    except Exception:
+        print('::error title=Yandex recrawl::delivery_unconfirmed; reconcile_before_retry', file=sys.stderr)
+        return 1
+    if not answer['complete']:
+        print('::error title=Yandex recrawl::partial_private_report; reconcile_before_retry', file=sys.stderr)
+        return 1
+    print('::notice title=Yandex recrawl::private_delivery_confirmed; indexing_not_guaranteed')
     return 0
 
 

@@ -1,5 +1,6 @@
-import sys, unittest
+import contextlib, io, sys, unittest
 from pathlib import Path
+from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import yandex_index_coverage as m
 from webmaster_actions import ApiError, NetworkError
@@ -47,6 +48,14 @@ class ReportTests(unittest.TestCase):
         self.assertIn('NO_INDEX', text)
         self.assertIn('noindex', text)
 
+    def test_missing_sample_does_not_claim_missing_indexation_or_crawl(self):
+        result = m.report({'in_search': [], 'events': [], 'indexed': []}, site('a.html'))
+        text = '\n'.join(m.lines(result))
+        self.assertIn('нет в выборке', text)
+        self.assertIn('не доказывает исключение', text)
+        self.assertIn('это не доказывает, что он не загружался', text)
+        self.assertNotIn('нет в поиске', text)
+
     def test_every_reason_in_the_dictionary_has_a_sentence(self):
         for code in ('NOTHING_FOUND', 'DUPLICATE', 'LOW_QUALITY', 'ROBOTS_URL_ERROR',
                      'NOT_CANONICAL', 'NEVER_SEEN', 'NO_EVENT', 'APPEARED_NOT_IN_SAMPLE'):
@@ -88,6 +97,15 @@ class RetryTests(unittest.TestCase):
             m._fetch(S + 'x', 't', request)
         self.assertEqual(len(calls), 1)
 
+    def test_retry_does_not_log_host_or_url(self):
+        log = io.StringIO()
+        def request(url, token, scheme):
+            raise ApiError(403, 'ACCESS_FORBIDDEN')
+        with contextlib.redirect_stdout(log), self.assertRaises(ApiError):
+            m._fetch('https://example.invalid/hosts/private-host/path?secret=private', 't', request)
+        self.assertNotIn('private', log.getvalue())
+        self.assertNotIn('example.invalid', log.getvalue())
+
     def test_gives_up_after_the_bound(self):
         calls = []
         def request(url, token, scheme):
@@ -127,10 +145,15 @@ class PagingTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
 
     def test_malformed_answer_raises_instead_of_silently_empty(self):
-        def request(url, token, scheme):
-            return {'wrong_key': []}
-        with self.assertRaises(m.ActionError):
-            m._paged(S + 'x', 't', 'samples', request)
+        for response in ({'wrong_key': []}, {'samples': [None]}):
+            with self.subTest(response=response), self.assertRaises(m.ActionError):
+                m._paged(S + 'x', 't', 'samples', lambda *args: response)
+
+    def test_pagination_limit_is_not_silently_reported_as_complete(self):
+        response = {'samples': [{}] * m.PAGE, 'count': m.PAGE * 3}
+        with mock.patch.object(m, 'MAX_PAGES', 2), mock.patch.object(m.time, 'sleep'):
+            with self.assertRaises(m.ActionError):
+                m._paged(S + 'x', 't', 'samples', lambda *args: response)
 
 
 if __name__ == '__main__':

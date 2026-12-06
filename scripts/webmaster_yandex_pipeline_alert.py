@@ -1,35 +1,41 @@
 #!/usr/bin/env python3
-"""Track failure of the entire Yandex read-only monitoring pipeline."""
+"""Legacy stage-outcome check; notify failures only in an approved private chat.
+
+The current Yandex monitor sends its own partial report; no workflow invokes
+this compatibility entry point or updates old GitHub issues.
+"""
 import os
 import sys
-from live_seo_issue import sync
+import telegram_report
 
-TITLE = 'Яндекс Вебмастер: мониторинг выполнен не полностью'
-BODY = ('<!-- scm-yandex-pipeline-alert:v1 -->\n\n'
-        'Один или несколько этапов мониторинга не выполнены. Сведения о карте, '
-        'диагностике или уведомлениях могут быть неполными. Причиной может быть '
-        'временная ошибка сети, доступ к сервису или ошибка обработки. '
-        'Мониторинг не отправляет запросы на переобход и не подтверждает индексацию.\n\n'
-        'Запуск: {run}\n\nЗадача закрывается автоматически только после успешного выполнения всех этапов.\n')
-KEYS = ('ACCESS_OUTCOME','SITEMAP_OUTCOME','DIAGNOSTICS_OUTCOME','ISSUES_OUTCOME')
+KEYS = ('ACCESS_OUTCOME', 'SITEMAP_OUTCOME', 'DIAGNOSTICS_OUTCOME', 'ISSUES_OUTCOME')
+MESSAGE = ('Мониторинг Яндекс Вебмастера выполнен не полностью. Данные могут быть '
+           'неполными; причина не установлена. Проверка не запрашивала индексацию.')
 
 
 def classify(values):
-    if len(values) != len(KEYS) or any(v not in ('success','failure','skipped','cancelled','') for v in values):
+    if len(values) != len(KEYS) or any(v not in ('success', 'failure', 'skipped', 'cancelled', '') for v in values):
         raise ValueError('invalid stage outcomes')
-    if all(v == 'success' for v in values): return 'success'
-    # Skipped or missing stages alone are not proof of a successful check.
-    return 'failure'
+    return 'success' if all(v == 'success' for v in values) else 'failure'
 
 
 def main():
-    token=os.environ.pop('GITHUB_TOKEN','')
+    if (os.environ.get('GITHUB_EVENT_NAME') not in ('schedule', 'workflow_dispatch')
+            or os.environ.get('GITHUB_REF') != 'refs/heads/main'
+            or os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388'
+            or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED') != 'true'):
+        print('Yandex pipeline notice blocked.', file=sys.stderr)
+        return 1
     try:
-        outcome=classify([os.environ.get(key,'') for key in KEYS])
-        result=sync(os.environ.get('GITHUB_REPOSITORY',''),os.environ.get('GITHUB_RUN_ID',''),token,outcome,title=TITLE,body_template=BODY)
-        print('::notice title=Yandex pipeline alert::'+result+'; pipeline='+outcome)
+        outcome = classify([os.environ.get(key, '') for key in KEYS])
+        if outcome == 'failure':
+            telegram_report.send_sensitive_text(MESSAGE)
+        print('::notice title=Yandex pipeline::check_completed')
         return 0
     except Exception:
-        print('Не удалось синхронизировать уведомление о полноте мониторинга.',file=sys.stderr)
+        print('Yandex pipeline notice unconfirmed.', file=sys.stderr)
         return 1
-if __name__=='__main__':sys.exit(main())
+
+
+if __name__ == '__main__':
+    sys.exit(main())

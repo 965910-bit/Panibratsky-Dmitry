@@ -7,16 +7,24 @@ channel, username, missing secret, or unverifiable response fails closed. This
 checks chat type, not who owns the account. No token, chat ID, or API response is
 printed. Delivery can be uncertain if the connection fails after a send.
 """
+import base64
+import binascii
+import hmac
 import json
 import os
 import re
+import secrets
 import sys
 import urllib.error
 import urllib.request
 
+import demand_exports
+
 API = 'https://api.telegram.org/bot{token}/{method}'
 LIMIT = 3900
 MAX_RESPONSE = 65536
+MAX_DOCUMENT = demand_exports.MAX_EXPORT_BYTES
+MAX_SENSITIVE_BUNDLE = 128000
 
 
 class TelegramError(Exception):
@@ -29,19 +37,36 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def chunks(text, limit=LIMIT):
-    """Split on line boundaries, never inside a line."""
-    out, current = [], ''
-    for line in text.splitlines():
-        candidate = (current + '\n' + line) if current else line
-        if len(candidate) > limit:
-            if current:
-                out.append(current)
-            current = line[:limit]
-        else:
-            current = candidate
-    if current:
-        out.append(current)
-    return out or ['']
+    """Split without losing text; conservatively count UTF-16 code units.
+
+    Telegram uses UTF-16 units in its message entities. Counting them here also
+    keeps emoji-heavy plain text within the limit. Prefer line boundaries but
+    split a single oversized line if necessary.
+    """
+    if not isinstance(text, str) or type(limit) is not int or limit < 1:
+        raise ValueError('invalid text or limit')
+    if not text:
+        return ['']
+    result = []
+    start = 0
+    while start < len(text):
+        end = start
+        units = 0
+        while end < len(text):
+            width = 2 if ord(text[end]) > 0xFFFF else 1
+            if units + width > limit:
+                break
+            units += width
+            end += 1
+        if end == start:
+            raise ValueError('limit too small for a character')
+        if end < len(text):
+            boundary = text.rfind('\n', start, end)
+            if boundary > start:
+                end = boundary + 1
+        result.append(text[start:end])
+        start = end
+    return result
 
 
 def credentials(token=None, chat=None):
@@ -59,13 +84,53 @@ def credentials(token=None, chat=None):
     return token, chat
 
 
-def _request(method, token, body, opener=None):
-    if method not in ('getChat', 'sendMessage'):
+def _verify_approved_chat(secret_name, token=None, chat=None):
+    _, chat = credentials(token, chat)
+    approved = os.environ.get(secret_name, '')
+    if not re.fullmatch(r'[1-9][0-9]{0,19}', approved) or not hmac.compare_digest(approved, chat):
+        raise TelegramError('личный адресат отчётов не подтверждён владельцем')
+
+
+def verify_demand_approval(token=None, chat=None):
+    """Require the owner's separately approved destination for query exports."""
+    _verify_approved_chat('DEMAND_REPORT_APPROVED_CHAT_ID', token, chat)
+
+
+def verify_sensitive_approval(token=None, chat=None):
+    """Require owner confirmation for search/analytics reports, not just chat type."""
+    _verify_approved_chat('PRIVATE_REPORT_APPROVED_CHAT_ID', token, chat)
+
+
+def preflight_sensitive(token=None, chat=None, *, opener=None):
+    """Check approval and private chat before collecting any sensitive report."""
+    token, chat = credentials(token, chat)
+    verify_sensitive_approval(token, chat)
+    verify_private(token, chat, opener=opener)
+    return token, chat
+
+
+def preflight_demand(token=None, chat=None, *, opener=None):
+    """Check demand-specific approval and chat type before collecting queries."""
+    token, chat = credentials(token, chat)
+    verify_demand_approval(token, chat)
+    verify_private(token, chat, opener=opener)
+    return token, chat
+
+
+def _request(method, token, body, opener=None, *, multipart_boundary=None):
+    if method not in ('getChat', 'sendMessage', 'sendDocument'):
         raise TelegramError('неподдерживаемый запрос Telegram')
+    if multipart_boundary is None:
+        data = json.dumps(body, ensure_ascii=False).encode('utf-8')
+        content_type = 'application/json'
+    else:
+        if method != 'sendDocument' or not isinstance(body, bytes):
+            raise TelegramError('неверный формат документа')
+        data = body
+        content_type = 'multipart/form-data; boundary=' + multipart_boundary
     request = urllib.request.Request(
-        API.format(token=token, method=method),
-        data=json.dumps(body, ensure_ascii=False).encode('utf-8'), method='POST',
-        headers={'Content-Type': 'application/json'})
+        API.format(token=token, method=method), data=data, method='POST',
+        headers={'Content-Type': content_type})
     open_request = opener or urllib.request.build_opener(NoRedirect).open
     try:
         with open_request(request, timeout=20) as response:
@@ -95,6 +160,12 @@ def verify_private(token=None, chat=None, *, opener=None):
         raise TelegramError('не подтверждён личный чат Telegram')
 
 
+def _confirm_message(result, chat):
+    if (not isinstance(result, dict) or type(result.get('message_id')) is not int
+            or result['message_id'] < 1 or not _is_private_chat(result.get('chat'), chat)):
+        raise TelegramError('доставка в личный чат не подтверждена')
+
+
 def send(text, token=None, chat=None, *, opener=None):
     token, chat = credentials(token, chat)
     if not isinstance(text, str) or not text.strip():
@@ -104,26 +175,122 @@ def send(text, token=None, chat=None, *, opener=None):
     for part in chunks(text):
         result = _request('sendMessage', token,
                           {'chat_id': chat, 'text': part, 'disable_web_page_preview': True}, opener)
-        if (not isinstance(result, dict) or type(result.get('message_id')) is not int
-                or result['message_id'] < 1 or not _is_private_chat(result.get('chat'), chat)):
-            raise TelegramError('доставка в личный чат не подтверждена')
+        _confirm_message(result, chat)
         sent += 1
     return sent
 
 
-def main(argv):
-    if len(argv) != 1:
-        print('usage: telegram_report.py message.txt', file=sys.stderr)
-        return 2
-    from pathlib import Path
-    path = Path(argv[0])
-    if not path.exists():
-        print('нет файла: ' + str(path), file=sys.stderr)
-        return 2
+def send_sensitive_text(text, token=None, chat=None, *, opener=None):
+    """Send sensitive report text only to the independently approved chat."""
+    token, chat = credentials(token, chat)
+    verify_sensitive_approval(token, chat)
+    return send(text, token, chat, opener=opener)
+
+
+def _send_json_bytes(content, filename, token, chat, *, opener=None):
+    """Common multipart transport; callers validate content and approval first."""
+    verify_private(token, chat, opener=opener)
+    boundary = 'scm-' + secrets.token_hex(24)
+    marker = boundary.encode('ascii')
+    if marker in content:
+        raise TelegramError('не удалось подготовить документ')
+    body = (b'--' + marker + b'\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n'
+            + chat.encode('ascii') + b'\r\n--' + marker
+            + b'\r\nContent-Disposition: form-data; name="document"; filename="'
+            + filename.encode('ascii') + b'"\r\nContent-Type: application/json; charset=utf-8\r\n\r\n'
+            + content + b'\r\n--' + marker + b'--\r\n')
+    result = _request('sendDocument', token, body, opener, multipart_boundary=boundary)
+    _confirm_message(result, chat)
+    return 1
+
+
+def send_document(path, filename, token=None, chat=None, *, opener=None):
+    """Send only an approved, validated search export to the private chat."""
+    token, chat = credentials(token, chat)
+    # The direct Python API must not bypass the CLI's owner-approval check.
+    verify_demand_approval(token, chat)
+    sources = {'yandex-queries.json': 'yandex', 'google-queries.json': 'google'}
+    if filename not in sources:
+        raise TelegramError('недопустимое имя документа')
     try:
-        count = send(path.read_text(encoding='utf-8'))
-    except TelegramError as error:
-        print('Отчёт не отправлен или доставка не подтверждена: ' + str(error), file=sys.stderr)
+        payload = demand_exports.read(path, expected_source=sources[filename])
+        content = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        if len(content) > MAX_DOCUMENT:
+            raise TelegramError('документ слишком велик')
+    except (demand_exports.ExportError, UnicodeError, TypeError, ValueError):
+        raise TelegramError('не удалось безопасно прочитать документ') from None
+    return _send_json_bytes(content, filename, token, chat, opener=opener)
+
+
+def _valid_envelope(envelope):
+    """Accept the exact bounded encryption envelope produced by encrypt()."""
+    if (not isinstance(envelope, dict)
+            or set(envelope) != {'version', 'cipher', 'key', 'nonce', 'ciphertext'}
+            or type(envelope['version']) is not int or envelope['version'] != 1
+            or envelope['cipher'] != 'AES-256-GCM+RSA-OAEP-SHA256'):
+        return False
+    try:
+        encoded = [envelope[key] for key in ('key', 'nonce', 'ciphertext')]
+        if any(not isinstance(value, str) or len(value) > 90000 for value in encoded):
+            return False
+        decoded = [base64.b64decode(value, validate=True) for value in encoded]
+    except (ValueError, binascii.Error):
+        return False
+    key, nonce, ciphertext = decoded
+    return 384 <= len(key) <= 1024 and len(nonce) == 12 and 16 <= len(ciphertext) <= 65552
+
+
+def send_encrypted_bundle(kind, envelopes, token=None, chat=None, *, opener=None):
+    """Send only the fixed encrypted backup/report formats to an approved chat.
+
+    The envelope validator checks structure and bounds; it cannot prove that an
+    arbitrary caller really encrypted its data. Callers must use encrypt().
+    """
+    token, chat = credentials(token, chat)
+    verify_sensitive_approval(token, chat)
+    formats = {
+        'promotion_snapshot': ('promotion-snapshot-encrypted.json', {'snapshot', 'workbook'}),
+        'ga4_config_backup': ('ga4-config-backup-encrypted.json', {'backup'}),
+    }
+    if kind not in formats or not isinstance(envelopes, dict):
+        raise TelegramError('неподдерживаемый тип документа')
+    filename, required = formats[kind]
+    if set(envelopes) != required or not all(_valid_envelope(value) for value in envelopes.values()):
+        raise TelegramError('неверный формат зашифрованного документа')
+    content = json.dumps({'schema': 1, 'kind': kind, **envelopes},
+                         ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    if len(content) > MAX_SENSITIVE_BUNDLE:
+        raise TelegramError('документ слишком велик')
+    return _send_json_bytes(content, filename, token, chat, opener=opener)
+
+
+def main(argv):
+    from pathlib import Path
+    try:
+        if argv == ['--check-demand-approval']:
+            preflight_demand()
+            print('Тип личного чата и подтверждение адресата проверены; сообщение не отправлялось.')
+            return 0
+        sensitive = bool(argv and argv[0] == '--require-sensitive-approval')
+        if sensitive:
+            verify_sensitive_approval()
+            argv = argv[1:]
+        elif argv and argv[0] == '--require-demand-approval':
+            verify_demand_approval()
+            argv = argv[1:]
+        is_document = len(argv) == 3 and argv[0] == '--document'
+        if not (len(argv) == 1 or (is_document and not sensitive)):
+            print('usage: telegram_report.py [--require-demand-approval|--require-sensitive-approval] message.txt | --document file.json name.json',
+                  file=sys.stderr)
+            return 2
+        if is_document:
+            count = send_document(argv[1], argv[2])
+        else:
+            text = Path(argv[0]).read_text(encoding='utf-8')
+            count = send_sensitive_text(text) if sensitive else send(text)
+    except (TelegramError, OSError, UnicodeError):
+        # Never echo the file path or provider response into a public run log.
+        print('Отчёт не отправлен или доставка не подтверждена.', file=sys.stderr)
         return 1
     print('Подтверждено сообщений: %d' % count)
     return 0

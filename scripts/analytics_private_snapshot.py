@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
-"""Collect aggregate GA4/GSC metrics and store only an encrypted snapshot."""
-import json,math,os,re,sys
+"""Read aggregate GA4/GSC metrics and send encrypted output only to private Telegram."""
+import json,math,os,sys
 from datetime import datetime,timezone
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 from analytics_ga4_diagnostic import GOALS, PROPERTY, inventory
 from analytics_ga4_reports_diagnostic import request as ga_request
 from analytics_ga4_encrypted_backup import encrypt
-from live_seo_issue import request as gh_request
+import telegram_report
 from analytics_private_workbook import build as build_workbook
 from webmaster_after_deploy import refresh_google
 from webmaster_google_diagnostic import inspect as gsc_identity
 from webmaster_google_performance import periods
 from webmaster_readonly import GOOGLE_API, DOMAIN_PROPERTY, SITE, request_json
 
-MARKER='<!-- scm-private-promotion-snapshot:v1 -->'
 class SnapshotError(Exception):pass
 
 def collect(admin,report,webmaster,*,identify=inventory,refresh=refresh_google,ga=ga_request,gsc_identify=gsc_identity,gsc=request_json):
@@ -49,7 +48,7 @@ def collect(admin,report,webmaster,*,identify=inventory,refresh=refresh_google,g
         if not isinstance(d,list) or len(d)!=2 or any(not isinstance(x,dict) for x in d):raise SnapshotError('source dims')
         if not isinstance(v,list) or len(v)!=1 or not isinstance(v[0],dict):raise SnapshotError('source metric')
         channel=d[0].get('value');source=d[1].get('value')
-        if not isinstance(channel,str) or not isinstance(source,str) or not source.isprintable():raise SnapshotError('source value')
+        if not isinstance(channel,str) or not isinstance(source,str) or not channel.isprintable() or not source.isprintable():raise SnapshotError('source value')
         sources.append({'channel':channel[:60],'source':source[:60],'sessions':digits(v[0].get('value'))})
     if sources and totals is None:raise SnapshotError('sources without totals')
     if sources and sum(x['sessions'] for x in sources)>totals['sessions']:raise SnapshotError('source sum exceeds total')
@@ -86,31 +85,28 @@ def collect(admin,report,webmaster,*,identify=inventory,refresh=refresh_google,g
     return {'schema':1,'created_at':datetime.now(timezone.utc).isoformat(),'ga4':{'period':'28daysAgo_to_yesterday','totals':totals,'totals_metadata':metadata_flags(metadata),'events':counts,'events_metadata':metadata_flags(event_meta),
             'sources':sources,'sources_metadata':metadata_flags(src_meta)},'search_console':search}
 
-def publish(doc,repo,token,*,seal=encrypt,call=gh_request,workbook=build_workbook):
-    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo or '') or not token or '\n' in token or '\r' in token:raise SnapshotError('target')
-    base='https://api.github.com/repos/'+repo
-    meta=call(base,token)
-    if not isinstance(meta,dict) or meta.get('id')!=1102759388:raise SnapshotError('target identity')
+def prepare_encrypted(doc,*,seal=encrypt,workbook=build_workbook):
+    """Build and encrypt both parts in memory, without a GitHub publication."""
     raw=json.dumps(doc,ensure_ascii=False,separators=(',',':')).encode()
     if len(raw)>20000:raise SnapshotError('size')
     xlsx=workbook(doc)
     if not isinstance(xlsx,bytes) or not xlsx.startswith(b'PK') or len(xlsx)>32000:raise SnapshotError('workbook')
-    encrypted=seal(raw);encrypted_xlsx=seal(xlsx)
-    body=(MARKER+'\n\nEncrypted aggregate snapshot and Excel workbook; private recovery key required.\n'
-          +'\nJSON snapshot:\n```json\n'+json.dumps(encrypted,separators=(',',':'))+'\n```'
-          +'\n\nExcel workbook:\n```json\n'+json.dumps(encrypted_xlsx,separators=(',',':'))+'\n```')
-    if len(body)>60000:raise SnapshotError('encrypted output too large')
-    result=call(base+'/issues/244/comments',token,method='POST',body={'body':body})
-    if not isinstance(result,dict) or type(result.get('id')) is not int or result['id']<1:raise SnapshotError('unconfirmed')
-    return result['id']
+    return {'snapshot':seal(raw),'workbook':seal(xlsx)}
 
 def main():
-    if os.environ.get('GITHUB_EVENT_NAME') not in ('workflow_dispatch','schedule') or os.environ.get('GITHUB_REF')!='refs/heads/main' or os.environ.get('GITHUB_REPOSITORY_ID')!='1102759388':return 1
+    if (os.environ.get('GITHUB_EVENT_NAME') not in ('workflow_dispatch','schedule')
+            or os.environ.get('GITHUB_REF')!='refs/heads/main'
+            or os.environ.get('GITHUB_REPOSITORY_ID')!='1102759388'
+            or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED')!='true'):
+        print('Private snapshot blocked.',file=sys.stderr);return 1
     def creds(prefix):return [os.environ.pop(prefix+x,'') for x in ('CLIENT_ID','CLIENT_SECRET','REFRESH_TOKEN')]
-    admin=creds('SCM_GA4_');report=creds('SCM_GA4_REPORT_');webmaster=creds('SCM_WM_GOOGLE_');token=os.environ.pop('GITHUB_TOKEN','')
     try:
-        data=collect(admin,report,webmaster);identifier=publish(data,os.environ.get('GITHUB_REPOSITORY',''),token)
-        print('::notice title=Private snapshot::encrypted_snapshot_and_excel_comment_id='+str(identifier)+'; no_google_writes; restore_verification_required');return 0
+        # Ownership approval and private chat must be checked before reading data.
+        token,chat=telegram_report.preflight_sensitive()
+        admin=creds('SCM_GA4_');report=creds('SCM_GA4_REPORT_');webmaster=creds('SCM_WM_GOOGLE_')
+        encrypted=prepare_encrypted(collect(admin,report,webmaster))
+        telegram_report.send_encrypted_bundle('promotion_snapshot',encrypted,token,chat)
+        print('::notice title=Private snapshot::encrypted_delivery_confirmed; no_google_writes; restore_verification_required');return 0
     except Exception:
-        print('::error title=Private snapshot::report_or_storage_failed; no_google_writes; reconcile_before_retry',file=sys.stderr);return 1
+        print('::error title=Private snapshot::report_or_delivery_unconfirmed; no_google_writes; reconcile_before_retry',file=sys.stderr);return 1
 if __name__=='__main__':sys.exit(main())

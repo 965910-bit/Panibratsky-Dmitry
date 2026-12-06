@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Weekly Search Console performance health; public logs contain no raw metrics."""
+"""Compare Search Console periods and deliver the result privately."""
 import math
 import os
 import sys
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from urllib.parse import quote
+import telegram_report
 from webmaster_after_deploy import refresh_google
 from webmaster_google_diagnostic import inspect
 from webmaster_readonly import DOMAIN_PROPERTY, GOOGLE_API, SITE, request_json
@@ -50,14 +51,22 @@ def run(creds,*,refresh=refresh_google,identify=inspect,request=request_json,tod
             'impressions':direction(results[0]['impressions'],results[1]['impressions'])}
 
 def main():
-    if os.environ.get('GITHUB_REPOSITORY_ID')!='1102759388' or os.environ.get('GITHUB_REF')!='refs/heads/main' or os.environ.get('GITHUB_EVENT_NAME') not in ('schedule','workflow_dispatch'):
+    if (os.environ.get('GITHUB_REPOSITORY_ID')!='1102759388' or os.environ.get('GITHUB_REF')!='refs/heads/main'
+            or os.environ.get('GITHUB_EVENT_NAME') not in ('schedule','workflow_dispatch')
+            or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED')!='true'):
         print('Performance check blocked.',file=sys.stderr);return 1
-    creds=[os.environ.pop(k,'') for k in ('SCM_WM_GOOGLE_CLIENT_ID','SCM_WM_GOOGLE_CLIENT_SECRET','SCM_WM_GOOGLE_REFRESH_TOKEN')]
     try:
+        token,chat=telegram_report.preflight_sensitive()
+        creds=[os.environ.pop(k,'') for k in ('SCM_WM_GOOGLE_CLIENT_ID','SCM_WM_GOOGLE_CLIENT_SECRET','SCM_WM_GOOGLE_REFRESH_TOKEN')]
         data=run(creds)
-        # Avoid exposing private queries, pages, actual counts or property names in public logs.
-        print('::notice title=Google search performance::'+'; '.join(k+'='+v for k,v in data.items())+'; periods=28d_vs_previous_28d; final_data; no_google_writes')
+        if data['status']=='insufficient_data':
+            text='Google Поиск: недостаточно строк для сравнения; пустой ответ не доказывает нулевые показатели.'
+        else:
+            text=('Google Поиск: сравнение окончательных данных за 28 дней с предыдущими 28 днями. '
+                  'Клики: '+data['clicks']+'; показы: '+data['impressions']+'. Данные могут запаздывать.')
+        telegram_report.send_sensitive_text(text,token,chat)
+        print('::notice title=Google search performance::private_delivery_confirmed; no_google_writes')
         return 0
     except Exception:
-        print('::error title=Google search performance::report_unavailable; no_google_writes',file=sys.stderr);return 1
+        print('::error title=Google search performance::report_or_delivery_unconfirmed; no_google_writes',file=sys.stderr);return 1
 if __name__=='__main__':sys.exit(main())

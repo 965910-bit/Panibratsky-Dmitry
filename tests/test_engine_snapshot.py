@@ -1,5 +1,7 @@
-import json, sys, tempfile, unittest
+import contextlib, io, os, sys, tempfile, unittest
+from datetime import date
 from pathlib import Path
+from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import engine_snapshot as e
 
@@ -35,6 +37,13 @@ class YandexTests(unittest.TestCase):
         self.assertEqual(result['diagnostics']['NO_SITEMAPS'], 'NOT_REPORTED')
         self.assertEqual(result['diagnostics_present'], ['ERRORS_IN_SITEMAPS'])
 
+    def test_provider_exception_text_is_not_retained(self):
+        def bad(*args, **kwargs):
+            raise RuntimeError('provider-secret-token')
+        result = e.yandex_snapshot('token', request=bad)
+        self.assertEqual(result['status'], 'error')
+        self.assertNotIn('provider-secret-token', str(result))
+
     def test_unverified_host_is_an_error_not_a_crash(self):
         def bad(url, token, scheme, method='GET', body=None):
             if url.endswith('/user'):
@@ -63,7 +72,8 @@ class SitemapSourceTests(unittest.TestCase):
         text = e.summary({'generated_at': 'x',
                           'yandex': {'status': 'ok',
                                      'sitemaps': ['https://scm-news.ru/sitemap.xml'],
-                                     'sitemaps_detail': [{'last_access': '2026-10-08',
+                                     'sitemaps_detail': [{'url': 'https://scm-news.ru/sitemap.xml',
+                                                          'last_access': '2026-10-08',
                                                           'urls': 16, 'errors': 1}],
                                      'recrawl_quota_remaining': 50,
                                      'diagnostics_present': []},
@@ -103,11 +113,12 @@ class ExpiredTokenTests(unittest.TestCase):
 class GoogleTests(unittest.TestCase):
     def test_broken_google_does_not_raise(self):
         def boom(*a, **k):
-            raise RuntimeError('quota')
+            raise RuntimeError('secret-token from provider')
         result = e.google_snapshot(('a', 'b', 'c'), request=boom,
                                    refresh=lambda *a: 'token')
         self.assertEqual(result['status'], 'error')
-        self.assertIn('quota', result['error'])
+        self.assertEqual(result['error'], 'источник недоступен')
+        self.assertNotIn('secret-token', str(result))
 
     def test_sitemap_errors_are_separated(self):
         def request(url, token, scheme, query=None):
@@ -123,6 +134,32 @@ class GoogleTests(unittest.TestCase):
         self.assertEqual(result['sitemaps_with_errors'], ['bad.xml'])
         self.assertEqual(result['clicks_last_month'], 5)
 
+    def test_previous_calendar_month_is_dynamic_and_empty_row_is_unknown(self):
+        queries = []
+        def request(url, token, scheme, query=None):
+            if url.endswith('/sitemaps'):
+                return {'sitemap': [{'path': 'unknown.xml'}]}
+            if 'searchAnalytics' in url:
+                queries.append(query)
+                return {}
+            return {'siteUrl': e.DOMAIN_PROPERTY}
+        result = e.google_snapshot(('a', 'b', 'c'), request=request,
+                                   refresh=lambda *a: 'token', today=date(2027, 1, 2))
+        self.assertEqual((result['period_start'], result['period_end']), ('2026-12-01', '2026-12-31'))
+        self.assertEqual((queries[0]['startDate'], queries[0]['endDate']), ('2026-12-01', '2026-12-31'))
+        self.assertIsNone(result['clicks_last_month'])
+        self.assertEqual(result['sitemaps_unknown'], ['unknown.xml'])
+        text = e.summary(e.build({'status': 'ok'}, result))
+        self.assertIn('не доказанный ноль', text)
+        self.assertIn('состояние ошибок неизвестно', text)
+        self.assertIn('неизвестны', text)
+
+    def test_invalid_rows_do_not_become_an_empty_success(self):
+        def request(url, token, scheme, query=None):
+            return {'rows': 'bad'} if 'searchAnalytics' in url else {'siteUrl': e.DOMAIN_PROPERTY}
+        result = e.google_snapshot(('a', 'b', 'c'), request=request, refresh=lambda *a: 'token')
+        self.assertEqual(result['status'], 'error')
+
 
 class CounterTests(unittest.TestCase):
     """The first live run died on str > int. Counters are strings in the API."""
@@ -130,10 +167,11 @@ class CounterTests(unittest.TestCase):
     def test_string_counters(self):
         self.assertFalse(e._errors({'errors': '0'}))
         self.assertTrue(e._errors({'errors': '3'}))
-        self.assertFalse(e._errors({}))
+        self.assertIsNone(e._errors({}))
 
-    def test_unreadable_counter_is_an_error_not_health(self):
-        self.assertTrue(e._errors({'errors': 'n/a'}))
+    def test_unreadable_counter_is_unknown_not_health(self):
+        for value in ('n/a', '-1', True, None):
+            self.assertIsNone(e._errors({'errors': value}))
 
     def test_sitemap_lists_from_string_errors(self):
         def request(url, token, scheme, query=None):
@@ -151,13 +189,24 @@ class CounterTests(unittest.TestCase):
 
 
 class BuildTests(unittest.TestCase):
-    def test_file_is_written_and_readable(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / 'snap.json'
-            e.build(str(path), {'status': 'ok'}, {'status': 'ok'})
-            loaded = json.loads(path.read_text(encoding='utf-8'))
-            self.assertEqual(sorted(loaded), ['generated_at', 'google', 'note', 'site', 'yandex'])
-            self.assertIn('read-only', loaded['note'].lower())
+    def test_document_is_assembled_in_memory(self):
+        loaded = e.build({'status': 'ok'}, {'status': 'ok'})
+        self.assertEqual(sorted(loaded), ['generated_at', 'google', 'note', 'site', 'yandex'])
+        self.assertIn('read-only', loaded['note'].lower())
+
+    def test_summary_does_not_echo_arbitrary_provider_fields(self):
+        canonical = e.SITE + 'sitemap.xml'
+        text = e.summary({'generated_at': 'now',
+                          'yandex': {'status': 'ok', 'sitemaps': [canonical, 'provider-secret-token'],
+                                     'sitemaps_detail': [{'url': canonical, 'last_access': 'provider-secret-token',
+                                                          'urls': 'provider-secret-token', 'errors': None}],
+                                     'recrawl_quota_remaining': 'provider-secret-token',
+                                     'diagnostics_present': ['provider-secret-token']},
+                          'google': {'status': 'ok', 'sitemaps_with_errors': ['provider-secret-token'],
+                                     'sitemaps_unknown': ['provider-secret-token']}})
+        self.assertNotIn('provider-secret-token', text)
+        self.assertIn('неизвестно', text)
+        self.assertIn('1 карт', text)
 
     def test_summary_states_errors_instead_of_hiding_them(self):
         text = e.summary({'generated_at': 'now',
@@ -167,28 +216,45 @@ class BuildTests(unittest.TestCase):
         self.assertIn('quota', text)
 
 
-class PublishTests(unittest.TestCase):
-    def test_comment_carries_marker_and_no_secrets(self):
-        seen = {}
+class PrivateDeliveryTests(unittest.TestCase):
+    def env(self, tmp):
+        return {'GITHUB_EVENT_NAME': 'schedule', 'GITHUB_REF': 'refs/heads/main',
+                'GITHUB_REPOSITORY_ID': '1102759388', 'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'true',
+                'SCM_WM_YANDEX_ACCESS_TOKEN': 'ytoken', 'SCM_WM_GOOGLE_CLIENT_ID': 'id',
+                'SCM_WM_GOOGLE_CLIENT_SECRET': 'secret', 'SCM_WM_GOOGLE_REFRESH_TOKEN': 'refresh',
+                'GITHUB_STEP_SUMMARY': str(Path(tmp) / 'summary'), 'SNAPSHOT_PATH': str(Path(tmp) / 'snap')}
 
-        def call(url, token, *, method='GET', body=None):
-            seen['url'] = url
-            seen['body'] = body['body']
-            return {'id': 7}
+    def test_delivers_privately_without_report_files_or_log_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = io.StringIO()
+            yandex = {'status': 'ok', 'recrawl_quota_remaining': 987654, 'diagnostics': {}}
+            google = {'status': 'error', 'error': 'private error'}
+            with mock.patch.dict(os.environ, self.env(tmp), clear=True), \
+                    mock.patch.object(e.telegram_report, 'preflight_sensitive', return_value=('bot', 'chat')), \
+                    mock.patch.object(e, 'yandex_snapshot', return_value=yandex), \
+                    mock.patch.object(e, 'google_snapshot', return_value=google), \
+                    mock.patch.object(e.telegram_report, 'send_sensitive_text', return_value=1) as send, \
+                    contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+                self.assertEqual(e.main(), 1)  # Partial report is sent but remains a failed run.
+            self.assertIn('987654', send.call_args.args[0])
+            self.assertIn('private error', send.call_args.args[0])
+            self.assertNotIn('987654', log.getvalue())
+            self.assertNotIn('private error', log.getvalue())
+            self.assertFalse(Path(tmp, 'summary').exists())
+            self.assertFalse(Path(tmp, 'snap').exists())
 
-        doc = {'generated_at': 'now', 'site': e.SITE, 'note': 'x',
-               'yandex': {'status': 'ok', 'recrawl_quota_remaining': 50},
-               'google': {'status': 'error', 'error': 'quota'}}
-        result = e.publish(doc, 'owner/repo', 'token', call=call)
-        self.assertEqual(result, 7)
-        self.assertIn('/issues/244/comments', seen['url'])
-        self.assertTrue(seen['body'].startswith(e.MARKER))
-        self.assertIn('quota', seen['body'])
-        self.assertNotIn('token', seen['body'])
-
-    def test_missing_credentials_skip_quietly(self):
-        self.assertIsNone(e.publish({}, 'owner/repo', ''))
-        self.assertIsNone(e.publish({}, 'not a repo', 'token', call=lambda *a, **k: None))
+    def test_no_collection_without_owner_opt_in_and_preflight(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = self.env(tmp)
+            with mock.patch.dict(os.environ, {**env, 'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': ''}, clear=True), \
+                    mock.patch.object(e, 'yandex_snapshot') as yandex:
+                self.assertEqual(e.main(), 1)
+                yandex.assert_not_called()
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(e.telegram_report, 'preflight_sensitive', side_effect=ValueError('private')), \
+                    mock.patch.object(e, 'yandex_snapshot') as yandex:
+                self.assertEqual(e.main(), 1)
+                yandex.assert_not_called()
 
 
 if __name__ == '__main__':

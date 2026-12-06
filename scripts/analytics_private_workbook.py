@@ -32,8 +32,14 @@ def build(doc):
     rows_src=ga.get('sources') or []
     for row in sorted(rows_src,key=lambda x:(-x['sessions'],x['channel'],x['source'])):
         sources_sheet.append([row['channel'],row['source'],row['sessions']])
+        # Dimensions are external input. openpyxl otherwise treats a value
+        # beginning with '=' as a formula, which can execute when opened.
+        # Preserve the exact text but explicitly store it as an XLSX string.
+        for cell in sources_sheet[sources_sheet.max_row][:2]:
+            if not isinstance(cell.value, str):raise ValueError('source dimension')
+            cell.data_type='s'
     if not rows_src:sources_sheet.append(['Строк нет в ответе','',None])
-    sources_sheet.append(['Сумма строк не равна общему числу сеансов: часть трафика может попасть в «(other)» из-за пороговой фильтрации.'])
+    sources_sheet.append(['Сумма строк может отличаться от общего числа сеансов: выдача ограничена, часть трафика может попасть в «(other)» или быть отфильтрована.'])
     sources_sheet.append(['Google Поиск в GA4 — это канал Organic Search, источник google.'])
     events=book.create_sheet('Цели');events.append(['Согласованное событие','Количество в ответе'])
     for name in GOALS:events.append([name,ga['events'].get(name)])
@@ -56,6 +62,11 @@ def build(doc):
             if sh==info:sh.row_dimensions[row[0].row].height=32
     out=BytesIO();book.save(out);data=out.getvalue()
     if len(data)>32000:raise ValueError('workbook too large')
-    # Fail before encryption/publication if the generated workbook cannot be opened.
-    verify=load_workbook(BytesIO(data),read_only=True);assert verify.sheetnames==['Описание','GA4','Цели','Поиск Google'];verify.close()
+    # Fail before delivery if the generated workbook cannot be opened or is incomplete.
+    verify=load_workbook(BytesIO(data),read_only=True)
+    try:
+        if verify.sheetnames!=['Описание','GA4','Источники','Цели','Поиск Google']:
+            raise ValueError('unexpected workbook sheets')
+    finally:
+        verify.close()
     return data

@@ -4,6 +4,7 @@ import os
 import sys
 from datetime import datetime, timezone
 from urllib.parse import quote
+import telegram_report
 from webmaster_actions import api, GOOGLE_API, SITE, DOMAIN_PROPERTY, MAP
 from webmaster_after_deploy import refresh_google
 
@@ -82,20 +83,28 @@ def inspect(client_id, client_secret, refresh_token, *, refresh=refresh_google, 
 
 
 def main():
-    creds=[os.environ.pop(key,'') for key in ('SCM_WM_GOOGLE_CLIENT_ID','SCM_WM_GOOGLE_CLIENT_SECRET','SCM_WM_GOOGLE_REFRESH_TOKEN')]
+    if (os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or os.environ.get('GITHUB_REF')!='refs/heads/main'
+            or os.environ.get('GITHUB_REPOSITORY_ID')!='1102759388'
+            or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED')!='true'):
+        print('Google diagnostic blocked.',file=sys.stderr);return 1
     try:
+        token,chat=telegram_report.preflight_sensitive()
+        creds=[os.environ.pop(key,'') for key in ('SCM_WM_GOOGLE_CLIENT_ID','SCM_WM_GOOGLE_CLIENT_SECRET','SCM_WM_GOOGLE_REFRESH_TOKEN')]
         result=inspect(*creds,include_metadata=True)
-        # Deliberately expose only known classifications, never API data or credentials.
         status=result['status']
-        parts=['status='+status]
+        parts=['Google Search Console: status='+status]
         for key in ('property_type','permission','sitemap','sitemap_health'):
             if key in result:parts.append(key+'='+result[key])
-        print('::notice title=Google Search Console::'+'; '.join(parts)+'; writes=0')
         if 'metadata' in result:
             meta=result['metadata']
-            print('::notice title=Google sitemap metadata::'+'; '.join(k+'='+str(v if v is not None else 'unknown') for k,v in meta.items())+'; no_error_details_available; writes=0')
-        return 0 if status=='connected' else 1
+            parts.extend(k+'='+str(v if v is not None else 'unknown') for k,v in meta.items())
+        parts.append('Это не подтверждает индексацию; Google не изменялся.')
+        telegram_report.send_sensitive_text('; '.join(parts),token,chat)
+        if status!='connected':
+            print('::error title=Google Search Console::source_unavailable; private_notice_confirmed',file=sys.stderr);return 1
+        print('::notice title=Google Search Console::private_delivery_confirmed; writes=0')
+        return 0
     except Exception:
-        print('::error title=Google Search Console::connection_check_failed; writes=0',file=sys.stderr)
+        print('::error title=Google Search Console::report_or_delivery_unconfirmed; writes=0',file=sys.stderr)
         return 1
 if __name__=='__main__':sys.exit(main())

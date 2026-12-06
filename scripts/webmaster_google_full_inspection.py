@@ -9,6 +9,7 @@ import os
 import sys
 import urllib.request
 from collections import Counter
+import telegram_report
 from generate_sitemap import BASE, PAGES
 from webmaster_actions import DOMAIN_PROPERTY, SITE
 from webmaster_after_deploy import refresh_google
@@ -86,23 +87,28 @@ def run(creds, *, identify=inspect, refresh=refresh_google, call=request):
 
 def main():
     if (os.environ.get('GITHUB_EVENT_NAME') not in ('workflow_dispatch', 'schedule') or os.environ.get('GITHUB_REF') != 'refs/heads/main'
-            or os.environ.get('GITHUB_RUN_ATTEMPT') != '1' or os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388'):
+            or os.environ.get('GITHUB_RUN_ATTEMPT') != '1' or os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388'
+            or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED') != 'true'):
         print('Full inspection blocked.', file=sys.stderr)
         return 1
-    creds = [os.environ.pop(k, '') for k in ('SCM_WM_GOOGLE_CLIENT_ID', 'SCM_WM_GOOGLE_CLIENT_SECRET', 'SCM_WM_GOOGLE_REFRESH_TOKEN')]
     try:
+        token, chat = telegram_report.preflight_sensitive()
+        creds = [os.environ.pop(k, '') for k in ('SCM_WM_GOOGLE_CLIENT_ID', 'SCM_WM_GOOGLE_CLIENT_SECRET', 'SCM_WM_GOOGLE_REFRESH_TOKEN')]
         results = run(creds)
-        # Actions limits annotations per step; batch rows so every result is retrievable.
-        for offset in range(0, len(results), 10):
-            batch = results[offset:offset + 10]
-            rows = ['; '.join(f'{key}={value}' for key, value in row.items()) for row in batch]
-            print('::notice title=Google sitemap URLs::' + '%0A'.join(rows))
         counts = Counter(r['coverage'] for r in results)
-        summary = ','.join(f'{k}:{v}' for k, v in sorted(counts.items()))
-        print(f'::notice title=Google full inspection::checked={len(results)}; total={len(URLS)}; coverage={summary}; indexing_requests=0')
-        return 0 if len(results) == len(URLS) else 1
+        summary = ', '.join(f'{k}: {v}' for k, v in sorted(counts.items())) or 'нет данных'
+        rows = ['; '.join(f'{key}={value}' for key, value in row.items()) for row in results]
+        text = (f'Google: проверка индексированной версии, не live-тест; проверено {len(results)} из {len(URLS)}.\n'
+                f'Состояния: {summary}. Непроверенные адреса неизвестны. Индексация не запрашивалась.\n'
+                + '\n'.join(rows))
+        telegram_report.send_sensitive_text(text, token, chat)
+        if len(results) != len(URLS):
+            print('::error title=Google full inspection::partial_private_report; indexing_requests=0', file=sys.stderr)
+            return 1
+        print('::notice title=Google full inspection::private_delivery_confirmed; indexing_requests=0')
+        return 0
     except Exception:
-        print('::error title=Google full inspection::inspection_unavailable; indexing_requests=0', file=sys.stderr)
+        print('::error title=Google full inspection::report_or_delivery_unconfirmed; indexing_requests=0', file=sys.stderr)
         return 1
 
 

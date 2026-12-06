@@ -4,6 +4,7 @@ import math
 import os
 import sys
 from urllib.parse import quote
+import telegram_report
 from generate_sitemap import BASE, PAGES
 from webmaster_after_deploy import refresh_google
 from webmaster_google_diagnostic import inspect
@@ -47,19 +48,22 @@ def collect(creds, *, identity=inspect, refresh=refresh_google, fetch=request_js
 
 def main():
     if (os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch' or os.environ.get('GITHUB_REF') != 'refs/heads/main'
-            or os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388'):
+            or os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388'
+            or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED') != 'true'):
         print('Report blocked.', file=sys.stderr); return 1
-    creds = [os.environ.pop(k, '') for k in ('SCM_WM_GOOGLE_CLIENT_ID', 'SCM_WM_GOOGLE_CLIENT_SECRET', 'SCM_WM_GOOGLE_REFRESH_TOKEN')]
     try:
+        token, chat = telegram_report.preflight_sensitive()
+        creds = [os.environ.pop(k, '') for k in ('SCM_WM_GOOGLE_CLIENT_ID', 'SCM_WM_GOOGLE_CLIENT_SECRET', 'SCM_WM_GOOGLE_REFRESH_TOKEN')]
         rows = collect(creds)
-        # Google may omit rows: absence is unknown, not zero. Expose no query or actual metrics.
-        lines = [f'{url}; {state}' for url, state in rows.items()]
-        for pos in range(0, len(lines), 10):
-            print('::notice title=Search page triage::' + '%0A'.join(lines[pos:pos+10]))
-        print(f'::notice title=Search page summary::matched={len(rows)}; total={len(URLS)}; omitted=unknown; period=28_days_final; writes=0')
+        # A missing row is unknown, never evidence of zero impressions.
+        lines = ['Google Поиск: предварительная оценка страниц за 28 дней; это не доказательство ошибки.',
+                 f'Совпало строк с картой сайта: {len(rows)} из {len(URLS)}. Отсутствующие строки неизвестны.']
+        lines.extend(f'{url}; {state}' for url, state in rows.items())
+        telegram_report.send_sensitive_text('\n'.join(lines), token, chat)
+        print('::notice title=Search page triage::private_delivery_confirmed; writes=0')
         return 0
     except Exception:
-        print('::error title=Search page triage::unavailable; writes=0', file=sys.stderr); return 1
+        print('::error title=Search page triage::report_or_delivery_unconfirmed; writes=0', file=sys.stderr); return 1
 
 
 if __name__ == '__main__':

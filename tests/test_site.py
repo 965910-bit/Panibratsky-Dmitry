@@ -182,6 +182,9 @@ class SiteTests(unittest.TestCase):
         self.assertNotIn('cdn.jsdelivr.net/npm/chart.js', page)
         # The asset retains its legacy filename; its header must match the pinned package.
         self.assertIn(f'Chart.js v{version}', (ROOT / 'js/vendor/chart.umd-4.6.1.js').read_text(encoding='utf-8')[:200])
+        readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+        self.assertIn(f'Chart.js {version} (MIT)', readme)
+        self.assertIn('Историческое имя файла `chart.umd-4.6.1.js`', readme)
         self.assertIn('MIT License', (ROOT / 'js/vendor/chartjs-LICENSE.md').read_text(encoding='utf-8'))
         workflow = (ROOT / '.github/workflows/site-tests.yml').read_text(encoding='utf-8')
         self.assertIn('npm ci --ignore-scripts', workflow)

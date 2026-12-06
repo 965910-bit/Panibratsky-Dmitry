@@ -5,21 +5,15 @@ import os
 import sys
 import urllib.error
 import urllib.request
+import telegram_report
 from webmaster_actions import SITE, DOMAIN_PROPERTY, GOOGLE_API
 from webmaster_google_diagnostic import inspect
 from webmaster_after_deploy import refresh_google
 from webmaster_readonly import NoRedirect
-from live_seo_issue import sync
 
 ENDPOINT='https://searchconsole.googleapis.com/v1/urlInspection/index:inspect'
 URLS=(SITE, SITE+'wiki.html', SITE+'scm-metrics.html', SITE+'scm-knowledge.html', SITE+'scm-academy.html')
-TITLE='Google Search Console: страницы из контрольной выборки не в индексе'
 NOT_INDEXED_COVERAGE=frozenset({'URL is unknown to Google','Discovered - currently not indexed','Crawled - currently not indexed'})
-BODY=('<!-- scm-google-index-sample-alert:v1 -->\n\n'
-      'Google сообщает, что одна или несколько страниц контрольной выборки не индексируются '
-      'или ему неизвестны. Это данные об индексированной версии, не live-проверка; '
-      'причины могут отличаться. Проверка не запрашивает индексацию.\n\n'
-      'Запуск: {run}\n\nЗадача закрывается только при успешной проверке всех пяти страниц выборки.\n')
 
 class InspectionError(Exception): pass
 
@@ -62,37 +56,36 @@ def inspect_pages(creds,*,diagnostic=inspect,refresh=refresh_google,call=request
     return pages
 
 
-def sync_sample_alert(pages,repo,run_id,github_token,*,alert=sync):
-    # A failed/unknown request must never close an existing alert.
+def sample_status(pages):
+    """Classify the returned sample without treating incomplete results as healthy."""
     if (not isinstance(pages,list) or len(pages)>len(URLS) or
         any(not isinstance(x,dict) or x.get('url')!=URLS[i] for i,x in enumerate(pages))):
         raise InspectionError('invalid sample')
     if any(x.get('verdict')=='FAIL' or x.get('coverage') in NOT_INDEXED_COVERAGE for x in pages):
-        outcome='failure'
-    elif len(pages)==len(URLS) and all(x.get('verdict')=='PASS' for x in pages):
-        outcome='success'
-    else:
-        return 'unknown'
-    return alert(repo,run_id,github_token,outcome,title=TITLE,body_template=BODY)
+        return 'attention'
+    if len(pages)==len(URLS) and all(x.get('verdict')=='PASS' for x in pages):
+        return 'complete'
+    return 'unknown'
 
 
 def main():
     if (os.environ.get('GITHUB_EVENT_NAME') not in ('workflow_dispatch','schedule') or os.environ.get('GITHUB_REF')!='refs/heads/main' or
-        os.environ.get('GITHUB_RUN_ATTEMPT')!='1' or os.environ.get('GITHUB_REPOSITORY_ID')!='1102759388'):
+        os.environ.get('GITHUB_RUN_ATTEMPT')!='1' or os.environ.get('GITHUB_REPOSITORY_ID')!='1102759388' or
+        os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED')!='true'):
         print('Inspection blocked.',file=sys.stderr);return 1
-    creds=[os.environ.pop(k,'') for k in ('SCM_WM_GOOGLE_CLIENT_ID','SCM_WM_GOOGLE_CLIENT_SECRET','SCM_WM_GOOGLE_REFRESH_TOKEN')]
-    github_token=os.environ.pop('GITHUB_TOKEN','')
     try:
+        token,chat=telegram_report.preflight_sensitive()
+        creds=[os.environ.pop(k,'') for k in ('SCM_WM_GOOGLE_CLIENT_ID','SCM_WM_GOOGLE_CLIENT_SECRET','SCM_WM_GOOGLE_REFRESH_TOKEN')]
         pages=inspect_pages(creds)
-        for item in pages:
-            print(json.dumps(item,ensure_ascii=True))
-            # Coverage is already ASCII/control-checked. Escape percent for the
-            # Actions command parser so provider text cannot create commands.
-            coverage=item['coverage'].replace('%','%25')
-            print('::notice title=Google indexed page::'+item['url']+'; verdict='+item['verdict']+'; coverage='+coverage)
-        alert=sync_sample_alert(pages,os.environ.get('GITHUB_REPOSITORY',''),os.environ.get('GITHUB_RUN_ID',''),github_token)
-        print('::notice title=Google URL inspection::checked='+str(len(pages))+'; unknown='+str(sum(x['verdict']=='UNKNOWN' for x in pages))+'; alert='+alert+'; indexing_requests=0')
-        return 0 if len(pages)==len(URLS) and all(x['verdict']!='UNKNOWN' for x in pages) else 1
+        status=sample_status(pages)
+        lines=[f'Google: проверена индексированная версия {len(pages)} из {len(URLS)} контрольных адресов; статус {status}.',
+               'Это не live-проверка; непроверенные адреса неизвестны. Запрос индексации не выполнялся.']
+        lines.extend(item['url']+'; verdict='+item['verdict']+'; coverage='+item['coverage'] for item in pages)
+        telegram_report.send_sensitive_text('\n'.join(lines),token,chat)
+        if status!='complete':
+            print('::error title=Google URL inspection::private_report_requires_review; indexing_requests=0',file=sys.stderr);return 1
+        print('::notice title=Google URL inspection::private_delivery_confirmed; indexing_requests=0')
+        return 0
     except Exception:
-        print('::error title=Google URL inspection::inspection_unavailable; indexing_requests=0',file=sys.stderr);return 1
+        print('::error title=Google URL inspection::report_or_delivery_unconfirmed; indexing_requests=0',file=sys.stderr);return 1
 if __name__=='__main__':sys.exit(main())
