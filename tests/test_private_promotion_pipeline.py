@@ -15,6 +15,7 @@ import analytics_ga4_encrypted_backup as crypto
 import analytics_private_snapshot as snapshot
 import recover_private_report as recover
 import telegram_report as telegram
+from recipient_fixture import synthetic_policy
 
 try:
     from cryptography.hazmat.primitives import hashes, serialization
@@ -75,7 +76,8 @@ class Tests(unittest.TestCase):
             public_key.write_bytes(public_pem)
             encrypted = snapshot.prepare_encrypted(doc, seal=lambda raw: crypto.encrypt(raw, public_key))
         transport = FakeTelegram()
-        with mock.patch.dict(os.environ, {'PRIVATE_REPORT_APPROVED_CHAT_ID': CHAT}, clear=True), \
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(telegram.report_recipient, 'POLICY', synthetic_policy(TOKEN, CHAT)), \
                 mock.patch('urllib.request.build_opener', side_effect=AssertionError('real network forbidden')):
             self.assertEqual(telegram.send_encrypted_bundle('promotion_snapshot', encrypted,
                                                            TOKEN, CHAT, opener=transport), 1)

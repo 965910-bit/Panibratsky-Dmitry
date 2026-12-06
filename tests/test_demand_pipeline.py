@@ -15,6 +15,7 @@ import telegram_report as telegram
 import webmaster_google_queries as google
 import weekly_demand_report as weekly
 import yandex_queries as yandex
+from recipient_fixture import synthetic_policy
 
 TOKEN = '12345:EXAMPLE_token'
 CHAT = '123456789'
@@ -56,14 +57,14 @@ class PipelineTests(unittest.TestCase):
                    'SCM_WM_YANDEX_ACCESS_TOKEN': 'secret-token',
                    'SCM_WM_GOOGLE_CLIENT_ID': 'id', 'SCM_WM_GOOGLE_CLIENT_SECRET': 'secret-token',
                    'SCM_WM_GOOGLE_REFRESH_TOKEN': 'refresh',
-                   'TELEGRAM_REPORT_BOT_TOKEN': TOKEN, 'TELEGRAM_REPORT_CHAT_ID': CHAT,
-                   'DEMAND_REPORT_APPROVED_CHAT_ID': CHAT}
+                   'TELEGRAM_REPORT_BOT_TOKEN': TOKEN, 'TELEGRAM_REPORT_CHAT_ID': CHAT}
             log = io.StringIO()
             phrase = 'private-query-xyz'
             transport = FakeTelegram()
             send = telegram.send
             send_document = telegram.send_document
             with patch.dict(os.environ, env, clear=True), \
+                    patch.object(telegram.report_recipient, 'POLICY', synthetic_policy(TOKEN, CHAT)), \
                     patch.object(yandex, 'OUT', str(y_path)), patch.object(google, 'OUT', str(g_path)), \
                     patch.object(yandex, 'fetch', return_value=([(phrase, 5)], META)), \
                     patch.object(google, 'fetch', side_effect=RuntimeError('secret-token ' + phrase)), \

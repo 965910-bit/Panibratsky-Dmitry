@@ -135,7 +135,7 @@ class AuditTests(unittest.TestCase):
 class MainTests(unittest.TestCase):
     def test_preflight_failure_prevents_all_collection_and_writes(self):
         with mock.patch.dict(os.environ, ENV, clear=True), \
-                mock.patch.object(a.telegram_report, 'preflight_sensitive', side_effect=RuntimeError('secret-token')), \
+                mock.patch.object(a.telegram_report, 'preflight_existing_provider_action', side_effect=RuntimeError('secret-token')), \
                 mock.patch.object(a, 'audit') as audit, contextlib.redirect_stderr(io.StringIO()) as log:
             self.assertEqual(a.main(), 1)
             audit.assert_not_called()
@@ -143,7 +143,7 @@ class MainTests(unittest.TestCase):
 
     def test_result_is_only_sent_privately_and_failed_delivery_is_not_retried(self):
         with mock.patch.dict(os.environ, ENV, clear=True), \
-                mock.patch.object(a.telegram_report, 'preflight_sensitive', return_value=('bot', 'chat')), \
+                mock.patch.object(a.telegram_report, 'preflight_existing_provider_action', return_value=('bot', 'chat')), \
                 mock.patch.object(a, 'audit', return_value=('private result', True)) as audit, \
                 mock.patch.object(a.telegram_report, 'send_sensitive_text', side_effect=RuntimeError('secret-token')) as send, \
                 contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:

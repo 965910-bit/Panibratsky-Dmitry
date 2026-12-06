@@ -5,12 +5,10 @@ This is an explicit manual test, not an analytics or search report. It never
 prints credentials or provider responses. An error after sending is ambiguous:
 reconcile with the recipient before any new test; never automatically retry.
 """
-import hashlib
-import hmac
 import os
-import re
 import sys
 
+import report_recipient
 import telegram_report
 
 REPOSITORY_ID = '1102759388'
@@ -20,10 +18,7 @@ MESSAGE = 'SCM News: проверка связи. Это тестовое соо
 def recipient_binding(token, chat, run_id):
     """A run-specific, keyed commitment; never publish the ID or token itself."""
     token, chat = telegram_report.credentials(token, chat)
-    if not isinstance(run_id, str) or not re.fullmatch(r'[1-9][0-9]{0,19}', run_id):
-        raise ValueError('invalid run identity')
-    message = b'scm-private-recipient-test-v1\0' + run_id.encode('ascii') + b'\0' + chat.encode('ascii')
-    return hmac.new(token.encode('utf-8'), message, hashlib.sha256).hexdigest()
+    return report_recipient.recipient_binding(token, chat, run_id)
 
 
 def main():

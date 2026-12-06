@@ -12,6 +12,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import existing_configuration_diagnostic as diagnostic
+from recipient_fixture import synthetic_policy
 
 TOKEN = '12345:EXAMPLE_report_token'
 CHAT = '123456789'
@@ -24,7 +25,6 @@ def env():
     return {'GITHUB_REPOSITORY_ID': diagnostic.REPOSITORY_ID, 'GITHUB_REPOSITORY': REPOSITORY,
             'GITHUB_REF': 'refs/heads/main', 'GITHUB_EVENT_NAME': 'workflow_dispatch',
             'TELEGRAM_REPORT_BOT_TOKEN': TOKEN, 'TELEGRAM_REPORT_CHAT_ID': CHAT,
-            'PRIVATE_REPORT_APPROVED_CHAT_ID': CHAT, 'DEMAND_REPORT_APPROVED_CHAT_ID': CHAT,
             'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'true', 'SCM_DEMAND_REPORTS_OWNER_CONFIRMED': 'true',
             'SCM_WEBMASTER_AUTOMATION': '1', 'SCM_PUBLICATION_APP_ID': APP_ID,
             'SCM_PUBLICATION_APP_PRIVATE_KEY': KEY}
@@ -35,31 +35,39 @@ def installation(permissions):
 
 
 class ExistingConfigurationTests(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.object(diagnostic.telegram_report.report_recipient, 'POLICY', synthetic_policy(TOKEN, CHAT))
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_config_classifies_approval_and_flag_separately_without_network(self):
         with mock.patch.object(diagnostic.telegram_report, 'verify_private') as verify, \
                 mock.patch.object(diagnostic.telegram_report, 'send') as send:
             state = diagnostic.report_configuration(env())
         self.assertEqual(state, {'report_pair': 'configured', 'private_approval': 'matches',
-                                 'private_flag': 'enabled', 'demand_approval': 'matches',
-                                 'demand_flag': 'enabled', 'webmaster_automation': 'enabled'})
+                                 'private_pause': 'not_paused', 'demand_approval': 'matches',
+                                 'demand_pause': 'not_paused', 'webmaster_automation': 'enabled'})
         verify.assert_not_called()
         send.assert_not_called()
         self.assertNotIn(TOKEN, str(state))
         self.assertNotIn(CHAT, str(state))
 
-    def test_missing_malformed_different_and_inactive_are_not_conflated(self):
-        for value, result in [('', 'not_available'), ('-10', 'invalid_or_uncomparable'),
-                              ('123456788', 'different'), (CHAT, 'matches')]:
-            with self.subTest(value=value):
-                data = {**env(), 'PRIVATE_REPORT_APPROVED_CHAT_ID': value,
-                        'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'false'}
-                state = diagnostic.report_configuration(data)
-                self.assertEqual(state['private_approval'], result)
-                self.assertEqual(state['private_flag'], 'not_enabled')
-                self.assertEqual(state['demand_approval'], 'matches')
+    def test_binding_and_independent_pauses_are_classified_separately(self):
+        state = diagnostic.report_configuration({**env(), 'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'false'})
+        self.assertEqual(state['private_approval'], 'matches')
+        self.assertEqual(state['private_pause'], 'paused')
+        self.assertEqual(state['demand_approval'], 'matches')
+        self.assertEqual(state['demand_pause'], 'not_paused')
+        for changes in ({'TELEGRAM_REPORT_CHAT_ID': '123456788'},
+                        {'TELEGRAM_REPORT_BOT_TOKEN': '12345:OTHER_token'}):
+            with self.subTest(changes=changes):
+                state = diagnostic.report_configuration({**env(), **changes})
+                self.assertEqual(state['report_pair'], 'configured')
+                self.assertEqual(state['private_approval'], 'blocked')
+                self.assertEqual(state['demand_approval'], 'blocked')
         state = diagnostic.report_configuration({**env(), 'TELEGRAM_REPORT_CHAT_ID': '@not-private'})
         self.assertEqual(state['report_pair'], 'missing_or_invalid')
-        self.assertEqual(state['private_approval'], 'invalid_or_uncomparable')
+        self.assertEqual(state['private_approval'], 'blocked')
 
     def test_actual_installation_grants_are_classified_not_modified(self):
         sign = mock.Mock(return_value='signed-jwt')
@@ -120,15 +128,15 @@ class ExistingConfigurationTests(unittest.TestCase):
 
     def test_main_logs_only_fixed_categories_and_never_sends(self):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.dict(os.environ, {**env(), 'PRIVATE_REPORT_APPROVED_CHAT_ID': ''}, clear=True), \
+        with mock.patch.dict(os.environ, {**env(), 'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'false'}, clear=True), \
                 mock.patch.object(diagnostic, '_installation') as unused, \
                 mock.patch.object(diagnostic, 'app_permissions', return_value={
                     'app': 'confirmed', 'secrets_permission': 'not_listed', 'variables_permission': 'not_listed'}), \
                 mock.patch.object(diagnostic.telegram_report, 'send') as send, \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             self.assertEqual(diagnostic.main(), 0)
-        self.assertIn('private_approval=not_available', out.getvalue())
-        self.assertIn('private_flag=enabled', out.getvalue())
+        self.assertIn('private_approval=matches', out.getvalue())
+        self.assertIn('private_pause=paused', out.getvalue())
         self.assertIn('ownership_and_delivery_not_tested', out.getvalue())
         for value in (TOKEN, CHAT, KEY, APP_ID):
             self.assertNotIn(value, out.getvalue() + err.getvalue())

@@ -79,7 +79,7 @@ def main(argv=None):
         print('Yandex recrawl blocked.', file=sys.stderr)
         return 1
     try:
-        bot, chat = telegram_report.preflight_sensitive()
+        bot, chat = telegram_report.preflight_existing_provider_action()
     except Exception:
         print('::error title=Yandex recrawl::private_preflight_failed; writes=0', file=sys.stderr)
         return 1

@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import demand_exports
 from demand_paths import data_path
 import telegram_report as t
+from recipient_fixture import synthetic_policy
 
 TOKEN = '12345:EXAMPLE_token'
 CHAT = '123456789'
@@ -53,6 +54,11 @@ class FakeTelegram:
 
 
 class SendTests(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.object(t.report_recipient, 'POLICY', synthetic_policy(TOKEN, CHAT))
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_message_is_plain_text_and_preflight_precedes_send(self):
         transport = FakeTelegram()
         self.assertEqual(t.send('склад <b>и</b> & прочее', token=TOKEN, chat=CHAT, opener=transport), 1)
@@ -157,7 +163,7 @@ class SendTests(unittest.TestCase):
         csv = Path(tmp) / 'queries.csv'
         return demand_exports.write(csv, source, rows or [('склад', 5)], metadata)
 
-    @mock.patch.dict(os.environ, {'DEMAND_REPORT_APPROVED_CHAT_ID': CHAT})
+    @mock.patch.dict(os.environ, {'SCM_DEMAND_REPORTS_OWNER_CONFIRMED': 'true'}, clear=True)
     def test_document_is_verified_and_sent_as_private_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = self.make_export(tmp, rows=[('=1+1, склад\nчасть', 5)])
@@ -174,7 +180,7 @@ class SendTests(unittest.TestCase):
             self.assertNotIn(TOKEN.encode(), call['body'])
             self.assertIn(CHAT.encode(), call['body'])
 
-    @mock.patch.dict(os.environ, {'DEMAND_REPORT_APPROVED_CHAT_ID': CHAT})
+    @mock.patch.dict(os.environ, {'SCM_DEMAND_REPORTS_OWNER_CONFIRMED': 'true'}, clear=True)
     def test_document_rejects_non_private_chats_and_unsafe_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = self.make_export(tmp)
@@ -200,28 +206,34 @@ class SendTests(unittest.TestCase):
     def test_direct_document_call_requires_owner_approval_before_read_or_network(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = self.make_export(tmp)
-            for approved in ('', '123456788', '-100123', '@channel'):
+            cases = [({'SCM_DEMAND_REPORTS_OWNER_CONFIRMED': 'false'}, TOKEN, CHAT),
+                     ({}, '12345:OTHER_token', CHAT), ({}, TOKEN, '123456788'),
+                     ({'DEMAND_REPORT_APPROVED_CHAT_ID': CHAT}, TOKEN, '@channel')]
+            for env, token, chat in cases:
                 transport = FakeTelegram()
-                with self.subTest(approved=approved), \
-                        mock.patch.dict(os.environ, {'DEMAND_REPORT_APPROVED_CHAT_ID': approved}, clear=True), \
+                with self.subTest(env=env, token=token, chat=chat), \
+                        mock.patch.dict(os.environ, env, clear=True), \
                         mock.patch.object(demand_exports, 'read') as read:
                     with self.assertRaises(t.TelegramError):
-                        t.send_document(path, 'yandex-queries.json', token=TOKEN, chat=CHAT, opener=transport)
+                        t.send_document(path, 'yandex-queries.json', token=token, chat=chat, opener=transport)
                     read.assert_not_called()
                     self.assertEqual(transport.calls, [])
 
-    def test_demand_requires_explicit_approval_for_the_same_chat(self):
+    def test_demand_requires_its_recorded_approval_and_tested_pair(self):
         env = {'TELEGRAM_REPORT_BOT_TOKEN': TOKEN, 'TELEGRAM_REPORT_CHAT_ID': CHAT}
+        bad = [{'SCM_DEMAND_REPORTS_OWNER_CONFIRMED': 'false'},
+               {'TELEGRAM_REPORT_CHAT_ID': '123456788'},
+               {'TELEGRAM_REPORT_BOT_TOKEN': '12345:OTHER_token'}]
         with tempfile.TemporaryDirectory() as tmp:
             message = Path(tmp) / 'report.txt'
             message.write_text('private report', encoding='utf-8')
-            for approved in ('', '123456788', '-100123', '@channel'):
-                with self.subTest(approved=approved), \
-                        mock.patch.dict(os.environ, {**env, 'DEMAND_REPORT_APPROVED_CHAT_ID': approved}, clear=True), \
+            for changes in bad:
+                with self.subTest(changes=changes), \
+                        mock.patch.dict(os.environ, {**env, **changes}, clear=True), \
                         mock.patch.object(t, 'send') as send:
                     self.assertEqual(t.main(['--require-demand-approval', str(message)]), 1)
                     send.assert_not_called()
-            with mock.patch.dict(os.environ, {**env, 'DEMAND_REPORT_APPROVED_CHAT_ID': CHAT}, clear=True), \
+            with mock.patch.dict(os.environ, env, clear=True), \
                     mock.patch.object(t, 'send', return_value=1) as send, \
                     mock.patch.object(t, 'verify_private') as verify:
                 self.assertEqual(t.main(['--check-demand-approval']), 0)
@@ -231,7 +243,7 @@ class SendTests(unittest.TestCase):
                 send.assert_called_once_with('private report')
 
     def test_demand_preflight_checks_private_chat_before_collection(self):
-        with mock.patch.dict(os.environ, {'DEMAND_REPORT_APPROVED_CHAT_ID': CHAT}, clear=True):
+        with mock.patch.dict(os.environ, {}, clear=True):
             for kind in ('channel', 'group', 'supergroup'):
                 transport = FakeTelegram(kind=kind)
                 with self.subTest(kind=kind), self.assertRaises(t.TelegramError):
@@ -242,16 +254,17 @@ class SendTests(unittest.TestCase):
             self.assertEqual([c['url'].rsplit('/', 1)[-1] for c in transport.calls], ['getChat'])
 
     def test_sensitive_preflight_and_send_require_approved_private_chat(self):
-        for approved in ('', '123456788', '@channel'):
+        cases = [({'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'false'}, TOKEN, CHAT),
+                 ({}, '12345:OTHER_token', CHAT), ({}, TOKEN, '123456788')]
+        for env, token, chat in cases:
             transport = FakeTelegram()
-            with self.subTest(approved=approved), mock.patch.dict(
-                    os.environ, {'PRIVATE_REPORT_APPROVED_CHAT_ID': approved}, clear=True):
+            with self.subTest(env=env, token=token, chat=chat), mock.patch.dict(os.environ, env, clear=True):
                 with self.assertRaises(t.TelegramError):
-                    t.preflight_sensitive(TOKEN, CHAT, opener=transport)
+                    t.preflight_sensitive(token, chat, opener=transport)
                 with self.assertRaises(t.TelegramError):
-                    t.send_sensitive_text('private', TOKEN, CHAT, opener=transport)
+                    t.send_sensitive_text('private', token, chat, opener=transport)
                 self.assertEqual(transport.calls, [])
-        with mock.patch.dict(os.environ, {'PRIVATE_REPORT_APPROVED_CHAT_ID': CHAT}, clear=True):
+        with mock.patch.dict(os.environ, {}, clear=True):
             transport = FakeTelegram(kind='channel')
             with self.assertRaises(t.TelegramError):
                 t.send_sensitive_text('private', TOKEN, CHAT, opener=transport)
@@ -262,16 +275,36 @@ class SendTests(unittest.TestCase):
             self.assertEqual([c['url'].rsplit('/', 1)[-1] for c in transport.calls],
                              ['getChat', 'getChat', 'sendMessage'])
 
+    def test_report_consent_alone_does_not_unblock_existing_provider_writes(self):
+        cases = [{}, {'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'true'},
+                 {'PRIVATE_REPORT_APPROVED_CHAT_ID': CHAT},
+                 {'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'false', 'PRIVATE_REPORT_APPROVED_CHAT_ID': CHAT},
+                 {'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'true', 'PRIVATE_REPORT_APPROVED_CHAT_ID': '123456788'}]
+        for env in cases:
+            transport = FakeTelegram()
+            with self.subTest(env=env), mock.patch.dict(os.environ, env, clear=True):
+                with self.assertRaises(t.TelegramError):
+                    t.preflight_existing_provider_action(TOKEN, CHAT, opener=transport)
+                self.assertEqual(transport.calls, [])
+        env = {'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'true', 'PRIVATE_REPORT_APPROVED_CHAT_ID': CHAT}
+        with mock.patch.dict(os.environ, env, clear=True):
+            transport = FakeTelegram()
+            with self.assertRaises(t.TelegramError):
+                t.preflight_existing_provider_action('12345:OTHER_token', CHAT, opener=transport)
+            self.assertEqual(transport.calls, [])
+            self.assertEqual(t.preflight_existing_provider_action(TOKEN, CHAT, opener=transport), (TOKEN, CHAT))
+            self.assertEqual([c['url'].rsplit('/', 1)[-1] for c in transport.calls], ['getChat'])
+
     def test_sensitive_cli_checks_approval_before_read_and_send(self):
         env = {'TELEGRAM_REPORT_BOT_TOKEN': TOKEN, 'TELEGRAM_REPORT_CHAT_ID': CHAT}
         with tempfile.TemporaryDirectory() as tmp:
             message = Path(tmp) / 'private.txt'
             message.write_text('private text', encoding='utf-8')
-            with mock.patch.dict(os.environ, env, clear=True), \
+            with mock.patch.dict(os.environ, {**env, 'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'false'}, clear=True), \
                     mock.patch.object(t, 'send_sensitive_text') as send:
                 self.assertEqual(t.main(['--require-sensitive-approval', str(message)]), 1)
                 send.assert_not_called()
-            with mock.patch.dict(os.environ, {**env, 'PRIVATE_REPORT_APPROVED_CHAT_ID': CHAT}, clear=True), \
+            with mock.patch.dict(os.environ, env, clear=True), \
                     mock.patch.object(t, 'send_sensitive_text', return_value=1) as send:
                 self.assertEqual(t.main(['--require-sensitive-approval', str(message)]), 0)
                 send.assert_called_once_with('private text')
@@ -285,11 +318,11 @@ class SendTests(unittest.TestCase):
                     'ciphertext': encode(b'c' * 32)}
         bundle = {'snapshot': envelope, 'workbook': envelope}
         transport = FakeTelegram()
-        with mock.patch.dict(os.environ, {}, clear=True):
+        with mock.patch.dict(os.environ, {'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'false'}, clear=True):
             with self.assertRaises(t.TelegramError):
                 t.send_encrypted_bundle('promotion_snapshot', bundle, TOKEN, CHAT, opener=transport)
         self.assertEqual(transport.calls, [])
-        with mock.patch.dict(os.environ, {'PRIVATE_REPORT_APPROVED_CHAT_ID': CHAT}, clear=True):
+        with mock.patch.dict(os.environ, {}, clear=True):
             for kind, invalid in [('other', bundle), ('promotion_snapshot', {'snapshot': envelope}),
                                   ('promotion_snapshot', {'snapshot': {'plaintext': 'private'}, 'workbook': envelope}),
                                   ('ga4_config_backup', {'backup': dict(envelope, nonce='garbage')})]:
