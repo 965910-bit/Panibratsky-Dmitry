@@ -1,15 +1,19 @@
+import json
 import re
 from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / 'css/vendor/font-awesome-6.4.0'
-PACKAGE = ROOT / 'node_modules/@fortawesome/fontawesome-free'
+# The deployed v6 assets are verified against a pinned npm alias, independently
+# of the separately updated Font Awesome dependency.
+PACKAGE = ROOT / 'node_modules/fontawesome-vendor'
 
 
 class FontAwesomeTests(unittest.TestCase):
     @unittest.skipUnless(PACKAGE.is_dir(), "npm dependencies not installed; site CI verifies vendor bytes")
     def test_vendor_matches_locked_npm_distribution(self):
+        self.assertEqual(json.loads((PACKAGE / 'package.json').read_text(encoding='utf-8'))['version'], '6.4.0')
         files = ['css/all.min.css', 'LICENSE.txt']
         css = (VENDOR / files[0]).read_text(encoding='utf-8')
         fonts = sorted(set(re.findall(r'url\(\.\./webfonts/([a-z0-9.-]+)\)', css)))
