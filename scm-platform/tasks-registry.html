@@ -10,6 +10,8 @@
     <link rel="stylesheet" href="scm-style.css">
     <script src="scm-common.js"></script>
     <style>
+        /* Let the flex item shrink so the table scrolls inside its container. */
+        .main-content { min-width: 0; }
         .registry-header {
             display: flex;
             justify-content: space-between;
@@ -194,7 +196,7 @@
             <button id="resetFiltersBtn">Сбросить</button>
         </div>
 
-        <div style="overflow-x: auto;">
+        <div style="overflow-x: auto;" role="region" aria-label="Таблица поручений: горизонтальная прокрутка" tabindex="0">
             <table class="tasks-table" id="tasksTable">
                 <thead>
                     <tr><th>ID</th><th>Содержание</th><th>Ответственный</th><th>Срок</th><th>Приоритет</th><th>Статус</th><th>Контролёр</th><th>Факт выполнения</th><th>Связь с совещанием</th><th>Категория</th><th>Действия</th>
