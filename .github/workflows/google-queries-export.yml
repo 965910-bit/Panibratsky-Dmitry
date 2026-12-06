@@ -2,13 +2,12 @@ name: Google queries export
 on:
   workflow_dispatch:
   schedule:
-    # Monthly, after the inspection run, so the coverage report has fresh demand.
     - cron: '13 6 2 * *'
 permissions:
   contents: read
 jobs:
   export:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -18,24 +17,57 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Collect the queries Google showed the site for
+      - name: Check the owner's approved destination without sending
         env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+          DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
+        run: python scripts/telegram_report.py --check-demand-approval
+      - name: Clear temporary outputs for this run
+        id: clean
+        run: |
+          rm -f "$RUNNER_TEMP/яндекс-запросы.csv" "$RUNNER_TEMP/яндекс-запросы.csv.json" \
+                "$RUNNER_TEMP/google-запросы.csv" "$RUNNER_TEMP/google-запросы.csv.json" \
+                "$RUNNER_TEMP/demand-report.txt"
+      - name: Collect Google Search Console queries privately for 30 days
+        id: source
+        continue-on-error: true
+        env:
+          QUERIES_WINDOW_DAYS: '30'
           SCM_WM_GOOGLE_CLIENT_ID: ${{ secrets.SCM_WM_GOOGLE_CLIENT_ID }}
           SCM_WM_GOOGLE_CLIENT_SECRET: ${{ secrets.SCM_WM_GOOGLE_CLIENT_SECRET }}
           SCM_WM_GOOGLE_REFRESH_TOKEN: ${{ secrets.SCM_WM_GOOGLE_REFRESH_TOKEN }}
         run: python scripts/webmaster_google_queries.py
-      - name: Compare the queries with what the site answers
+      - name: Prepare the private report
+        id: prepare
+        if: always() && !cancelled() && steps.clean.outcome == 'success'
+        env:
+          DEMAND_YANDEX_OUTCOME: not_requested
+          DEMAND_GOOGLE_OUTCOME: ${{ steps.source.outcome }}
+        run: python scripts/weekly_demand_report.py
+      - name: Send the report to the approved private chat
+        id: message
+        if: always() && !cancelled() && (steps.prepare.outcome == 'success' || steps.prepare.outcome == 'failure')
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+          DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
+        run: python scripts/telegram_report.py --require-demand-approval "$RUNNER_TEMP/demand-report.txt"
+      - name: Send the JSON export privately
+        if: always() && !cancelled() && steps.message.outcome == 'success' && steps.source.outcome == 'success'
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+          DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
+        run: python scripts/telegram_report.py --require-demand-approval --document "$RUNNER_TEMP/google-запросы.csv.json" google-queries.json
+      - name: Mark an unavailable source
+        if: always() && !cancelled() && steps.clean.outcome == 'success' && steps.source.outcome != 'success'
         run: |
-          if [ -f "audit/продвижение/google-запросы.csv" ]; then
-            python scripts/demand_coverage.py "audit/продвижение/google-запросы.csv"
-          else
-            echo "::notice title=Coverage::выгрузка не создана, сравнение пропущено"
-          fi
-      - name: Keep the export for inspection
+          echo '::error title=Google queries::source was unavailable'
+          exit 1
+      - name: Remove temporary private report files
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: google-queries
-          path: audit/продвижение/google-запросы.csv
-          if-no-files-found: ignore
-          retention-days: 30
+        run: |
+          rm -f "$RUNNER_TEMP/яндекс-запросы.csv" "$RUNNER_TEMP/яндекс-запросы.csv.json" \
+                "$RUNNER_TEMP/google-запросы.csv" "$RUNNER_TEMP/google-запросы.csv.json" \
+                "$RUNNER_TEMP/demand-report.txt"

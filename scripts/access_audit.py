@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print the role each credential holds on each resource, not just 'it works'.
+"""Send a private audit of the role each credential holds on each resource.
 
 The question asked was full rights with owner role on every resource. Scope
 and role are different things, and only the API can say which you have:
@@ -25,37 +25,59 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import telegram_report
+from webmaster_readonly import NoRedirect
+
 TIMEOUT = 30
+MAX_RESPONSE = 400_000
+MAX_RECORDS = 200
 RESULTS = []
+SECRETS = set()
+
+
+def remember_secret(value):
+    if isinstance(value, str) and value:
+        SECRETS.add(value)
+
+
+def safe_text(value, limit=500):
+    """Strip controls and known credentials before retaining provider text."""
+    text = str(value) if value is not None else 'неизвестно'
+    for secret in sorted(SECRETS, key=len, reverse=True):
+        text = text.replace(secret, '[скрыто]')
+    text = ''.join(c if c.isprintable() else ' ' for c in text)
+    return text[:limit]
+
 
 
 def get(url, token, scheme='Bearer', accept='application/json'):
-    """One GET. Returns (status, parsed body or None, short error text)."""
+    """One bounded GET, without redirects or raw error bodies in the result."""
     request = urllib.request.Request(url, headers={
         'Authorization': scheme + ' ' + token, 'Accept': accept})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            raw = response.read(400_000)
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=TIMEOUT) as response:
+            raw = response.read(MAX_RESPONSE + 1)
+            status = response.status
+        if len(raw) > MAX_RESPONSE:
+            return None, None, 'ответ слишком велик'
         try:
-            return response.status, json.loads(raw) if raw else {}, None
-        except ValueError:
-            return response.status, None, 'not json'
+            return status, json.loads(raw) if raw else {}, None
+        except (ValueError, UnicodeError):
+            return None, None, 'некорректный ответ'
     except urllib.error.HTTPError as error:
-        text = ''
-        try:
-            text = error.read(600).decode('utf-8', 'replace')
-        except OSError:
-            pass
-        return error.code, None, text[:300].replace('\n', ' ')
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
-        return None, None, type(error).__name__
+        return error.code, None, 'HTTP ' + str(error.code)
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return None, None, 'ошибка соединения'
 
 
 def record(resource, what, status, detail):
-    RESULTS.append({'resource': resource, 'what': what,
-                    'status': status, 'detail': detail})
-    flag = 'notice' if status == 200 else 'warning'
-    print(f'::{flag} title=Доступ {resource}::{what} -> {status} {detail}'.strip()[:900])
+    # Results stay in memory until the separately approved private delivery.
+    # Even a malicious provider field cannot put a known credential in it.
+    if len(RESULTS) >= MAX_RECORDS:
+        return
+    RESULTS.append({'resource': safe_text(resource), 'what': safe_text(what),
+                    'status': status if type(status) is int and 100 <= status <= 599 else None,
+                    'detail': safe_text(detail)})
 
 
 def google_token(prefix):
@@ -63,6 +85,8 @@ def google_token(prefix):
     client_id = os.environ.get(prefix + 'CLIENT_ID', '')
     secret = os.environ.get(prefix + 'CLIENT_SECRET', '')
     refresh = os.environ.get(prefix + 'REFRESH_TOKEN', '')
+    for value in (client_id, secret, refresh):
+        remember_secret(value)
     if not all((client_id, secret, refresh)):
         return None, 'секрет не задан'
     body = urllib.parse.urlencode({'client_id': client_id, 'client_secret': secret,
@@ -70,15 +94,20 @@ def google_token(prefix):
                                    'grant_type': 'refresh_token'}).encode()
     request = urllib.request.Request('https://oauth2.googleapis.com/token', data=body)
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            answer = json.loads(response.read())
-        return answer.get('access_token'), None
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=TIMEOUT) as response:
+            raw = response.read(16385)
+        if len(raw) > 16384:
+            return None, 'некорректный ответ токена'
+        answer = json.loads(raw)
+        token = answer.get('access_token') if isinstance(answer, dict) else None
+        if not isinstance(token, str) or not token or '\r' in token or '\n' in token:
+            return None, 'некорректный ответ токена'
+        remember_secret(token)
+        return token, None
     except urllib.error.HTTPError as error:
         return None, f'HTTP {error.code}'
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
-        return None, type(error).__name__
-    except ValueError:
-        return None, 'bad token response'
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, UnicodeError):
+        return None, 'ошибка получения токена'
 
 
 def search_console():
@@ -146,7 +175,8 @@ def search_console_site_verification():
     status, body, error = get(url, token)
     # 403 here is expected and is not a failure of the whole audit.
     if status == 200:
-        items = [x.get('site') for x in (body or {}).get('items') or []]
+        items = [str(x.get('site')) for x in (body or {}).get('items') or []
+                 if isinstance(x, dict) and x.get('site') is not None]
         record('Google Site Verification', 'подтверждённые ресурсы', 200,
                ', '.join(items) or 'нет')
     else:
@@ -179,13 +209,17 @@ def bigquery():
     status, body, error = get(
         'https://bigquery.googleapis.com/bigquery/v2/projects', token)
     if status == 200:
-        projects = [p.get('id') for p in (body or {}).get('projects') or []]
-        record('BigQuery', 'проектов доступно', 200, ', '.join(projects) or 'нет')
+        projects = [str(p.get('id')) for p in (body or {}).get('projects') or []
+                    if isinstance(p, dict) and p.get('id') is not None]
+        record('BigQuery', 'проекты', 200, ', '.join(projects) or 'нет')
+    else:
+        record('BigQuery', 'проекты', status, error or '')
 
 
 def yandex():
     """verification state and owners, which the earlier audit proved readable."""
     token = os.environ.get('SCM_WM_YANDEX_ACCESS_TOKEN', '')
+    remember_secret(token)
     if not token:
         record('Яндекс Вебмастер', 'токен', None, 'секрет не задан')
         return
@@ -194,36 +228,98 @@ def yandex():
         record('Яндекс Вебмастер', 'пользователь', status, error or '')
         return
     uid = (body or {}).get('user_id')
+    if type(uid) is not int or uid < 1:
+        record('Яндекс Вебмастер', 'пользователь', None, 'некорректный ответ')
+        return
     status, body, error = get(
         f'https://api.webmaster.yandex.net/v4/user/{uid}/hosts', token, 'OAuth')
     if status != 200:
         record('Яндекс Вебмастер', 'сайты', status, error or '')
         return
-    hosts = (body or {}).get('hosts') or []
+    hosts = (body or {}).get('hosts')
+    if not isinstance(hosts, list):
+        record('Яндекс Вебмастер', 'сайты', None, 'некорректный ответ')
+        return
     record('Яндекс Вебмастер', 'сайтов доступно', 200, str(len(hosts)))
-    for host in hosts:
-        host_id = host.get('host_id')
-        if not host_id:
+    for host in hosts[:50]:
+        host_id = host.get('host_id') if isinstance(host, dict) else None
+        if not isinstance(host_id, str) or not host_id or len(host_id) > 500:
+            record('Яндекс Вебмастер', 'сайт', None, 'некорректный ответ')
             continue
         base = (f'https://api.webmaster.yandex.net/v4/user/{uid}/hosts/'
                 + urllib.parse.quote(host_id, safe=''))
         state, verify, _ = get(base + '/verification', token, 'OAuth')
-        _, owners, _ = get(base + '/owners', token, 'OAuth')
-        who = [u.get('user_login') for u in (owners or {}).get('users') or []]
+        owner_status, owners, _ = get(base + '/owners', token, 'OAuth')
+        users = owners.get('users') if isinstance(owners, dict) else None
+        owner_count = str(len(users)) if owner_status == 200 and isinstance(users, list) else 'неизвестно'
+        verification = verify.get('verification_state') if state == 200 and isinstance(verify, dict) else None
         record('Яндекс Вебмастер', host.get('ascii_host_url') or host_id, state,
-               f"подтверждение={(verify or {}).get('verification_state')} "
-               f"владельцев={len(who)}")
+               f"подтверждение={verification or 'неизвестно'} владельцев={owner_count}")
+        if owner_status != 200 or not isinstance(users, list):
+            record('Яндекс Вебмастер', 'владельцы',
+                   owner_status if owner_status != 200 else None, 'данные владельцев не подтверждены')
+    if len(hosts) > 50:
+        record('Яндекс Вебмастер', 'сайты', None, 'обработаны только первые 50')
+
+
+def render():
+    """Keep the private message bounded and label any truncation."""
+    lines = ['Доступы к сервисам: только чтение; значения относятся к доступным ответам.']
+    size = len(lines[0])
+    truncated = len(RESULTS) >= MAX_RECORDS
+    for row in RESULTS:
+        status = str(row['status']) if row['status'] is not None else 'неизвестно'
+        line = '- %s | %s | %s | %s' % tuple(
+            safe_text(value) for value in (row['resource'], row['what'], status, row['detail']))
+        if size + len(line) + 1 > 20_000:
+            truncated = True
+            break
+        lines.append(line)
+        size += len(line) + 1
+    if truncated:
+        lines.append('Отчёт ограничен по размеру: часть результатов не показана.')
+    lines.append('Доступ к чтению не подтверждает все права на изменение.')
+    return '\n'.join(lines), truncated
 
 
 def main():
+    if (os.environ.get('GITHUB_EVENT_NAME') not in ('workflow_dispatch', 'schedule')
+            or os.environ.get('GITHUB_REF') != 'refs/heads/main'
+            or os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388'
+            or os.environ.get('GITHUB_RUN_ATTEMPT') != '1'
+            or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED') != 'true'):
+        print('Access audit blocked.', file=sys.stderr)
+        return 1
+    try:
+        bot, chat = telegram_report.preflight_sensitive()
+    except Exception:
+        print('::error title=Access audit::private_preflight_failed; writes=0', file=sys.stderr)
+        return 1
+    RESULTS.clear()
+    SECRETS.clear()
+    for name, value in os.environ.items():
+        if (name.startswith(('SCM_WM_', 'SCM_GA4_', 'SCM_GTM_', 'SCM_BQ_READ_', 'TELEGRAM_REPORT_'))
+                and name.endswith(('_CLIENT_ID', '_CLIENT_SECRET', '_REFRESH_TOKEN', '_ACCESS_TOKEN', '_BOT_TOKEN', '_CHAT_ID'))):
+            remember_secret(value)
     for check in (search_console, search_console_site_verification, ga4, gtm,
                   bigquery, yandex):
         try:
             check()
-        except Exception as error:  # one resource must not hide the others
-            record(check.__name__, 'сбой проверки', None, type(error).__name__)
-    print('ACCESS_AUDIT=' + json.dumps(RESULTS, ensure_ascii=False)[:6000])
-    print(f'::notice title=Доступы::проверено ресурсов={len(RESULTS)}')
+        except Exception:  # one resource must not hide the others
+            record(check.__name__, 'сбой проверки', None, 'проверка недоступна')
+    text, truncated = render()
+    unavailable = (truncated or not any(row['status'] == 200 for row in RESULTS)
+                   or any((row['status'] is None and row['detail'] != 'секрет не задан')
+                          or (row['status'] is not None and row['status'] >= 500) for row in RESULTS))
+    try:
+        telegram_report.send_sensitive_text(text, bot, chat)
+    except Exception:
+        print('::error title=Access audit::delivery_unconfirmed; writes=0', file=sys.stderr)
+        return 1
+    if unavailable:
+        print('::error title=Access audit::partial_private_report; writes=0', file=sys.stderr)
+        return 1
+    print('::notice title=Access audit::private_delivery_confirmed; writes=0')
     return 0
 
 

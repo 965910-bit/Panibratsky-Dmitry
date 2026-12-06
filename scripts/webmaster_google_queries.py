@@ -1,17 +1,10 @@
 #!/usr/bin/env python3
-"""Collect the queries Google actually showed the site for, and save them.
+"""Collect Search Console query rows into private temporary files.
 
-The site has no other source of real demand: Yandex Wordstat needs a login
-and has no API, Bing is unwired, and GA4 reports traffic rather than
-questions. Search Console is the only place where a person's words arrive
-as data.
-
-Writes a CSV that scripts/demand_coverage.py can read directly. Row limit is
-capped well below the API maximum so one run cannot produce an unbounded
-file.
+The API can omit anonymized or other queries and is limited to its first 1000
+rows here. The JSON companion records the requested dates for the report.
 """
 import csv
-import json
 import math
 import os
 import sys
@@ -20,44 +13,14 @@ from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
+import demand_exports
+from demand_paths import open_private, query_path
 from webmaster_after_deploy import refresh_google
 from webmaster_google_diagnostic import inspect
 from webmaster_readonly import DOMAIN_PROPERTY, SITE, GOOGLE_API, request_json
 
-# 90 days is the window where Search Console still returns final data for a
-# low-traffic property, and 1000 rows is far more than this site can produce.
-WINDOW_DAYS = int(os.environ.get('QUERIES_WINDOW_DAYS', '7'))
 ROW_LIMIT = 1000
-OUT = 'audit/продвижение/google-запросы.csv'
-
-# Annotations are readable through the API even when the run log and the
-# artifact are not, so the phrases themselves travel that way. GitHub keeps
-# at most ten annotations per step, hence a hard cap on chunks.
-ANNOTATION_LIMIT = 900
-MAX_CHUNKS = 8
-
-
-def emit(rows, label):
-    """Print the phrase list as notice annotations, chunked.
-
-    Returns the number of chunks printed. The full file stays an artifact;
-    this is the copy that survives when the artifact cannot be downloaded.
-    """
-    pieces, current = [], ''
-    for phrase, count in rows:
-        item = '%s: %d; ' % (phrase, count)
-        if len(current) + len(item) > ANNOTATION_LIMIT:
-            pieces.append(current)
-            current = ''
-        current += item
-    if current:
-        pieces.append(current)
-    for i, piece in enumerate(pieces[:MAX_CHUNKS], 1):
-        print('::notice title=%s (%d/%d)::%s' % (label, i, min(len(pieces), MAX_CHUNKS), piece))
-    if len(pieces) > MAX_CHUNKS:
-        print('::warning title=%s::список не поместился в аннотации, полный файл — в артефакте' % label)
-    return min(len(pieces), MAX_CHUNKS)
-
+OUT = str(query_path('google'))
 
 
 class QueriesError(Exception):
@@ -65,8 +28,11 @@ class QueriesError(Exception):
 
 
 def window(today):
-    end = today - timedelta(days=3)  # the last two days are never final
-    return end - timedelta(days=WINDOW_DAYS - 1), end
+    value = os.environ.get('QUERIES_WINDOW_DAYS', '7')
+    if not isinstance(value, str) or not value.isascii() or not value.isdigit() or not 1 <= int(value) <= 90:
+        raise QueriesError('invalid window')
+    end = today - timedelta(days=3)  # recent Search Console data can be delayed
+    return end - timedelta(days=int(value) - 1), end
 
 
 def fetch(creds, *, refresh=refresh_google, identify=inspect, request=request_json, today=None):
@@ -86,7 +52,14 @@ def fetch(creds, *, refresh=refresh_google, identify=inspect, request=request_js
         'type': 'web', 'dataState': 'final',
         'dimensions': ['query'], 'rowLimit': ROW_LIMIT,
     })
-    rows = data.get('rows', []) if isinstance(data, dict) else None
+    if (not isinstance(data, dict) or 'error' in data
+            or not set(data).issubset({'rows', 'responseAggregationType', 'metadata'})
+            or ('metadata' in data and not isinstance(data['metadata'], dict))
+            or ('responseAggregationType' in data and data['responseAggregationType'] not in
+                ('auto', 'byPage', 'byProperty'))):
+        raise QueriesError('invalid response')
+    # Search Console can omit rows when a successful query returns no rows.
+    rows = data.get('rows', [])
     if not isinstance(rows, list) or len(rows) > ROW_LIMIT:
         raise QueriesError('invalid response')
     out = []
@@ -98,17 +71,23 @@ def fetch(creds, *, refresh=refresh_google, identify=inspect, request=request_js
         if not phrase:
             continue
         value = row.get('impressions')
-        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+        if (type(value) not in (int, float) or not math.isfinite(value)
+                or value < 0 or int(value) != value):
             raise QueriesError('invalid metric')
-        out.append((phrase, int(value)))
-    return out, (start, end)
+        if value:
+            out.append((phrase, int(value)))
+    return out, {
+        'requested': {'from': start.isoformat(), 'to': end.isoformat()},
+        # Search Console does not confirm complete coverage of every requested date.
+        'actual': None,
+        'row_limit_reached': len(rows) == ROW_LIMIT,
+    }
 
 
 def write(rows, path):
     """Header plus phrase/count pairs, comma separated and quoted."""
     target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open('w', encoding='utf-8', newline='') as handle:
+    with open_private(target, newline='') as handle:
         writer = csv.writer(handle)
         writer.writerow(['Поисковый запрос', 'Показы'])
         for phrase, count in rows:
@@ -127,23 +106,15 @@ def main():
         'SCM_WM_GOOGLE_CLIENT_ID', 'SCM_WM_GOOGLE_CLIENT_SECRET',
         'SCM_WM_GOOGLE_REFRESH_TOKEN'))
     try:
-        rows, (start, end) = fetch(creds)
-    except QueriesError as error:
-        print('Не удалось получить запросы: ' + str(error), file=sys.stderr)
+        rows, metadata = fetch(creds)
+        # Empty successful responses still produce valid header-only outputs.
+        write(rows, OUT)
+        demand_exports.write(OUT, 'google', rows, metadata)
+    except Exception:
+        # Do not reveal queries, account information, tokens, or provider errors.
+        print('::error title=Google queries::источник или сохранение недоступны', file=sys.stderr)
         return 1
-    if not rows:
-        print('::notice title=Google queries::за период %s — %s запросов нет' % (start, end))
-        return 0
-    target = write(rows, OUT)
-    total = sum(count for _, count in rows)
-    print('::notice title=Google queries::%d запросов, %d показов, %s — %s' % (
-        len(rows), total, start, end))
-    # The list itself is the deliverable: without it there is nothing to
-    # compare the site against.
-    print('файл: ' + str(target))
-    for phrase, count in rows[:15]:
-        print('%6d  %s' % (count, phrase))
-    emit(rows, 'Google queries list')
+    print('::notice title=Google queries::данные подготовлены для личного отчёта')
     return 0
 
 

@@ -3,6 +3,7 @@
 import os
 import sys
 import urllib.parse
+import telegram_report
 from webmaster_actions import ActionError, YANDEX_API, SITE, api, yandex_action
 
 
@@ -29,17 +30,23 @@ def inspect(token, *, request=api):
 
 
 def main():
-    token=os.environ.pop('SCM_WM_YANDEX_ACCESS_TOKEN','')
+    if (os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or os.environ.get('GITHUB_REF')!='refs/heads/main'
+            or os.environ.get('GITHUB_REPOSITORY_ID')!='1102759388'
+            or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED')!='true'):
+        print('Yandex diagnostic blocked.',file=sys.stderr);return 1
     try:
+        bot,chat=telegram_report.preflight_sensitive()
+        token=os.environ.pop('SCM_WM_YANDEX_ACCESS_TOKEN','')
         result=inspect(token)
-        print('::notice title=Yandex diagnostic::sitemap='+result['sitemap']+'; quota_remaining='+str(result['quota_remaining']))
-        print('Подтверждённый сайт scm-news.ru: найден.')
-        print('Sitemap: '+('уже добавлен' if result['sitemap']=='already_present' else 'не найден в полном списке добавленных карт.'))
-        print('Остаток суточной квоты переобхода: '+str(result['quota_remaining'])+'.')
-        print('Проверка только читает данные; отправка и индексация не проверены.')
+        text=('Подтверждённый сайт найден. Sitemap: '+
+              ('уже добавлен' if result['sitemap']=='already_present' else 'не найден в списке добавленных карт')+
+              '. Остаток квоты переобхода: '+str(result['quota_remaining'])+
+              '. Проверка только читает данные; отправка и индексация не подтверждены.')
+        telegram_report.send_sensitive_text(text,bot,chat)
+        print('::notice title=Yandex diagnostic::private_delivery_confirmed; writes=0')
         return 0
     except Exception:
-        print('Проверка Яндекс Вебмастера не завершена; проверьте доступ и права. Секреты не выводятся.',file=sys.stderr)
+        print('::error title=Yandex diagnostic::report_or_delivery_unconfirmed; writes=0',file=sys.stderr)
         return 1
 
 

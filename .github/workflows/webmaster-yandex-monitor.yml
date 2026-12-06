@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: daily-yandex-webmaster-monitor
@@ -15,7 +14,7 @@ concurrency:
 
 jobs:
   check:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -25,34 +24,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Check connection, sitemap and quota without Yandex writes
-        id: access
+      - name: Read Yandex stages and send only to the approved private chat
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+          PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}
           SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
         run: python scripts/webmaster_yandex_monitor.py
-      - name: Read robot-discovered sitemap information
-        id: sitemap
-        env:
-          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
-        run: python scripts/webmaster_yandex_discovered.py
-      - name: Read Yandex site diagnostic statuses
-        id: diagnostics
-        env:
-          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
-        run: python scripts/webmaster_yandex_site_problems.py
-      - name: Track confirmed Yandex sitemap and description problems
-        id: issues
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
-        run: python scripts/webmaster_yandex_issue_health.py
-      - name: Alert if any monitoring stage failed
-        if: ${{ always() && !cancelled() }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          ACCESS_OUTCOME: ${{ steps.access.outcome }}
-          SITEMAP_OUTCOME: ${{ steps.sitemap.outcome }}
-          DIAGNOSTICS_OUTCOME: ${{ steps.diagnostics.outcome }}
-          ISSUES_OUTCOME: ${{ steps.issues.outcome }}
-        run: python scripts/webmaster_yandex_pipeline_alert.py

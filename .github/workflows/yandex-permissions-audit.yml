@@ -1,20 +1,22 @@
 name: Yandex permissions audit
 
-# Every write to Webmaster returns 504 while reads return 200. Yandex's own
-# error reference says a missing scope answers 403 ACCESS_FORBIDDEN with a
-# "Required scope" line, and that reading statistics needs webmaster:verify.
-# So this asks the endpoints that require verify: if one answers 200, the
-# token already holds write scope and the 504 is not a permissions problem.
-# Read-only apart from one recrawl POST, which is the failing operation.
+# Private diagnostics only. An optional single recrawl POST is disabled by
+# default and can have an unknown outcome; it is never automatically retried.
 on:
   workflow_dispatch:
+    inputs:
+      apply_recrawl:
+        description: 'Optionally probe one real recrawl of the site root'
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   audit:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -24,7 +26,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Ask the API what the token may do
+      - name: Send bounded access categories to the approved private chat
         env:
+          SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+          PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}
           SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
+          YANDEX_PERMISSION_RECRAWL_APPLY: ${{ inputs.apply_recrawl }}
         run: python scripts/yandex_permissions_audit.py

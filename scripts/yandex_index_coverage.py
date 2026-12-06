@@ -1,24 +1,16 @@
 #!/usr/bin/env python3
-"""Explain why 17 pages are in Yandex search when the sitemap lists 50.
+"""Compare sitemap URLs with Yandex's returned samples, delivered privately.
 
-Reads three documented, read-only resources and joins them:
-
-  search-urls/in-search/samples  pages actually in search (with last_access)
-  search-urls/events/samples     pages added or removed, each with the reason
-                                 it was excluded (excluded_url_status)
-  indexing/samples              what the robot crawled, with http_code
-
-The join answers the only question that matters: for each sitemap url, is it
-in search, and if not, what does Yandex say the reason is. Guessing at
-reasons is what produced the wrong conclusions in the earlier reports.
-
-Read-only. No recrawl requests, no sitemap writes.
+The API resources are samples, not a complete index or crawl history. An
+absent URL or event does not prove exclusion, a failed crawl, or its cause.
+Read-only: no recrawl requests, sitemap writes or settings changes.
 """
-import json
+import os
 import sys
 import time
 import urllib.parse
 
+import telegram_report
 from webmaster_actions import ActionError, ApiError, NetworkError, SITE, YANDEX_API, api
 
 PAGE = 50   # well under the documented maximum; smaller answers, fewer timeouts
@@ -42,8 +34,8 @@ REASONS = {
     'NO_INDEX': 'на странице noindex',
     'OTHER': 'робот не имеет свежих данных',
     # Not API codes: our own labels for the gaps the API leaves.
-    'NEVER_SEEN': 'робот ещё не загружал этот адрес',
-    'NO_EVENT': 'страница обойдена, но события в поиске нет',
+    'NEVER_SEEN': 'в полученной выборке обхода нет строки для адреса; это не доказывает, что он не загружался',
+    'NO_EVENT': 'адрес есть в выборке обхода, но события в полученной выборке нет',
     'APPEARED_NOT_IN_SAMPLE': 'событие «появилась» есть, но в текущей выборке её нет',
 }
 
@@ -62,11 +54,8 @@ def _fetch(url, token, request, attempts=3):
         except (NetworkError, ApiError) as error:
             last = error
             status = getattr(error, 'status', None)
-            # Which url and which attempt: a bare 'network error' hides both,
-            # and that is what made two runs unexplained.
-            resource = url.split('/hosts/')[-1].split('?')[0]
-            print(f'::warning title=Read failed::{resource} '
-                  f'attempt={attempt + 1} status={status} {type(error).__name__}')
+            # Do not print the URL, host identifier or provider response in a public log.
+            print(f'::warning title=Read failed::attempt={attempt + 1} status={status} {type(error).__name__}')
             # Only transient conditions are worth waiting out.
             if isinstance(error, ApiError) and status not in (429, 500, 502, 503, 504):
                 raise
@@ -82,9 +71,9 @@ def _paged(base, token, key, request=api):
     for _ in range(MAX_PAGES):
         page = _fetch(f'{base}?offset={offset}&limit={PAGE}', token, request)
         chunk = page.get(key)
-        if not isinstance(chunk, list):
+        if not isinstance(chunk, list) or any(not isinstance(item, dict) for item in chunk):
             raise ActionError(f'invalid {key}')
-        items.extend(x for x in chunk if isinstance(x, dict))
+        items.extend(chunk)
         total = page.get('count')
         offset += len(chunk)
         if not chunk or len(chunk) < PAGE:
@@ -92,6 +81,8 @@ def _paged(base, token, key, request=api):
         if type(total) is int and offset >= total:
             break
         time.sleep(PAUSE)
+    else:
+        raise ActionError('pagination limit exceeded')
     return items
 
 
@@ -135,7 +126,7 @@ def collect(token, request=api):
 
 
 def report(data, sitemap_urls):
-    """Join sitemap against what Yandex says, and bucket the missing by reason."""
+    """Bucket sitemap URLs absent from a sample, not necessarily from search."""
     in_search = {x['url'] for x in data.get('in_search') or [] if x.get('url')}
     # Latest event per url wins: a page can be added, removed, added again.
     latest = {}
@@ -181,32 +172,37 @@ def report(data, sitemap_urls):
 
 
 def lines(result):
-    """Short readable lines; annotations are the only text that survives."""
-    out = [f"в карте {result['in_sitemap']}, в поиске {result['in_search']}, "
-           f"нет в поиске {result['missing']}"]
+    """Summarise samples without presenting missing rows as non-indexation."""
+    out = [f"в карте {result['in_sitemap']}, в полученной выборке поиска {result['in_search']}, "
+           f"нет в выборке {result['missing']}",
+           'Это выборки, а не полный индекс и не полная история обхода; отсутствие строки не доказывает исключение.']
     for reason in sorted(result['buckets'], key=lambda r: -len(result['buckets'][r])):
         items = result['buckets'][reason]
-        text = REASONS.get(reason, 'причина не в словаре — см. код API')
+        text = REASONS.get(reason, 'код отсутствует в словаре; требуется проверка')
         examples = ', '.join(i['url'].replace('https://scm-news.ru/', '/') for i in items[:3])
         out.append(f'{reason} ({len(items)}) — {text}: {examples}')
     return out
 
 
 def main():
-    import os
     from generate_sitemap import BASE, PAGES
-    token = os.environ.pop('SCM_WM_YANDEX_ACCESS_TOKEN', '')
-    sitemap_urls = [BASE + name for name in PAGES]
-    try:
-        data = collect(token)
-    except (ActionError, ApiError, NetworkError) as error:
-        print('::error title=Index coverage::' + str(error))
+    if (os.environ.get('GITHUB_EVENT_NAME') not in ('schedule', 'workflow_dispatch')
+            or os.environ.get('GITHUB_REF') != 'refs/heads/main'
+            or os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388'
+            or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED') != 'true'):
+        print('Index coverage blocked.', file=sys.stderr)
         return 1
-    result = report(data, sitemap_urls)
-    print('INDEX_COVERAGE=' + json.dumps(result, ensure_ascii=False)[:3000])
-    for line in lines(result):
-        print('::notice title=Index coverage::' + line[:900])
-    return 0
+    try:
+        bot, chat = telegram_report.preflight_sensitive()
+        token = os.environ.pop('SCM_WM_YANDEX_ACCESS_TOKEN', '')
+        data = collect(token)
+        result = report(data, [BASE + name for name in PAGES])
+        telegram_report.send_sensitive_text('Яндекс: покрытие выборок\n' + '\n'.join(lines(result)), bot, chat)
+        print('::notice title=Index coverage::private_delivery_confirmed; no_search_writes')
+        return 0
+    except Exception:
+        print('::error title=Index coverage::report_or_delivery_unconfirmed', file=sys.stderr)
+        return 1
 
 
 if __name__ == '__main__':

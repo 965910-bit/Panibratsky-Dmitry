@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
-"""Sunday report: what people searched, what the site answers, what to do.
+"""Prepare a private report on returned search-query rows and site coverage.
 
-Reads whatever CSV the two exports wrote today and prints one page: the
-phrases that arrived this week, which ones the site answers, and the short
-list worth acting on. It changes nothing -- decisions stay with a person.
-
-Exits 0 even when there is nothing to report: a quiet week is an answer too,
-and a red run for "no queries" would train everyone to ignore the alarm.
+Only exports whose explicit per-run source outcome is successful are used.
+A valid empty export is not the same as a failed, skipped or unknown source.
+Query text goes to a mode-0600 file for Telegram, never to Actions logs.
 """
 import os
 import sys
-from pathlib import Path
 
 import demand_coverage as dc
+import demand_exports
+from demand_paths import data_path, open_private, query_path, report_path
 
 SOURCES = (
-    ('Яндекс', 'audit/продвижение/яндекс-запросы.csv'),
-    ('Google', 'audit/продвижение/google-запросы.csv'),
+    ('yandex', 'Яндекс', 'DEMAND_YANDEX_OUTCOME'),
+    ('google', 'Google', 'DEMAND_GOOGLE_OUTCOME'),
 )
 
 
@@ -29,14 +27,11 @@ def plural(n, one, few, many):
     return many
 
 
-def collect():
-    """Every available source, with demand summed per phrase across both."""
+def collect(exports):
+    """Sum matching phrases only across the validated, successful exports."""
     rows, seen = [], {}
-    for _label, path in SOURCES:
-        target = Path(path)
-        if not target.exists():
-            continue
-        for phrase, count in dc.read_wordstat(target):
+    for export in exports:
+        for phrase, count in export['rows']:
             key = phrase.lower()
             if key in seen:
                 rows[seen[key]] = (rows[seen[key]][0], rows[seen[key]][1] + count)
@@ -48,10 +43,9 @@ def collect():
 
 def report(rows):
     if not rows:
-        print('## Запросов нет')
-        print()
-        print('За неделю сайт не показывался ни по одному запросу. Это не ошибка')
-        print('сбора: пустая неделя при текущем объёме — нормальная картина.')
+        print('Нет фраз с положительными показами в полученных строках.')
+        print('Это не доказывает отсутствие показов или трафика: данные могут')
+        print('задерживаться, отбираться или скрываться поисковыми системами.')
         return 0
     pages = dc.load_pages()
     texts = dc.load_texts()
@@ -60,102 +54,134 @@ def report(rows):
     summary = dc.summary(result)
     total = summary['demand_total']
 
-    print('## За неделю: %d %s, %d %s' % (
-        summary['phrases'], plural(summary['phrases'], 'запрос', 'запроса', 'запросов'),
+    print('В полученных строках: %d %s, %d %s' % (
+        summary['phrases'], plural(summary['phrases'], 'фраза', 'фразы', 'фраз'),
         total, plural(total, 'показ', 'показа', 'показов'),
     ))
+    print('Это сумма строк источников за их разные периоды, не весь трафик сайта.')
     print()
-    print('| Статус | Показов | Доля |')
-    print('|---|---|---|')
-    for label, key in (('Раскрыто', 'demand_covered'),
+    print('Пословное совпадение с текстом страниц:')
+    for label, key in (('Есть повторное совпадение', 'demand_covered'),
                        ('Только упомянуто', 'demand_thin'),
-                       ('Нет ответа', 'demand_gap')):
+                       ('Совпадение не найдено', 'demand_gap')):
         share = round(100 * summary[key] / total) if total else 0
-        print('| %s | %d | %d%% |' % (label, summary[key], share))
+        print('- %s: %d показов в строках, %d%%' % (label, summary[key], share))
     print()
 
-    gaps = [r for r in result if r['status'] == 'gap']
+    gaps = [row for row in result if row['status'] == 'gap']
     if gaps:
-        print('### Что стоит написать или дописать')
-        print()
+        print('Что стоит проверить или дополнить:')
         for row in gaps[:10]:
-            print('- **%s** — %d %s' % (
+            print('- %s — %d %s' % (
                 row['phrase'], row['count'],
                 plural(row['count'], 'показ', 'показа', 'показов'),
             ))
         print()
 
-    thin = [r for r in result if r['status'] == 'thin']
+    thin = [row for row in result if row['status'] == 'thin']
     if thin:
-        print('### Тема названа, но не раскрыта')
-        print()
+        print('Тема упомянута, но полноту ответа нужно проверить:')
         for row in thin[:10]:
             where = row['pages'][0] if row['pages'] else '—'
-            print('- **%s** — %d %s, единственное упоминание на `%s`' % (
+            print('- %s — %d %s, %s' % (
                 row['phrase'], row['count'],
                 plural(row['count'], 'показ', 'показа', 'показов'), where,
             ))
         print()
 
-    names = [r for r in result
-             if r['status'] == 'gap' and any(w in r['phrase'] for w in ('герасимов', 'дмитрий'))]
+    names = [row for row in result
+             if row['status'] == 'gap' and any(word in row['phrase'].lower()
+                                                for word in ('герасимов', 'дмитрий'))]
     if names:
-        print('### Про имя')
-        print()
-        print('Запросы с уточнением личности (%d). Отдельные страницы под них не нужны —'
-              % len(names))
-        print('достаточно, чтобы эти сведения были на `about.html`.')
+        print('Запросы с именем (%d): проверьте, относится ли уточнение к вам.' % len(names))
         print()
 
-    covered = [r for r in result if r['status'] == 'covered']
+    covered = [row for row in result if row['status'] == 'covered']
     if covered:
-        print('### Сайт уже отвечает')
-        print()
+        print('Найдены повторные совпадения:')
         for row in covered[:12]:
-            print('- %s — %d %s, `%s`' % (
+            print('- %s — %d %s, %s' % (
                 row['phrase'], row['count'],
                 plural(row['count'], 'показ', 'показа', 'показов'),
                 row['pages'][0] if row['pages'] else '—',
             ))
         print()
-    print('Вывод — повод посмотреть страницу, а не приговор. Покрытие пословное,')
-    print('а не смысловое.')
+    print('Совпадение слов не доказывает, что страница отвечает на вопрос;')
+    print('отсутствие совпадения тоже может быть ошибкой. Решение остаётся за человеком.')
     return 0
 
 
-def main():
+def prepare():
     import contextlib
     import io
+
+    states = []
+    for source, label, variable in SOURCES:
+        outcome = os.environ.get(variable, 'unknown')
+        payload = None
+        if outcome == 'success':
+            try:
+                payload = demand_exports.read(data_path(query_path(source)), expected_source=source)
+            except demand_exports.ExportError:
+                outcome = 'invalid'
+        elif outcome not in ('failure', 'skipped', 'not_requested'):
+            outcome = 'unknown'
+        states.append((label, outcome, payload))
+
+    available = [payload for _, outcome, payload in states if outcome == 'success']
     buffer = io.StringIO()
     with contextlib.redirect_stdout(buffer):
-        print('Спрос за прошедшую неделю')
+        print('Спрос: полученные поисковые строки')
         print()
-        code = report(collect())
-    text = buffer.getvalue()
-    # Summary keeps the markdown; Telegram gets the same text with the report
-    # headings kept but the pipe tables flattened, which reads badly on a phone.
-    print(text)
-    out = Path(os.environ.get('DEMAND_REPORT_FILE', '/tmp/demand-report.txt'))
-    out.write_text(flatten(text), encoding='utf-8')
-    return code
-
-
-def flatten(text):
-    """Turn the report into something a phone shows without a table."""
-    lines = []
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith('|') and set(stripped) <= set('|-: '):
-            continue
-        if stripped.startswith('|'):
-            cells = [c.strip() for c in stripped.strip('|').split('|')]
-            lines.append(' · '.join(c for c in cells if c))
+        for label, outcome, payload in states:
+            if outcome == 'success':
+                requested = payload['requested']
+                print('%s: получены данные; запрошено %s — %s.' %
+                      (label, requested['from'], requested['to']))
+                if payload['actual']:
+                    actual = payload['actual']
+                    print('Период в ответе: %s — %s.' % (actual['from'], actual['to']))
+                else:
+                    print('Фактическая полнота запрошенного периода не подтверждена.')
+                if payload['row_limit_reached']:
+                    print('Достигнут лимит первой страницы или есть другие доступные строки.')
+            elif outcome == 'not_requested':
+                print('%s: в этом запуске не запрашивался.' % label)
+            elif outcome == 'failure':
+                print('%s: не удалось получить или сохранить данные.' % label)
+            else:
+                print('%s: состояние источника или данные не подтверждены.' % label)
+        print()
+        print('Яндекс: до 500 популярных строк; Google: до 1000 строк, без анонимных')
+        print('запросов. Другие данные могут быть пропущены; периоды и задержки различаются.')
+        print()
+        if available:
+            report(collect(available))
         else:
-            lines.append(line.lstrip('#').strip() if line.startswith('#') else line)
-    # No parse_mode in the Telegram call, so markdown would arrive as literal
-    # asterisks. Strip it instead of escaping it.
-    text = '\n'.join(lines)
-    return text.replace('**', '').replace('`', '')
+            print('Отчёт недоступен: ни один источник не предоставил проверенные данные.')
+            print('Это не означает отсутствие запросов или показов.')
+
+    with open_private(report_path()) as output:
+        output.write(buffer.getvalue())
+    print('Отчёт подготовлен для личной отправки.')
+    # Deliver a partial report, but never mark a failed source as a successful run.
+    return 1 if not available or any(outcome not in ('success', 'not_requested')
+                                     for _, outcome, _ in states) else 0
+
+
+def main():
+    try:
+        return prepare()
+    except Exception:
+        # Never print raw query text, paths or provider exceptions into Actions.
+        try:
+            with open_private(report_path()) as output:
+                output.write('Отчёт недоступен из-за ошибки подготовки. '
+                             'Это не означает отсутствие запросов.\n')
+        except Exception:
+            pass
+        print('::error title=Demand report::не удалось подготовить личный отчёт', file=sys.stderr)
+        return 1
 
 
 if __name__ == '__main__':

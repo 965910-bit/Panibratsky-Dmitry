@@ -24,7 +24,7 @@ const fakeTelegram = async (url, init) => {
 let envForTest;
 export default {fetch(request, env) { envForTest=env; return handle(request, env, fakeTelegram); }};
 `);
-  const mf = new Miniflare({modules:true,script,compatibilityDate:'2026-07-01',d1Databases:['DB'],bindings:{REVIEWER_ID:'123',CHANNEL_ID:'-100123',BOT_TOKEN:'123456:'+ 'a'.repeat(32),WEBHOOK_SECRET:'w'.repeat(40),INTAKE_SECRET:'i'.repeat(40)}});
+  const mf = new Miniflare({modules:true,script,scriptPath:'telegram-review/worker.mjs',compatibilityDate:'2026-07-01',d1Databases:['DB'],bindings:{REVIEWER_ID:'123',CHANNEL_ID:'-100123',BOT_TOKEN:'123456:'+ 'a'.repeat(32),WEBHOOK_SECRET:'w'.repeat(40),INTAKE_SECRET:'i'.repeat(40)}});
   t.after(()=>mf.dispose());
   const db=await mf.getD1Database('DB');
   const schema=await readFile('telegram-review/schema.sql','utf8');
@@ -102,7 +102,7 @@ async function fakeTelegram(url, init) {
 }
 export default {fetch(request, env) {testEnv=env; return handle(request, env, fakeTelegram);}};
 `);
-  const mf=new Miniflare({modules:true,script,compatibilityDate:'2026-07-01',d1Databases:['DB'],bindings:{REVIEWER_ID:'123',CHANNEL_ID:'-100123',BOT_TOKEN:'123456:'+'a'.repeat(32),WEBHOOK_SECRET:'w'.repeat(40),INTAKE_SECRET:'i'.repeat(40)}});
+  const mf=new Miniflare({modules:true,script,scriptPath:'telegram-review/worker.mjs',compatibilityDate:'2026-07-01',d1Databases:['DB'],bindings:{REVIEWER_ID:'123',CHANNEL_ID:'-100123',BOT_TOKEN:'123456:'+'a'.repeat(32),WEBHOOK_SECRET:'w'.repeat(40),INTAKE_SECRET:'i'.repeat(40)}});
   t.after(()=>mf.dispose());
   const db=await mf.getD1Database('DB');
   await db.prepare((await readFile('telegram-review/schema.sql','utf8')).replace(/^--.*$/gm,'').trim()).run();

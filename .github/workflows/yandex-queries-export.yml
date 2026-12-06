@@ -2,14 +2,12 @@ name: Yandex queries export
 on:
   workflow_dispatch:
   schedule:
-    # Monthly. The measurement is cheap and read-only; the cost of not having
-    # it is another year of guessing at demand.
     - cron: '27 6 2 * *'
 permissions:
   contents: read
 jobs:
   export:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -19,22 +17,55 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Collect the queries Yandex showed the site for
+      - name: Check the owner's approved destination without sending
         env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+          DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
+        run: python scripts/telegram_report.py --check-demand-approval
+      - name: Clear temporary outputs for this run
+        id: clean
+        run: |
+          rm -f "$RUNNER_TEMP/яндекс-запросы.csv" "$RUNNER_TEMP/яндекс-запросы.csv.json" \
+                "$RUNNER_TEMP/google-запросы.csv" "$RUNNER_TEMP/google-запросы.csv.json" \
+                "$RUNNER_TEMP/demand-report.txt"
+      - name: Collect Yandex queries privately for 30 days
+        id: source
+        continue-on-error: true
+        env:
+          QUERIES_WINDOW_DAYS: '30'
           SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
         run: python scripts/yandex_queries.py
-      - name: Compare the queries with what the site answers
+      - name: Prepare the private report
+        id: prepare
+        if: always() && !cancelled() && steps.clean.outcome == 'success'
+        env:
+          DEMAND_YANDEX_OUTCOME: ${{ steps.source.outcome }}
+          DEMAND_GOOGLE_OUTCOME: not_requested
+        run: python scripts/weekly_demand_report.py
+      - name: Send the report to the approved private chat
+        id: message
+        if: always() && !cancelled() && (steps.prepare.outcome == 'success' || steps.prepare.outcome == 'failure')
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+          DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
+        run: python scripts/telegram_report.py --require-demand-approval "$RUNNER_TEMP/demand-report.txt"
+      - name: Send the JSON export privately
+        if: always() && !cancelled() && steps.message.outcome == 'success' && steps.source.outcome == 'success'
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+          DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
+        run: python scripts/telegram_report.py --require-demand-approval --document "$RUNNER_TEMP/яндекс-запросы.csv.json" yandex-queries.json
+      - name: Mark an unavailable source
+        if: always() && !cancelled() && steps.clean.outcome == 'success' && steps.source.outcome != 'success'
         run: |
-          if [ -f "audit/продвижение/яндекс-запросы.csv" ]; then
-            python scripts/demand_coverage.py "audit/продвижение/яндекс-запросы.csv"
-          else
-            echo "::notice title=Coverage::выгрузка не создана, сравнение пропущено"
-          fi
-      - name: Keep the export for inspection
+          echo '::error title=Yandex queries::source was unavailable'
+          exit 1
+      - name: Remove temporary private report files
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: yandex-queries
-          path: audit/продвижение/яндекс-запросы.csv
-          if-no-files-found: ignore
-          retention-days: 30
+        run: |
+          rm -f "$RUNNER_TEMP/яндекс-запросы.csv" "$RUNNER_TEMP/яндекс-запросы.csv.json" \
+                "$RUNNER_TEMP/google-запросы.csv" "$RUNNER_TEMP/google-запросы.csv.json" \
+                "$RUNNER_TEMP/demand-report.txt"

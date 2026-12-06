@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 
 import indexnow_submit as ix
+import telegram_report
 from webmaster_actions import ActionError, google_action, yandex_action
 
 GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
@@ -155,8 +156,18 @@ def main():
     if os.environ.get('SCM_WEBMASTER_AUTOMATION') != '1':
         print('Автоматизация кабинетов не включена; запросы не выполнялись.')
         return 0
-    if os.environ.get('GITHUB_RUN_ATTEMPT', '1') != '1':
-        print('Повторный запуск заблокирован: сначала проверьте состояние кабинетов.', file=sys.stderr)
+    if (os.environ.get('GITHUB_RUN_ATTEMPT', '1') != '1'
+            or os.environ.get('GITHUB_EVENT_NAME') != 'workflow_run'
+            or os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388'
+            or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED') != 'true'):
+        print('Запуск заблокирован: нет подтверждения или событие не подходит.', file=sys.stderr)
+        return 1
+    try:
+        # Fail before any provider write if the independently approved private
+        # chat cannot be reached. Chat type alone does not establish ownership.
+        bot, chat = telegram_report.preflight_sensitive()
+    except Exception:
+        print('::error title=Webmaster actions::private_preflight_failed; writes=0', file=sys.stderr)
         return 1
     google = {'id': os.environ.pop('SCM_WM_GOOGLE_CLIENT_ID', ''),
               'secret': os.environ.pop('SCM_WM_GOOGLE_CLIENT_SECRET', ''),
@@ -169,15 +180,34 @@ def main():
         with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:
             event = json.load(f)
         result = run(event, os.environ['GITHUB_REPOSITORY'], os.environ['GITHUB_TOKEN'], google, yandex)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-        if any(item['status'] != 'ok' or item.get('deferred_urls') or
-               any(r.get('status') == 'quota_exhausted' for r in item.get('result', {}).get('recrawl', []))
-               for item in result['sources'].values()):
-            return 1
-        return 0
+        text = ('Действия вебмастеров после публикации. Принятие заявки не гарантирует '
+                'обход или индексацию. Неизвестный исход сверяйте в кабинетах перед повтором.\n' +
+                json.dumps(result, ensure_ascii=False, indent=2))
+        if len(text) > 32_000:
+            raise ActionError('report too large')
+        incomplete = any(item['status'] != 'ok' or item.get('deferred_urls') or
+                         any(r.get('status') == 'quota_exhausted' for r in item.get('result', {}).get('recrawl', []))
+                         for item in result['sources'].values())
     except Exception:
-        print('Проверка публикации или запуск не удались; проверьте состояние сервисов перед повтором.', file=sys.stderr)
+        # Some writes may have occurred. Notify once, but never retry the action.
+        try:
+            telegram_report.send_sensitive_text(
+                'Проверка или действие после публикации не завершены. Исход записи может быть неизвестен; '
+                'проверьте кабинеты перед повтором.', bot, chat)
+        except Exception:
+            pass
+        print('::error title=Webmaster actions::run_unconfirmed; reconcile_before_retry', file=sys.stderr)
         return 1
+    try:
+        telegram_report.send_sensitive_text(text, bot, chat)
+    except Exception:
+        print('::error title=Webmaster actions::delivery_unconfirmed; reconcile_before_retry', file=sys.stderr)
+        return 1
+    if incomplete:
+        print('::error title=Webmaster actions::partial_private_report; reconcile_before_retry', file=sys.stderr)
+        return 1
+    print('::notice title=Webmaster actions::private_delivery_confirmed; indexing_not_guaranteed')
+    return 0
 
 
 if __name__ == '__main__':

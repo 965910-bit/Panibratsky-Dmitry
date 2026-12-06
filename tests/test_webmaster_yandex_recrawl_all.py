@@ -1,5 +1,6 @@
-import sys, unittest
+import contextlib, io, json, os, sys, unittest
 from pathlib import Path
+from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import webmaster_yandex_recrawl_all as r
 
@@ -52,9 +53,90 @@ class RunTests(unittest.TestCase):
         def spy(token, urls, apply, request=None, *, manage_sitemap=True):
             seen.extend(urls)
             return {'sitemap': 'not_checked', 'recrawl': []}
-        r.run('token', limit=5, apply=False, action=spy)
+        answer = r.run('token', limit=5, apply=False, action=spy)
         self.assertEqual(len(seen), 5)
+        self.assertFalse(answer['complete'])
         self.assertTrue(all(u.startswith('https://scm-news.ru/') for u in seen))
+
+    def test_failed_later_batch_keeps_known_and_unknown_and_defers_rest(self):
+        calls = []
+        def action(token, urls, apply, request=None, *, manage_sitemap=True):
+            calls.append(urls)
+            if len(calls) == 2:
+                raise TimeoutError('token and outcome unknown')
+            return fake_action(token, urls, apply, manage_sitemap=manage_sitemap)
+        answer = r.run('token', limit=15, apply=True, action=action)
+        self.assertEqual(len(calls), 2)
+        self.assertFalse(answer['complete'])
+        self.assertEqual(answer['tally'], {'accepted': 5, 'unknown': 5})
+        self.assertEqual(len(answer['deferred_urls']), 5)
+        self.assertNotIn('token and outcome unknown', str(answer))
+
+    def test_quota_exhaustion_stops_following_batches(self):
+        action = mock.Mock(return_value={'recrawl': []})
+        def exhausted(token, urls, apply, manage_sitemap):
+            return {'recrawl': [{'url': u, 'status': 'quota_exhausted'} for u in urls]}
+        action.side_effect = exhausted
+        answer = r.run('token', limit=15, apply=True, action=action)
+        self.assertEqual(action.call_count, 1)
+        self.assertEqual(len(answer['deferred_urls']), 10)
+        self.assertFalse(answer['complete'])
+
+
+class PrivateWorkflowTests(unittest.TestCase):
+    ENV = {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/main',
+           'GITHUB_REPOSITORY_ID': '1102759388', 'GITHUB_RUN_ATTEMPT': '1',
+           'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'true', 'SCM_WM_YANDEX_ACCESS_TOKEN': 'secret-token',
+           'PRIVATE_REPORT_APPROVED_CHAT_ID': '123456789'}
+
+    def test_preflight_failure_prevents_writes(self):
+        with mock.patch.dict(os.environ, self.ENV, clear=True), \
+                mock.patch.object(r.telegram_report, 'preflight_sensitive', side_effect=RuntimeError('secret-token')), \
+                mock.patch.object(r, 'run') as run, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(r.main(['--apply']), 1)
+            run.assert_not_called()
+            self.assertNotIn('secret-token', err.getvalue())
+
+    def test_fifty_url_report_is_split_and_delivered_only_to_fake_private_chat(self):
+        token, chat = '12345:EXAMPLE_token', '123456789'
+        sent = []
+        class Response:
+            def __init__(self, payload): self.payload = payload
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return json.dumps(self.payload).encode()[:limit]
+        def opener(request, timeout=None):
+            method = request.full_url.rsplit('/', 1)[-1]
+            body = json.loads(request.data.decode())
+            sent.append((method, body))
+            result = {'id': int(chat), 'type': 'private'} if method == 'getChat' else {
+                'message_id': 1, 'chat': {'id': int(chat), 'type': 'private'}}
+            return Response({'ok': True, 'result': result})
+        actual_run, actual_send = r.run, r.telegram_report.send_sensitive_text
+        with mock.patch.dict(os.environ, self.ENV, clear=True), \
+                mock.patch.object(r.telegram_report, 'preflight_sensitive', return_value=(token, chat)), \
+                mock.patch.object(r, 'run', side_effect=lambda t, limit, apply: actual_run(t, limit, apply, action=fake_action)), \
+                mock.patch.object(r.telegram_report, 'send_sensitive_text',
+                                  side_effect=lambda text, bot, dest: actual_send(text, bot, dest, opener=opener)), \
+                mock.patch('urllib.request.build_opener', side_effect=AssertionError('real network forbidden')), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(r.main(['--limit', '50', '--apply']), 0)
+        self.assertEqual(sent[0][0], 'getChat')
+        self.assertGreater(len(sent), 2)
+        self.assertTrue(all(method == 'sendMessage' and body['chat_id'] == chat for method, body in sent[1:]))
+        text = ''.join(body['text'] for _, body in sent[1:])
+        report = json.loads(text.split('\n', 1)[1])
+        self.assertEqual(len(report['results']), 50)
+        self.assertTrue(all(row['status'] == 'accepted' for row in report['results']))
+        self.assertNotIn('https://scm-news.ru/', out.getvalue() + err.getvalue())
+        self.assertNotIn('secret-token', out.getvalue() + err.getvalue())
+
+    def test_workflow_gates_and_passes_inputs_as_environment_not_shell_code(self):
+        text = (Path(__file__).resolve().parents[1] / '.github/workflows/yandex-recrawl.yml').read_text(encoding='utf-8')
+        self.assertIn('PRIVATE_REPORT_APPROVED_CHAT_ID', text)
+        self.assertIn('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED', text)
+        self.assertIn('YANDEX_RECRAWL_LIMIT: ${{ inputs.limit }}', text)
+        self.assertNotIn('--limit "${{ inputs.limit }}"', text)
 
 
 if __name__ == '__main__':

@@ -35,12 +35,15 @@ class Tests(unittest.TestCase):
 
     def test_scheduled_and_manual_runs_require_main_and_repository(self):
         base = {'GITHUB_REF': 'refs/heads/main', 'GITHUB_RUN_ATTEMPT': '1',
-                'GITHUB_REPOSITORY_ID': '1102759388'}
+                'GITHUB_REPOSITORY_ID': '1102759388', 'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'true'}
         for event in ('schedule', 'workflow_dispatch'):
             with patch.dict(os.environ, {**base, 'GITHUB_EVENT_NAME': event}, clear=True), \
+                 patch.object(m.telegram_report, 'preflight_sensitive', return_value=('bot', 'chat')), \
+                 patch.object(m.telegram_report, 'send_sensitive_text', return_value=1) as send, \
                  patch.object(m, 'run', return_value=[]) as run:
-                self.assertEqual(m.main(), 1)  # An incomplete result must fail.
+                self.assertEqual(m.main(), 1)  # An incomplete result must fail, even if delivered.
                 run.assert_called_once()
+                self.assertIn('Непроверенные адреса неизвестны', send.call_args.args[0])
         with patch.dict(os.environ, {**base, 'GITHUB_EVENT_NAME': 'schedule',
                                     'GITHUB_REF': 'refs/heads/other'}, clear=True), \
              patch.object(m, 'run') as run:

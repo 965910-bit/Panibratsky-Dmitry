@@ -1,8 +1,7 @@
 name: Yandex recrawl
 
-# The crawler last fetched sitemap.xml on 2026-10-08 and had seen 16 of the
-# 50 urls. This asks it to revisit changed pages, within the daily quota the
-# API reports. Dry run by default: nothing is submitted unless apply is true.
+# Dry run by default. Receipts go only to the owner's approved private chat;
+# a failed or ambiguous write must be reconciled rather than blindly retried.
 on:
   workflow_dispatch:
     inputs:
@@ -26,7 +25,7 @@ concurrency:
 
 jobs:
   recrawl:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -36,9 +35,13 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Ask Yandex to revisit changed pages
+      - name: Send recrawl results only to the approved private chat
         env:
+          SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+          PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}
           SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
-        run: |
-          python scripts/webmaster_yandex_recrawl_all.py \
-            --limit "${{ inputs.limit }}" ${{ inputs.apply == 'true' && '--apply' || '' }}
+          YANDEX_RECRAWL_LIMIT: ${{ inputs.limit }}
+          YANDEX_RECRAWL_APPLY: ${{ inputs.apply }}
+        run: python scripts/webmaster_yandex_recrawl_all.py

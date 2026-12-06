@@ -1,19 +1,60 @@
+import contextlib
+import io
+import os
 import sys
 import unittest
 from pathlib import Path
 from unittest import mock
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import analytics_ga4_reports_monitor as m
+
+
 class Tests(unittest.TestCase):
-    def test_success_empty_is_still_success(self):
-        alert=mock.Mock(return_value='clear')
-        status,result,notice=m.monitor([],[],'owner/repo','1','token',read=lambda *args:{'observed':[],'thresholded':False,'sampled':False},alert=alert)
-        self.assertEqual((status,notice),('success','clear'));self.assertEqual(result['observed'],[]);self.assertEqual(alert.call_args.args[3],'success')
-    def test_read_failure_sends_generic_failure(self):
-        def fail(*args):raise ValueError('sensitive')
-        alert=mock.Mock(return_value='created')
-        status,result,notice=m.monitor([],[],'owner/repo','1','token',read=fail,alert=alert)
-        self.assertEqual((status,result,notice),('failure',None,'created'));self.assertEqual(alert.call_args.args[3],'failure');self.assertNotIn('sensitive',str(alert.call_args))
-    def test_alert_failure_propagates(self):
-        with self.assertRaises(ValueError):m.monitor([],[],'owner/repo','1','token',read=lambda *args:{'observed':[]},alert=mock.Mock(side_effect=ValueError()))
-if __name__=='__main__':unittest.main()
+    def result(self):
+        return {'observed': [], 'page_view_observed': False, 'thresholded': False, 'sampled': False}
+
+    def env(self):
+        return {'GITHUB_EVENT_NAME': 'schedule', 'GITHUB_REF': 'refs/heads/main',
+                'GITHUB_REPOSITORY_ID': '1102759388', 'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'true'}
+
+    def test_success_empty_is_still_success_not_a_proven_zero(self):
+        status, result = m.monitor([], [], read=lambda *args: self.result())
+        self.assertEqual(status, 'success')
+        self.assertEqual(result['observed'], [])
+        self.assertIn('не доказывает ноль', m.private_summary(result))
+
+    def test_read_failure_does_not_expose_exception(self):
+        def fail(*args):
+            raise ValueError('sensitive')
+        status, result = m.monitor([], [], read=fail)
+        self.assertEqual((status, result), ('failure', None))
+        self.assertNotIn('sensitive', m.FAILURE)
+
+    def test_malformed_report_is_not_success(self):
+        for data in ({'observed': []}, dict(self.result(), sampled='no'),
+                     dict(self.result(), observed=['private'])):
+            self.assertEqual(m.monitor([], [], read=lambda *args: data), ('failure', None))
+
+    def test_failure_notice_is_private_and_run_remains_failed(self):
+        log = io.StringIO()
+        with mock.patch.dict(os.environ, self.env(), clear=True), \
+                mock.patch.object(m.telegram_report, 'preflight_sensitive', return_value=('bot', 'chat')), \
+                mock.patch.object(m, 'monitor', return_value=('failure', None)), \
+                mock.patch.object(m.telegram_report, 'send_sensitive_text', return_value=1) as send, \
+                contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+            self.assertEqual(m.main(), 1)
+            send.assert_called_once_with(m.FAILURE, 'bot', 'chat')
+        self.assertNotIn(m.FAILURE, log.getvalue())
+
+    def test_unapproved_never_collects(self):
+        for env, preflight in (({**self.env(), 'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': ''}, None),
+                               (self.env(), ValueError('private'))):
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(m, 'monitor') as monitor, \
+                    mock.patch.object(m.telegram_report, 'preflight_sensitive', side_effect=preflight):
+                self.assertEqual(m.main(), 1)
+                monitor.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
