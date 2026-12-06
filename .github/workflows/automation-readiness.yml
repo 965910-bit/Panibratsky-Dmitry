@@ -13,6 +13,11 @@ on:
         type: boolean
         required: false
         default: false
+      diagnose_google:
+        description: 'Read-only Google report diagnostic, at most one query row, no message'
+        type: boolean
+        required: false
+        default: false
   schedule:
     - cron: '38 6 * * *'
 
@@ -71,11 +76,36 @@ jobs:
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
         run: python scripts/existing_configuration_diagnostic.py
 
+  google-read-only:
+    # No provider configuration writes, reports, messages, or stored query data.
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      github.event_name == 'workflow_dispatch' && github.run_attempt == '1' &&
+      inputs.diagnose_google == true && inputs.send_delivery_test != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Classify Google access without sending or saving reports
+        env:
+          SCM_DEMAND_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED }}
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+          SCM_WM_GOOGLE_CLIENT_ID: ${{ secrets.SCM_WM_GOOGLE_CLIENT_ID }}
+          SCM_WM_GOOGLE_CLIENT_SECRET: ${{ secrets.SCM_WM_GOOGLE_CLIENT_SECRET }}
+          SCM_WM_GOOGLE_REFRESH_TOKEN: ${{ secrets.SCM_WM_GOOGLE_REFRESH_TOKEN }}
+        run: python scripts/google_report_readiness.py
+
   delivery-test:
     # Explicit manual authorization only; a rerun is rejected by the script.
     if: >-
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
-      inputs.send_delivery_test == true && inputs.diagnose_existing != true
+      inputs.send_delivery_test == true && inputs.diagnose_existing != true && inputs.diagnose_google != true
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
