@@ -63,14 +63,19 @@ jobs:
           DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
         run: python scripts/telegram_report.py --require-demand-approval "$RUNNER_TEMP/demand-report.txt"
       - name: Send the Yandex JSON export privately
+        id: yandex_document
         if: always() && !cancelled() && steps.message.outcome == 'success' && steps.yandex.outcome == 'success'
         env:
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
           DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
         run: python scripts/telegram_report.py --require-demand-approval --document "$RUNNER_TEMP/яндекс-запросы.csv.json" yandex-queries.json
+      # A failed document send may already have delivered it. Stop rather than
+      # continue sending more data after an uncertain Yandex delivery.
       - name: Send the Google JSON export privately
-        if: always() && !cancelled() && steps.message.outcome == 'success' && steps.google.outcome == 'success'
+        if: >-
+          always() && !cancelled() && steps.message.outcome == 'success' && steps.google.outcome == 'success' &&
+          (steps.yandex.outcome != 'success' || steps.yandex_document.outcome == 'success')
         env:
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}

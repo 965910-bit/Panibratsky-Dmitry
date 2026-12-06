@@ -144,6 +144,18 @@ class WorkflowPrivacyTests(unittest.TestCase):
         for filename in ('yandex-queries-export.yml', 'google-queries-export.yml'):
             self.assertIn("QUERIES_WINDOW_DAYS: '30'", (root / filename).read_text(encoding='utf-8'))
 
+    def test_weekly_stops_sending_when_yandex_document_delivery_is_uncertain(self):
+        workflow = (ROOT / '.github/workflows/weekly-demand.yml').read_text(encoding='utf-8')
+        yandex = workflow.split('      - name: Send the Yandex JSON export privately\n', 1)[1]
+        yandex = yandex.split('      - name: Send the Google JSON export privately\n', 1)[0]
+        google = workflow.split('      - name: Send the Google JSON export privately\n', 1)[1]
+        google = google.split('      - name: Mark unavailable sources\n', 1)[0]
+        self.assertIn('id: yandex_document', yandex)
+        self.assertNotIn('continue-on-error', yandex)
+        self.assertIn("steps.message.outcome == 'success'", google)
+        self.assertIn("steps.google.outcome == 'success'", google)
+        self.assertIn("(steps.yandex.outcome != 'success' || steps.yandex_document.outcome == 'success')", google)
+
 
 if __name__ == '__main__':
     unittest.main()
