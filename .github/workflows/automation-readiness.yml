@@ -2,6 +2,12 @@ name: Automatic report readiness
 
 on:
   workflow_dispatch:
+    inputs:
+      diagnose_existing:
+        description: 'Read-only classifications of existing settings and publication app permissions'
+        type: boolean
+        required: false
+        default: false
   schedule:
     - cron: '38 6 * * *'
 
@@ -33,3 +39,33 @@ jobs:
           PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}
           DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
         run: python scripts/automation_readiness.py
+
+  existing-configuration:
+    # Production secrets and the app key are only used on an explicit main dispatch.
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+      inputs.diagnose_existing == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install hash-verified diagnostic dependencies
+        run: >-
+          python -m pip install --only-binary=:all: --require-hashes -r requirements/private-reports.lock
+      - name: Classify existing settings and app grants without printing values
+        env:
+          SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
+          SCM_DEMAND_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED }}
+          SCM_WEBMASTER_AUTOMATION: ${{ vars.SCM_WEBMASTER_AUTOMATION }}
+          SCM_PUBLICATION_APP_ID: ${{ vars.SCM_PUBLICATION_APP_ID }}
+          SCM_PUBLICATION_APP_PRIVATE_KEY: ${{ secrets.SCM_PUBLICATION_APP_PRIVATE_KEY }}
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+          PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}
+          DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
+        run: python scripts/existing_configuration_diagnostic.py
