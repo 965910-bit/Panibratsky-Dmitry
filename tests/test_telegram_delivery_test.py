@@ -17,7 +17,7 @@ CHAT = '123456789'
 
 def env():
     return {'GITHUB_REPOSITORY_ID': delivery.REPOSITORY_ID, 'GITHUB_REF': 'refs/heads/main',
-            'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_RUN_ATTEMPT': '1',
+            'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_RUN_ID': '9876543',
             'DELIVERY_TEST_AUTHORIZED': 'true', 'TELEGRAM_REPORT_BOT_TOKEN': TOKEN,
             'TELEGRAM_REPORT_CHAT_ID': CHAT}
 
@@ -36,6 +36,8 @@ class TelegramDeliveryTestTests(unittest.TestCase):
         self.assertEqual(len(delivery.telegram_report.chunks(delivery.MESSAGE)), 1)
         self.assertIn('telegram_accepted_one_test_message', out.getvalue())
         self.assertIn('owner_receipt_not_verified', out.getvalue())
+        self.assertIn('recipient_binding=' + delivery.recipient_binding(TOKEN, CHAT, env()['GITHUB_RUN_ID']),
+                      out.getvalue())
         for value in (TOKEN, CHAT):
             self.assertNotIn(value, out.getvalue() + err.getvalue())
 
@@ -68,7 +70,22 @@ class TelegramDeliveryTestTests(unittest.TestCase):
                     mock.patch.object(delivery.telegram_report, 'send', return_value=count) as send, \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(delivery.main(), 1)
-                send.assert_called_once_with(delivery.MESSAGE)
+                send.assert_called_once_with(delivery.MESSAGE, token=TOKEN, chat=CHAT)
+
+    def test_binding_is_run_specific_and_contains_no_identifier_or_token(self):
+        binding = delivery.recipient_binding(TOKEN, CHAT, '9876543')
+        self.assertEqual(len(binding), 64)
+        self.assertNotIn(TOKEN, binding)
+        self.assertNotIn(CHAT, binding)
+        self.assertNotEqual(binding, delivery.recipient_binding(TOKEN, CHAT, '9876544'))
+        self.assertNotEqual(binding, delivery.recipient_binding(TOKEN, '123456788', '9876543'))
+        with self.assertRaises(ValueError):
+            delivery.recipient_binding(TOKEN, CHAT, 'invalid')
+        with mock.patch.dict(os.environ, {**env(), 'GITHUB_RUN_ID': 'invalid'}, clear=True), \
+                mock.patch.object(delivery.telegram_report, 'send') as send, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(delivery.main(), 1)
+            send.assert_not_called()
 
     def test_only_explicit_manual_main_first_attempt_is_allowed(self):
         for key, value in [('GITHUB_REPOSITORY_ID', 'other'), ('GITHUB_REF', 'refs/heads/feature'),
