@@ -10,6 +10,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import automation_readiness as readiness
+from recipient_fixture import synthetic_policy
 
 TOKEN = '12345:EXAMPLE_token'
 CHAT = '123456789'
@@ -18,28 +19,43 @@ CHAT = '123456789'
 def env():
     return {'GITHUB_REPOSITORY_ID': '1102759388', 'GITHUB_REF': 'refs/heads/main',
             'GITHUB_EVENT_NAME': 'schedule', 'TELEGRAM_REPORT_BOT_TOKEN': TOKEN,
-            'TELEGRAM_REPORT_CHAT_ID': CHAT, 'PRIVATE_REPORT_APPROVED_CHAT_ID': CHAT,
-            'DEMAND_REPORT_APPROVED_CHAT_ID': CHAT, 'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'true',
-            'SCM_DEMAND_REPORTS_OWNER_CONFIRMED': 'true'}
+            'TELEGRAM_REPORT_CHAT_ID': CHAT}
 
 
 class ReadinessTests(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.object(readiness.telegram_report.report_recipient, 'POLICY', synthetic_policy(TOKEN, CHAT))
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_private_chat_and_separate_approvals_are_checked(self):
         verify = mock.Mock()
         state = readiness.evaluate(env(), verify=verify)
         self.assertEqual(state, {'chat': 'private_type_confirmed', 'private_gate': 'configured',
                                  'demand_gate': 'configured'})
         verify.assert_called_once_with(TOKEN, CHAT)
-        for key, bad in [('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED', ''),
-                         ('PRIVATE_REPORT_APPROVED_CHAT_ID', '123456788'),
-                         ('PRIVATE_REPORT_APPROVED_CHAT_ID', 'несовпадение')]:
-            with self.subTest(key=key, bad=bad):
-                state = readiness.evaluate({**env(), key: bad}, verify=mock.Mock())
-                self.assertEqual(state['private_gate'], 'blocked')
-                self.assertEqual(state['demand_gate'], 'configured')
-        state = readiness.evaluate({**env(), 'SCM_DEMAND_REPORTS_OWNER_CONFIRMED': ''}, verify=mock.Mock())
+        state = readiness.evaluate({**env(), 'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'false'}, verify=mock.Mock())
+        self.assertEqual(state['private_gate'], 'blocked')
+        self.assertEqual(state['demand_gate'], 'configured')
+        state = readiness.evaluate({**env(), 'SCM_DEMAND_REPORTS_OWNER_CONFIRMED': 'false'}, verify=mock.Mock())
         self.assertEqual(state['demand_gate'], 'blocked')
         self.assertEqual(state['private_gate'], 'configured')
+        policy = synthetic_policy(TOKEN, CHAT, sensitive=False)
+        with mock.patch.object(readiness.telegram_report.report_recipient, 'POLICY', policy):
+            state = readiness.evaluate(env(), verify=mock.Mock())
+        self.assertEqual(state['private_gate'], 'blocked')
+        self.assertEqual(state['demand_gate'], 'configured')
+
+    def test_changed_pair_or_all_paused_never_contacts_telegram(self):
+        for changes in ({'TELEGRAM_REPORT_BOT_TOKEN': '12345:OTHER_token'},
+                        {'TELEGRAM_REPORT_CHAT_ID': '123456788'},
+                        {'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'false',
+                         'SCM_DEMAND_REPORTS_OWNER_CONFIRMED': 'false'}):
+            with self.subTest(changes=changes):
+                verify = mock.Mock()
+                state = readiness.evaluate({**env(), **changes}, verify=verify)
+                self.assertEqual(state, {'chat': 'not_checked', 'private_gate': 'blocked', 'demand_gate': 'blocked'})
+                verify.assert_not_called()
 
     def test_missing_or_malformed_credentials_do_not_cause_network_requests(self):
         for key, value in [('TELEGRAM_REPORT_BOT_TOKEN', ''), ('TELEGRAM_REPORT_CHAT_ID', '-123'),
@@ -59,7 +75,7 @@ class ReadinessTests(unittest.TestCase):
 
     def test_run_prints_categories_only_and_never_sends_a_message(self):
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {**env(), 'SCM_DEMAND_REPORTS_OWNER_CONFIRMED': ''}, clear=True), \
+        with mock.patch.dict(os.environ, {**env(), 'SCM_DEMAND_REPORTS_OWNER_CONFIRMED': 'false'}, clear=True), \
                 mock.patch.object(readiness.telegram_report, 'verify_private') as verify, \
                 mock.patch.object(readiness.telegram_report, 'send') as send, \
                 contextlib.redirect_stdout(out):

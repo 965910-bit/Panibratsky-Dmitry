@@ -8,7 +8,6 @@ as the already configured publication app. The result does not prove the owner
 of a chat, report delivery, provider access, or possession of a decryption key.
 """
 import base64
-import hmac
 import json
 import os
 import re
@@ -16,6 +15,7 @@ import sys
 import time
 import urllib.request
 
+import report_recipient
 import telegram_report
 
 REPOSITORY_ID = '1102759388'
@@ -33,31 +33,21 @@ def _installation_url(repository):
     return 'https://api.github.com/repos/' + repository + '/installation'
 
 
-def _approval(value, chat):
-    if not isinstance(value, str) or not value:
-        return 'not_available'
-    if (not re.fullmatch(r'[1-9][0-9]{0,19}', value)
-            or not isinstance(chat, str)
-            or not re.fullmatch(r'[1-9][0-9]{0,19}', chat)):
-        return 'invalid_or_uncomparable'
-    return 'matches' if hmac.compare_digest(value, chat) else 'different'
-
-
 def report_configuration(env):
     """Return fixed classifications only; never output values or call a provider."""
+    token = env.get('TELEGRAM_REPORT_BOT_TOKEN', '')
+    chat = env.get('TELEGRAM_REPORT_CHAT_ID', '')
     try:
-        telegram_report.credentials(env.get('TELEGRAM_REPORT_BOT_TOKEN', ''),
-                                    env.get('TELEGRAM_REPORT_CHAT_ID', ''))
+        telegram_report.credentials(token, chat)
         pair = 'configured'
     except telegram_report.TelegramError:
         pair = 'missing_or_invalid'
-    chat = env.get('TELEGRAM_REPORT_CHAT_ID', '')
     return {
         'report_pair': pair,
-        'private_approval': _approval(env.get('PRIVATE_REPORT_APPROVED_CHAT_ID', ''), chat),
-        'private_flag': 'enabled' if env.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED') == 'true' else 'not_enabled',
-        'demand_approval': _approval(env.get('DEMAND_REPORT_APPROVED_CHAT_ID', ''), chat),
-        'demand_flag': 'enabled' if env.get('SCM_DEMAND_REPORTS_OWNER_CONFIRMED') == 'true' else 'not_enabled',
+        'private_approval': 'matches' if report_recipient.approved('sensitive', token, chat, env={}) else 'blocked',
+        'private_pause': 'not_paused' if env.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED', '') in ('', 'true') else 'paused',
+        'demand_approval': 'matches' if report_recipient.approved('demand', token, chat, env={}) else 'blocked',
+        'demand_pause': 'not_paused' if env.get('SCM_DEMAND_REPORTS_OWNER_CONFIRMED', '') in ('', 'true') else 'paused',
         'webmaster_automation': 'enabled' if env.get('SCM_WEBMASTER_AUTOMATION') == '1' else 'not_enabled',
     }
 

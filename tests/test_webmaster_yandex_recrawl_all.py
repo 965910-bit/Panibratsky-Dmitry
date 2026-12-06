@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import webmaster_yandex_recrawl_all as r
+from recipient_fixture import synthetic_policy
 
 
 def fake_action(token, urls, apply, request=None, *, manage_sitemap=True):
@@ -91,7 +92,7 @@ class PrivateWorkflowTests(unittest.TestCase):
 
     def test_preflight_failure_prevents_writes(self):
         with mock.patch.dict(os.environ, self.ENV, clear=True), \
-                mock.patch.object(r.telegram_report, 'preflight_sensitive', side_effect=RuntimeError('secret-token')), \
+                mock.patch.object(r.telegram_report, 'preflight_existing_provider_action', side_effect=RuntimeError('secret-token')), \
                 mock.patch.object(r, 'run') as run, contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(r.main(['--apply']), 1)
             run.assert_not_called()
@@ -114,7 +115,8 @@ class PrivateWorkflowTests(unittest.TestCase):
             return Response({'ok': True, 'result': result})
         actual_run, actual_send = r.run, r.telegram_report.send_sensitive_text
         with mock.patch.dict(os.environ, self.ENV, clear=True), \
-                mock.patch.object(r.telegram_report, 'preflight_sensitive', return_value=(token, chat)), \
+                mock.patch.object(r.telegram_report.report_recipient, 'POLICY', synthetic_policy(token, chat)), \
+                mock.patch.object(r.telegram_report, 'preflight_existing_provider_action', return_value=(token, chat)), \
                 mock.patch.object(r, 'run', side_effect=lambda t, limit, apply: actual_run(t, limit, apply, action=fake_action)), \
                 mock.patch.object(r.telegram_report, 'send_sensitive_text',
                                   side_effect=lambda text, bot, dest: actual_send(text, bot, dest, opener=opener)), \

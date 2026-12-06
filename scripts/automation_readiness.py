@@ -5,9 +5,7 @@ A private Telegram chat type is not proof of its owner's identity. A successful
 check does not prove data-source access, delivery, or possession of a matching
 private key. No token, identifier, provider response, or account data is logged.
 """
-import hmac
 import os
-import re
 import sys
 
 import telegram_report
@@ -22,22 +20,25 @@ def evaluate(env, *, verify=None):
         token, chat = telegram_report.credentials(token, chat)
     except telegram_report.TelegramError:
         return {'chat': 'not_configured', 'private_gate': 'blocked', 'demand_gate': 'blocked'}
+
+    def approved(check):
+        try:
+            check(token, chat, env=env)
+            return True
+        except telegram_report.TelegramError:
+            return False
+
+    private = approved(telegram_report.verify_sensitive_approval)
+    demand = approved(telegram_report.verify_demand_approval)
+    if not private and not demand:
+        return {'chat': 'not_checked', 'private_gate': 'blocked', 'demand_gate': 'blocked'}
     try:
         verify(token, chat)
     except Exception:
         return {'chat': 'unconfirmed', 'private_gate': 'blocked', 'demand_gate': 'blocked'}
-
-    def approved(var_name, secret_name):
-        value = env.get(secret_name, '')
-        return (env.get(var_name) == 'true' and isinstance(value, str)
-                and re.fullmatch(r'[1-9][0-9]{0,19}', value) is not None
-                and hmac.compare_digest(value, chat))
-
     return {'chat': 'private_type_confirmed',
-            'private_gate': 'configured' if approved('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED',
-                                                     'PRIVATE_REPORT_APPROVED_CHAT_ID') else 'blocked',
-            'demand_gate': 'configured' if approved('SCM_DEMAND_REPORTS_OWNER_CONFIRMED',
-                                                    'DEMAND_REPORT_APPROVED_CHAT_ID') else 'blocked'}
+            'private_gate': 'configured' if private else 'blocked',
+            'demand_gate': 'configured' if demand else 'blocked'}
 
 
 def main():

@@ -165,7 +165,7 @@ def main():
     try:
         # Fail before any provider write if the independently approved private
         # chat cannot be reached. Chat type alone does not establish ownership.
-        bot, chat = telegram_report.preflight_sensitive()
+        bot, chat = telegram_report.preflight_existing_provider_action()
     except Exception:
         print('::error title=Webmaster actions::private_preflight_failed; writes=0', file=sys.stderr)
         return 1

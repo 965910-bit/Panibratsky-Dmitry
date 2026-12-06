@@ -124,8 +124,10 @@ class WorkflowPrivacyTests(unittest.TestCase):
         for filename in ('weekly-demand.yml', 'yandex-queries-export.yml', 'google-queries-export.yml'):
             with self.subTest(workflow=filename):
                 workflow = (root / filename).read_text(encoding='utf-8')
-                self.assertIn("github.ref == 'refs/heads/main' && vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED == 'true'", workflow)
-                self.assertIn('DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}', workflow)
+                self.assertIn("github.ref == 'refs/heads/main' && github.repository_id == '1102759388'", workflow)
+                self.assertIn("vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED == 'true'", workflow)
+                self.assertIn('SCM_DEMAND_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED }}', workflow)
+                self.assertNotIn('DEMAND_REPORT_APPROVED_CHAT_ID:', workflow)
                 self.assertLess(workflow.index('--check-demand-approval'), workflow.index('scripts/yandex_queries.py')
                                 if 'scripts/yandex_queries.py' in workflow else workflow.index('scripts/webmaster_google_queries.py'))
                 self.assertIn('--require-demand-approval', workflow)

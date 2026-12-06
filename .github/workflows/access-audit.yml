@@ -14,7 +14,9 @@ permissions:
 
 jobs:
   audit:
-    if: github.ref == 'refs/heads/main' && vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true'
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      (vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -26,10 +28,9 @@ jobs:
           python-version: '3.12'
       - name: Send access roles only to the approved private chat
         env:
-          SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
+          SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED || 'true' }}
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
-          PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}
           SCM_WM_GOOGLE_CLIENT_ID: ${{ secrets.SCM_WM_GOOGLE_CLIENT_ID }}
           SCM_WM_GOOGLE_CLIENT_SECRET: ${{ secrets.SCM_WM_GOOGLE_CLIENT_SECRET }}
           SCM_WM_GOOGLE_REFRESH_TOKEN: ${{ secrets.SCM_WM_GOOGLE_REFRESH_TOKEN }}

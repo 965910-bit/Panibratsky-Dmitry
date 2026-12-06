@@ -119,7 +119,7 @@ class Tests(unittest.TestCase):
 
     def test_private_preflight_failure_prevents_provider_writes(self):
         with mock.patch.dict('os.environ',self.private_env(),clear=True), \
-                mock.patch.object(w.telegram_report,'preflight_sensitive',side_effect=RuntimeError('secret')), \
+                mock.patch.object(w.telegram_report,'preflight_existing_provider_action',side_effect=RuntimeError('secret')), \
                 mock.patch.object(w,'run') as run, mock.patch('builtins.print') as output:
             self.assertEqual(w.main(),1)
             run.assert_not_called()
@@ -132,7 +132,7 @@ class Tests(unittest.TestCase):
                                                                           'status':'accepted','task_id':task}]},
                                      'deferred_urls':[]}}}
         with mock.patch.dict('os.environ',self.private_env(),clear=True), \
-                mock.patch.object(w.telegram_report,'preflight_sensitive',return_value=('bot','chat')), \
+                mock.patch.object(w.telegram_report,'preflight_existing_provider_action',return_value=('bot','chat')), \
                 mock.patch.object(w.telegram_report,'send_sensitive_text') as send, \
                 mock.patch.object(w,'run',return_value=result), \
                 mock.patch('builtins.open',mock.mock_open(read_data='{}')), mock.patch('builtins.print') as output:
@@ -145,7 +145,7 @@ class Tests(unittest.TestCase):
         result={'sources':{'google':{'status':'ok','result':{}},
                            'yandex':{'status':'ok','result':{'recrawl':[]},'deferred_urls':[]}}}
         with mock.patch.dict('os.environ',self.private_env(),clear=True), \
-                mock.patch.object(w.telegram_report,'preflight_sensitive',return_value=('bot','chat')), \
+                mock.patch.object(w.telegram_report,'preflight_existing_provider_action',return_value=('bot','chat')), \
                 mock.patch.object(w.telegram_report,'send_sensitive_text',side_effect=RuntimeError('secret')) as send, \
                 mock.patch.object(w,'run',return_value=result) as run, \
                 mock.patch('builtins.open',mock.mock_open(read_data='{}')), mock.patch('builtins.print') as output:

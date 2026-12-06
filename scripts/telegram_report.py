@@ -19,6 +19,7 @@ import urllib.error
 import urllib.request
 
 import demand_exports
+import report_recipient
 
 API = 'https://api.telegram.org/bot{token}/{method}'
 LIMIT = 3900
@@ -84,21 +85,20 @@ def credentials(token=None, chat=None):
     return token, chat
 
 
-def _verify_approved_chat(secret_name, token=None, chat=None):
-    _, chat = credentials(token, chat)
-    approved = os.environ.get(secret_name, '')
-    if not re.fullmatch(r'[1-9][0-9]{0,19}', approved) or not hmac.compare_digest(approved, chat):
+def _verify_approved_chat(kind, token=None, chat=None, *, env=None):
+    token, chat = credentials(token, chat)
+    if not report_recipient.approved(kind, token, chat, env=env):
         raise TelegramError('личный адресат отчётов не подтверждён владельцем')
 
 
-def verify_demand_approval(token=None, chat=None):
-    """Require the owner's separately approved destination for query exports."""
-    _verify_approved_chat('DEMAND_REPORT_APPROVED_CHAT_ID', token, chat)
+def verify_demand_approval(token=None, chat=None, *, env=None):
+    """Require the owner's separate, tested-recipient approval for query exports."""
+    _verify_approved_chat('demand', token, chat, env=env)
 
 
-def verify_sensitive_approval(token=None, chat=None):
-    """Require owner confirmation for search/analytics reports, not just chat type."""
-    _verify_approved_chat('PRIVATE_REPORT_APPROVED_CHAT_ID', token, chat)
+def verify_sensitive_approval(token=None, chat=None, *, env=None):
+    """Require owner approval bound to the tested chat, not just a chat type."""
+    _verify_approved_chat('sensitive', token, chat, env=env)
 
 
 def preflight_sensitive(token=None, chat=None, *, opener=None):
@@ -115,6 +115,24 @@ def preflight_demand(token=None, chat=None, *, opener=None):
     verify_demand_approval(token, chat)
     verify_private(token, chat, opener=opener)
     return token, chat
+
+
+def preflight_existing_provider_action(token=None, chat=None, *, opener=None):
+    """Preserve the previous independent gate for workflows that can write.
+
+    Approval for private reports does not itself authorize submissions or other
+    changes in a provider account. Those workflows still require the original
+    explicit flag and separately configured approved ID, as well as the newer
+    binding and private-chat check. Their own action-specific switches also apply.
+    """
+    token, chat = credentials(token, chat)
+    approved_id = os.environ.get('PRIVATE_REPORT_APPROVED_CHAT_ID', '')
+    if (os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED') != 'true'
+            or not isinstance(approved_id, str)
+            or not re.fullmatch(r'[1-9][0-9]{0,19}', approved_id)
+            or not hmac.compare_digest(approved_id, chat)):
+        raise TelegramError('нет отдельного подтверждения для действий в кабинете')
+    return preflight_sensitive(token, chat, opener=opener)
 
 
 def _request(method, token, body, opener=None, *, multipart_boundary=None):

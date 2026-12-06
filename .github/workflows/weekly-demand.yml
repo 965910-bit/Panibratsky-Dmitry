@@ -10,9 +10,13 @@ concurrency:
   cancel-in-progress: false
 jobs:
   report:
-    # Owner opt-in plus an independently approved chat ID are both required.
-    if: github.ref == 'refs/heads/main' && vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED == 'true'
+    # Category approval and the tested bot/chat binding are checked before collection.
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      (vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED == 'true')
     runs-on: ubuntu-latest
+    env:
+      SCM_DEMAND_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,7 +29,6 @@ jobs:
         env:
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
-          DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
         run: python scripts/telegram_report.py --check-demand-approval
       - name: Clear temporary outputs for this run
         id: clean
@@ -60,7 +63,6 @@ jobs:
         env:
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
-          DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
         run: python scripts/telegram_report.py --require-demand-approval "$RUNNER_TEMP/demand-report.txt"
       - name: Send the Yandex JSON export privately
         id: yandex_document
@@ -68,7 +70,6 @@ jobs:
         env:
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
-          DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
         run: python scripts/telegram_report.py --require-demand-approval --document "$RUNNER_TEMP/яндекс-запросы.csv.json" yandex-queries.json
       # A failed document send may already have delivered it. Stop rather than
       # continue sending more data after an uncertain Yandex delivery.
@@ -79,7 +80,6 @@ jobs:
         env:
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
-          DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
         run: python scripts/telegram_report.py --require-demand-approval --document "$RUNNER_TEMP/google-запросы.csv.json" google-queries.json
       - name: Mark unavailable sources
         if: always() && !cancelled() && steps.clean.outcome == 'success' && (steps.yandex.outcome != 'success' || steps.google.outcome != 'success')

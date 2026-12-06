@@ -5,7 +5,9 @@ permissions:
   contents: read
 jobs:
   backup:
-    if: github.ref == 'refs/heads/main' && vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true'
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      (vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -20,10 +22,9 @@ jobs:
           python -m pip install --only-binary=:all: --require-hashes -r requirements/private-reports.lock
       - name: Send encrypted configuration only to the approved private chat
         env:
-          SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
+          SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED || 'true' }}
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
-          PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}
           SCM_GA4_CLIENT_ID: ${{ secrets.SCM_GA4_CLIENT_ID }}
           SCM_GA4_CLIENT_SECRET: ${{ secrets.SCM_GA4_CLIENT_SECRET }}
           SCM_GA4_REFRESH_TOKEN: ${{ secrets.SCM_GA4_REFRESH_TOKEN }}

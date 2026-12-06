@@ -136,7 +136,10 @@ class PrivateDeliveryTests(unittest.TestCase):
     def test_workflow_requires_private_approval(self):
         text = (Path(__file__).resolve().parents[1] / '.github/workflows/access-audit.yml').read_text(encoding='utf-8')
         self.assertIn('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED', text)
-        self.assertIn('PRIVATE_REPORT_APPROVED_CHAT_ID', text)
+        self.assertIn('github.repository_id', text)
+        self.assertIn('TELEGRAM_REPORT_BOT_TOKEN', text)
+        self.assertIn('TELEGRAM_REPORT_CHAT_ID', text)
+        self.assertNotIn('PRIVATE_REPORT_APPROVED_CHAT_ID', text)
         self.assertNotIn('GITHUB_STEP_SUMMARY', text)
 
 
