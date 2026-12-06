@@ -58,6 +58,7 @@ test('calculator directory lists every public model and links to existing sectio
  const links=['inventory-turnover-calculator.html','safety-stock-calculator.html','reorder-point-calculator.html','#eoq-calculator','#fill-rate-calculator','#transport-calculator'];
  const nav=html.match(/<nav class="directory-grid"[\s\S]*?<\/nav>/);assert.ok(nav);
  for(const link of links){assert.ok(nav[0].includes(`href="${link}"`),link);if(link.startsWith('#'))assert.ok(html.includes(`id="${link.slice(1)}"`));else assert.ok(fs.existsSync(link));}
+ for(const link of ['rop-calculator.html','demurrage-calculator.html']) {assert.ok(html.includes(`href="${link}"`),link);assert.ok(fs.existsSync(link));}
  assert.equal((html.match(/<details><summary>/g)||[]).length,6);
  assert.ok(fs.existsSync('css/calculator-directory.css'));assert.match(fs.readFileSync('tools.html','utf8'),/href="calculators\.html">Открыть каталог/);
  assert.match(html,/не равен OTIF/);assert.match(html,/не статистическая вероятность/);
