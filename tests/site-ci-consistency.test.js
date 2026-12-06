@@ -11,7 +11,7 @@ test('CI runs the shared Node test suite and all test files are covered', () => 
   const suite = pkg.scripts['test:node'];
   assert.match(suite, /^node --test /);
   assert.match(pkg.scripts.test, /(?:^| && )npm run test:node(?: && |$)/);
-  assert.match(workflow, /^\s*- run: npm run test:node\s*$/m);
+  assert.match(workflow, /^\s*- run: python scripts\/run_ci_test\.py npm run test:node\s*$/m);
   assert.match(workflow, /npm run test:browser/);
   assert.match(pkg.scripts['test:browser'], /tests\/planner-data-browser\.test\.js/);
   assert.match(pkg.scripts['test:browser'], /tests\/tasks-registry-browser\.test\.js/);

@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 
-from publication_pr import api, policy
+from publication_pr import api, api_list, policy
 
 DEP = 'playwright-core'
 FILES = {'package.json', 'package-lock.json'}
@@ -82,8 +82,7 @@ def eligible(repo, pr):
         return False
     if api(f'repos/{repo}/branches/main')['commit']['sha'] != base_sha:
         return False
-    pages = api(f'repos/{repo}/pulls/{pr["number"]}/files?per_page=100', '--paginate', '--slurp')
-    files = [entry for page in pages for entry in page]
+    files = api_list(f'repos/{repo}/pulls/{pr["number"]}/files')
     if len(files) != 2 or {item.get('filename') for item in files} != FILES:
         return False
     if any(item.get('status') != 'modified' for item in files):
@@ -95,16 +94,36 @@ def eligible(repo, pr):
     return allowed_change(old_package, new_package, old_lock, new_lock)
 
 
-def main():
+def bot_pull_requests(pulls):
+    """Classify validated public PR metadata without trusting branch names."""
+    result = []
+    for item in pulls:
+        author = item.get('user')
+        if not isinstance(author, dict) or not isinstance(author.get('login'), str) or not author['login']:
+            raise ValueError('Invalid PR author')
+        if author['login'] == 'dependabot[bot]':
+            result.append(item)
+    return result
+
+
+def main(argv=()):
+    argv = list(argv)
+    if argv not in ([], ['--scan']):
+        print('usage: dependabot_safe_merge.py [--scan]', file=sys.stderr)
+        return 2
     try:
         repo = os.environ['GITHUB_REPOSITORY']
         if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo) or not os.environ.get('GH_TOKEN'):
-            raise ValueError('Missing repository or app token')
-        policy(repo)
-        pages = api(f'repos/{repo}/pulls?state=open&per_page=100', '--paginate', '--slurp')
-        for item in (item for page in pages for item in page):
-            if item.get('user', {}).get('login') != 'dependabot[bot]':
-                continue
+            raise ValueError('Missing repository or GitHub token')
+        # A read-only scan happens before an app token is requested. No policy
+        # check or write is needed when there is no eligible patch.
+        pulls = bot_pull_requests(api_list(f'repos/{repo}/pulls?state=open'))
+        if argv == ['--scan']:
+            with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+                output.write('has_candidate=' + ('true' if pulls else 'false') + '\n')
+            print('Open Dependabot PRs detected.' if pulls else 'No open Dependabot PRs; no app token requested.')
+            return 0
+        for item in pulls:
             number = item.get('number')
             if type(number) is not int or number <= 0:
                 raise ValueError('Invalid PR number')
@@ -113,12 +132,20 @@ def main():
                 continue
             head = pr['head']['sha']
             policy(repo)
+            current = api(f'repos/{repo}/pulls/{number}')
+            if current.get('number') != number:
+                raise ValueError('PR identity changed')
+            if (current.get('head') or {}).get('sha') != head or not eligible(repo, current):
+                print(f'Candidate PR #{number} changed or lost checks; no merge attempted.')
+                return 0
+            # Recheck policy immediately before asking GitHub; rules remain authoritative.
+            policy(repo)
             # Explicit PR number and head match. GitHub still enforces all branch rules.
             subprocess.run(['gh', 'pr', 'merge', str(number), '--merge', '--match-head-commit', head,
                             '--repo', repo], check=True)
             print(f'GitHub merged eligible Dependabot PR #{number}.')
             return 0
-        print('No eligible, fully checked Dependabot patch PRs.')
+        print('No eligible Dependabot patch PRs; policy not checked and no merge attempted.')
         return 0
     except (KeyError, ValueError, TypeError, AttributeError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
         print(f'Dependabot reconciliation failed: {error}', file=sys.stderr)
@@ -126,4 +153,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

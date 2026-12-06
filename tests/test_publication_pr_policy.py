@@ -38,6 +38,32 @@ class PublicationPRPolicyTests(unittest.TestCase):
                     validate_policy(self.repo, self.rules, self.details)
 
 
+class PaginationTests(unittest.TestCase):
+    def test_paginates_on_old_gh_without_slurp_and_stops_on_short_page(self):
+        from unittest.mock import patch
+        import publication_pr as publisher
+        first = [{'number': n} for n in range(100)]
+        last = [{'number': 100}]
+        with patch.object(publisher, 'api', side_effect=[first, last]) as api:
+            self.assertEqual(publisher.api_list('repos/owner/repo/pulls?state=open'), first + last)
+        self.assertEqual([call.args[0] for call in api.call_args_list], [
+            'repos/owner/repo/pulls?state=open&per_page=100&page=1',
+            'repos/owner/repo/pulls?state=open&per_page=100&page=2'])
+
+    def test_malformed_and_truncated_lists_fail_closed(self):
+        from unittest.mock import patch
+        import publication_pr as publisher
+        for response in ({'message': 'bad'}, [None], [{}] * 101):
+            with self.subTest(response=response), patch.object(publisher, 'api', return_value=response):
+                with self.assertRaises(ValueError):
+                    publisher.api_list('repos/owner/repo/pulls')
+        with patch.object(publisher, 'api', return_value=[{}] * 100):
+            with self.assertRaises(ValueError):
+                publisher.api_list('repos/owner/repo/pulls', max_pages=2)
+        with self.assertRaises(ValueError):
+            publisher.api_list('repos/owner/repo/pulls?page=1')
+
+
 class PublicationPRIntegrationTests(unittest.TestCase):
     def test_success_path_with_fake_github(self):
         import contextlib
@@ -77,7 +103,7 @@ class PublicationPRIntegrationTests(unittest.TestCase):
                 if endpoint == 'repos/owner/repo/branches/main':
                     return {'commit': {'sha': base}, 'protected': True}
                 if '?state=open' in endpoint:
-                    return [[]]
+                    return []
                 if endpoint == 'repos/owner/repo/pulls':
                     return {'user': {'login': publisher.APP_LOGIN}, 'head': {'sha': git('rev-parse', 'HEAD')},
                             'base': {'ref': 'main'}, 'node_id': 'fixture-node', 'html_url': 'https://example.invalid/pr'}

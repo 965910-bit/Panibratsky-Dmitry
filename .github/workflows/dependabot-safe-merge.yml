@@ -8,12 +8,19 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  pull-requests: read
 concurrency:
   group: dependabot-safe-merge
   cancel-in-progress: false
 jobs:
   merge:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # Other successful CI runs cannot create a Dependabot candidate; the
+    # hourly scan remains a fallback if a PR event or branch name is missed.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -22,8 +29,14 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Scan open Dependabot PRs with a read-only token
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/dependabot_safe_merge.py --scan
       - name: Generate scoped app token
         id: app_token
+        if: steps.scan.outputs.has_candidate == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         with:
           app-id: ${{ vars.SCM_PUBLICATION_APP_ID }}
@@ -31,6 +44,7 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
       - name: Merge only verified, permitted Dependabot patches
+        if: steps.scan.outputs.has_candidate == 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
         run: python scripts/dependabot_safe_merge.py
