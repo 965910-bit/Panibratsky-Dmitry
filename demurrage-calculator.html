@@ -28,35 +28,14 @@
     .metric .val { font-size:1.5rem; font-weight:700; margin-top:4px; color:var(--accent); }
     .cta { margin-top:24px; padding:16px; border-left:3px solid var(--accent); background:#121521; border-radius:8px; }
     .cta a { text-decoration:underline; text-underline-offset:2px; }
+    .calc-error { color:#ffb4b4; margin:18px 0 0; }
   </style>
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "FAQPage",
-    "mainEntity": [
-      {
-        "@type": "Question",
-        "name": "Как рассчитать стоимость простоя транспорта?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Стоимость простоя = Количество машин с простоем × Среднее время простоя сверх норматива (в часах) × Ставка часа простоя."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "Как снизить потери от простоя на складе?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Основные меры: внедрение тайм-слотирования (YMS), выравнивание графика приёмки по часам, предварительный обмен документами (EDI) и контроль норматива погрузки."
-        }
-      }
-    ]
-  }
-  </script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"Калькулятор стоимости простоя транспорта и склада","url":"https://scm-news.ru/demurrage-calculator.html","inLanguage":"ru","isPartOf":{"@type":"WebSite","name":"SCM News","url":"https://scm-news.ru/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Главная","item":"https://scm-news.ru/"},{"@type":"ListItem","position":2,"name":"Калькуляторы","item":"https://scm-news.ru/calculators.html"},{"@type":"ListItem","position":3,"name":"Калькулятор стоимости простоя транспорта и склада","item":"https://scm-news.ru/demurrage-calculator.html"}]}</script>
 </head>
 <body>
-  <main class="wrap">
-    <p><a href="/">← На главную</a> · <a href="/library.html">Библиотека</a> · <a href="/rop-calculator.html">Калькулятор ROP</a></p>
+  <main class="wrap" data-standalone-calculator="demurrage">
+    <p><a href="/">← На главную</a> · <a href="/calculators.html">Каталог калькуляторов</a> · <a href="/library.html">Библиотека</a> · <a href="/rop-calculator.html">Калькулятор ROP</a></p>
     <h1>Калькулятор стоимости простоя транспорта и склада</h1>
     <p class="lead">Оцените прямые потери от сверхнормативного ожидания машин на погрузке/разгрузке в сутки, месяц и год.</p>
 
@@ -64,23 +43,25 @@
       <div class="grid">
         <div>
           <label for="trucks">Машин с простоем в день</label>
-          <input id="trucks" type="number" min="0" step="1" value="6">
+          <input id="trucks" type="number" min="0" step="1" value="6" required aria-describedby="calc-error">
         </div>
         <div>
           <label for="hours">Средний сверхнормативный простой (часов)</label>
-          <input id="hours" type="number" min="0" step="0.5" value="2.5">
+          <input id="hours" type="number" min="0" step="any" value="2.5" required aria-describedby="calc-error">
         </div>
         <div>
           <label for="rate">Ставка часа простоя (₽)</label>
-          <input id="rate" type="number" min="0" step="100" value="2500">
+          <input id="rate" type="number" min="0" step="any" value="2500" required aria-describedby="calc-error">
         </div>
         <div>
           <label for="days">Рабочих дней в месяце</label>
-          <input id="days" type="number" min="1" max="31" step="1" value="22">
+          <input id="days" type="number" min="1" max="31" step="1" value="22" required aria-describedby="calc-error">
         </div>
       </div>
 
-      <div class="results">
+      <p id="calc-error" class="calc-error" role="status" aria-live="polite" hidden></p>
+      <noscript><p>Для расчёта необходим JavaScript.</p></noscript>
+      <div class="results" aria-live="polite" aria-atomic="true">
         <div class="metric">
           <div class="label">Потери в день</div>
           <div class="val" id="dayCost">—</div>
@@ -99,31 +80,14 @@
     <section class="card">
       <h2>Формула расчёта</h2>
       <p><strong>Дневные потери:</strong> <code>Машины × Часы простоя × Ставка</code>. Месячные и годовые потери масштабируются на число рабочих дней.</p>
+      <p>Годовая оценка равна месячной, умноженной на 12: она предполагает одинаковое число рабочих дней и одинаковые потери в каждом месяце. Учтены только введённые прямые расходы; косвенные потери и условия договора нужно проверить отдельно, избегая двойного счёта.</p>
+      <p>Показанные суммы округляются до целых рублей. Расчёт выполняется в браузере: введённые значения не отправляются сайту.</p>
       <div class="cta">
         Нужен аудит складских окон и снижение простоев? <a href="/#contact">Связаться с Дмитрием Герасимовым →</a>
       </div>
     </section>
   </main>
 
-  <script>
-    (function () {
-      const fmt = new Intl.NumberFormat('ru-RU');
-      const ids = ['trucks', 'hours', 'rate', 'days'];
-      function calc() {
-        const t = Math.max(0, parseFloat(document.getElementById('trucks').value) || 0);
-        const h = Math.max(0, parseFloat(document.getElementById('hours').value) || 0);
-        const r = Math.max(0, parseFloat(document.getElementById('rate').value) || 0);
-        const d = Math.max(1, parseFloat(document.getElementById('days').value) || 22);
-        const day = t * h * r;
-        const month = day * d;
-        const year = month * 12;
-        document.getElementById('dayCost').textContent = fmt.format(Math.round(day)) + ' ₽';
-        document.getElementById('monthCost').textContent = fmt.format(Math.round(month)) + ' ₽';
-        document.getElementById('yearCost').textContent = fmt.format(Math.round(year)) + ' ₽';
-      }
-      ids.forEach(id => document.getElementById(id).addEventListener('input', calc));
-      calc();
-    })();
-  </script>
+  <script src="js/standalone-calculators.js" defer></script>
 </body>
 </html>
