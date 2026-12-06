@@ -18,6 +18,11 @@ on:
         type: boolean
         required: false
         default: false
+      diagnose_google_report_credentials:
+        description: 'Use staged report-only Google credentials for the Google diagnostic'
+        type: boolean
+        required: false
+        default: false
   schedule:
     - cron: '38 6 * * *'
 
@@ -96,16 +101,21 @@ jobs:
           SCM_DEMAND_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED }}
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
-          SCM_WM_GOOGLE_CLIENT_ID: ${{ secrets.SCM_WM_GOOGLE_CLIENT_ID }}
-          SCM_WM_GOOGLE_CLIENT_SECRET: ${{ secrets.SCM_WM_GOOGLE_CLIENT_SECRET }}
-          SCM_WM_GOOGLE_REFRESH_TOKEN: ${{ secrets.SCM_WM_GOOGLE_REFRESH_TOKEN }}
+          SCM_GSC_DIAGNOSE_REPORT_CREDENTIALS: ${{ inputs.diagnose_google_report_credentials }}
+          SCM_WM_GOOGLE_CLIENT_ID: ${{ inputs.diagnose_google_report_credentials != true && secrets.SCM_WM_GOOGLE_CLIENT_ID || '' }}
+          SCM_WM_GOOGLE_CLIENT_SECRET: ${{ inputs.diagnose_google_report_credentials != true && secrets.SCM_WM_GOOGLE_CLIENT_SECRET || '' }}
+          SCM_WM_GOOGLE_REFRESH_TOKEN: ${{ inputs.diagnose_google_report_credentials != true && secrets.SCM_WM_GOOGLE_REFRESH_TOKEN || '' }}
+          SCM_GSC_REPORT_CLIENT_ID: ${{ inputs.diagnose_google_report_credentials == true && secrets.SCM_GSC_REPORT_CLIENT_ID || '' }}
+          SCM_GSC_REPORT_CLIENT_SECRET: ${{ inputs.diagnose_google_report_credentials == true && secrets.SCM_GSC_REPORT_CLIENT_SECRET || '' }}
+          SCM_GSC_REPORT_REFRESH_TOKEN: ${{ inputs.diagnose_google_report_credentials == true && secrets.SCM_GSC_REPORT_REFRESH_TOKEN || '' }}
         run: python scripts/google_report_readiness.py
 
   delivery-test:
     # Explicit manual authorization only; a rerun is rejected by the script.
     if: >-
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
-      inputs.send_delivery_test == true && inputs.diagnose_existing != true && inputs.diagnose_google != true
+      inputs.send_delivery_test == true && inputs.diagnose_existing != true &&
+      inputs.diagnose_google != true && inputs.diagnose_google_report_credentials != true
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

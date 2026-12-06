@@ -2,11 +2,12 @@
 """Diagnose Google report access with fixed categories, never messages or files.
 
 A manual main-branch run checks the existing approved Telegram destination
-before reading Google data. It refreshes the existing OAuth token, retrieves the
-site list in memory and filters it to this site, checks its domain property, and
-requests at most one query row. It never prints or persists credentials, access
-tokens, provider responses, other properties, query text or metrics. The Google
-requests are read-only apart from OAuth token issue.
+before reading Google data. It refreshes either the existing OAuth token or the
+separately staged report-only credential set, retrieves the site list in memory
+and filters it to this site, checks its domain property, and requests at most one
+query row. It never prints or persists credentials, access tokens, provider
+responses, other properties, query text or metrics. The Google requests are
+read-only apart from OAuth token issue.
 """
 import json
 import os
@@ -19,13 +20,14 @@ import urllib.request
 import telegram_report
 import webmaster_google_diagnostic
 import webmaster_google_queries
+from google_report_credentials import LEGACY_SECRET_NAMES, diagnostic_credentials
 from webmaster_after_deploy import GOOGLE_TOKEN_URL
 from webmaster_readonly import DOMAIN_PROPERTY, GOOGLE_API, SITE, request_json
 
 REPOSITORY_ID = '1102759388'
 MAX_OAUTH_BODY = 16384
 MAX_CREDENTIAL_LENGTH = 8192
-CREDENTIAL_NAMES = ('SCM_WM_GOOGLE_CLIENT_ID', 'SCM_WM_GOOGLE_CLIENT_SECRET', 'SCM_WM_GOOGLE_REFRESH_TOKEN')
+CREDENTIAL_NAMES = LEGACY_SECRET_NAMES
 
 
 def _valid_credential(value):
@@ -90,7 +92,8 @@ def _request_failure(exc):
 
 def diagnose(env, *, preflight=telegram_report.preflight_demand,
              refresh=refresh_classified, request=request_json, today=None):
-    state = {'recipient': 'blocked', 'client_id': 'not_checked', 'client_secret': 'not_checked',
+    state = {'recipient': 'blocked', 'credential_source': 'not_checked',
+             'client_id': 'not_checked', 'client_secret': 'not_checked',
              'refresh_token': 'not_checked', 'oauth': 'not_checked', 'sites': 'not_checked',
              'domain_property': 'not_checked', 'identity': 'not_checked', 'sitemaps': 'not_checked',
              'engine_domain_access': 'not_checked', 'query_sample': 'not_checked'}
@@ -99,7 +102,10 @@ def diagnose(env, *, preflight=telegram_report.preflight_demand,
     except Exception:
         return state
     state['recipient'] = 'approved_private'
-    creds = tuple(env.get(name, '') for name in CREDENTIAL_NAMES)
+    source, creds = diagnostic_credentials(env)
+    state['credential_source'] = source
+    if source == 'invalid_selection':
+        return state
     for label, value in zip(('client_id', 'client_secret', 'refresh_token'), creds):
         state[label] = 'available' if _valid_credential(value) else 'unavailable'
     if not all(_valid_credential(value) for value in creds):
