@@ -119,6 +119,39 @@ class SearchConsolePublicPagesTests(unittest.TestCase):
         self.assertIn('не гарантирует обход, индексацию', text)
         self.assertIn('отдельном включении', text)
 
+    def test_all_public_pages_describe_the_known_google_integrations(self):
+        for name in PAGES:
+            text = ' '.join(read_page(name).text).lower()
+            for service in ('google search console', 'google analytics', 'bigquery', 'tag manager'):
+                with self.subTest(page=name, service=service):
+                    self.assertIn(service, text)
+        home = ' '.join(read_page(PAGES[0]).text).lower()
+        self.assertIn('тот же oauth-клиент', home)
+        self.assertIn('отдельного сценария и его условий', home)
+
+    def test_privacy_distinguishes_permissions_from_actual_actions(self):
+        privacy = read_page(PAGES[1])
+        text = ' '.join(privacy.text).lower()
+        for phrase in ('analytics.readonly', 'analytics.edit', 'analytics.manage.users',
+                       'bigquery.readonly', 'tagmanager.edit.containers',
+                       'при соответствующей роли',
+                       'проверка доступа пользователей не изменяет их права',
+                       'а не для выгрузки строк таблиц',
+                       'кроме управления версиями и публикации',
+                       'обычные отчёты выбирают настроенный ресурс',
+                       'фактически выданные разрешения зависят',
+                       'для отдельных зашифрованных снимков и копий',
+                       'не применяется ко всем сообщениям'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+        self.assertIn('github issues', text)
+
+    def test_google_service_terms_remain_conditional(self):
+        text = ' '.join(read_page(PAGES[2]).text).lower()
+        self.assertIn('отдельные сценарии предусматривают изменение настроек ga4', text)
+        self.assertIn('не подтверждает выгрузку содержимого таблиц', text)
+        self.assertIn('отдельном включении соответствующего действия', text)
+
     def test_logo_and_style_are_local_and_bounded(self):
         image = ROOT / 'images/scm-search-console-logo.jpg'
         style = ROOT / 'css/scm-search-console.css'
