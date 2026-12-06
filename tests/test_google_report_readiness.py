@@ -14,6 +14,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import google_report_readiness as diag
+import google_report_credentials as cred
 from recipient_fixture import synthetic_policy
 
 TOKEN = '12345:EXAMPLE_token'
@@ -151,6 +152,34 @@ class ReadinessTests(unittest.TestCase):
         self.assertEqual(state['oauth'], 'not_checked')
         refresh.assert_not_called()
         request.assert_not_called()
+
+    def test_staged_credentials_never_mix_with_or_fall_back_to_legacy(self):
+        new = ('report-client-id', 'report-client-secret', 'report-refresh')
+        both = {**env(), cred.DIAGNOSTIC_SELECTOR: 'true', **dict(zip(cred.REPORT_SECRET_NAMES, new))}
+        seen = []
+        def refresh(creds):
+            seen.append(creds)
+            return 'invalid_grant', None
+        state = diag.diagnose(both, preflight=mock.Mock(), refresh=refresh, request=mock.Mock())
+        self.assertEqual(state['credential_source'], 'report_only')
+        self.assertEqual(seen, [new])
+        for missing in cred.REPORT_SECRET_NAMES:
+            refresh_mock = mock.Mock()
+            state = diag.diagnose({**both, missing: ''}, preflight=mock.Mock(), refresh=refresh_mock,
+                                  request=mock.Mock())
+            self.assertEqual(state['credential_source'], 'report_only')
+            self.assertEqual(state['oauth'], 'not_checked')
+            refresh_mock.assert_not_called()
+        for selection in ('unexpected', 'TRUE'):
+            refresh_mock = mock.Mock()
+            state = diag.diagnose({**both, cred.DIAGNOSTIC_SELECTOR: selection}, preflight=mock.Mock(),
+                                  refresh=refresh_mock, request=mock.Mock())
+            self.assertEqual(state['credential_source'], 'invalid_selection')
+            refresh_mock.assert_not_called()
+        legacy = diag.diagnose({**both, cred.DIAGNOSTIC_SELECTOR: 'false'}, preflight=mock.Mock(),
+                               refresh=refresh, request=mock.Mock())
+        self.assertEqual(legacy['credential_source'], 'legacy')
+        self.assertEqual(seen[-1], tuple(env()[key] for key in cred.LEGACY_SECRET_NAMES))
 
     def test_google_read_only_pipeline_is_bounded_and_never_returns_private_values(self):
         calls = []
@@ -293,6 +322,10 @@ class ReadinessTests(unittest.TestCase):
         self.assertIn("github.run_attempt == '1'", job)
         self.assertIn('scripts/google_report_readiness.py', job)
         self.assertIn('SCM_DEMAND_REPORTS_OWNER_CONFIRMED', job)
+        self.assertIn('inputs.diagnose_google_report_credentials', job)
+        for name in cred.REPORT_SECRET_NAMES:
+            self.assertIn('secrets.' + name, job)
+        self.assertIn('inputs.diagnose_google_report_credentials != true', workflow.split('  delivery-test:\n', 1)[1])
         self.assertNotIn('actions/upload-artifact', job)
         self.assertNotIn('GITHUB_STEP_SUMMARY', job)
         self.assertNotIn('issues: write', workflow)
