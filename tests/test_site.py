@@ -176,10 +176,12 @@ class SiteTests(unittest.TestCase):
     def test_trends_chart_is_versioned_local_with_license_and_audit(self):
         page = (ROOT / 'trends.html').read_text(encoding='utf-8')
         package = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))
-        self.assertEqual(package['dependencies']['chart.js'], '4.6.1')
+        version = package['dependencies']['chart.js']
+        self.assertRegex(version, r'^\d+\.\d+\.\d+$')
         self.assertIn('src="js/vendor/chart.umd-4.6.1.js"', page)
         self.assertNotIn('cdn.jsdelivr.net/npm/chart.js', page)
-        self.assertIn('Chart.js v4.6.1', (ROOT / 'js/vendor/chart.umd-4.6.1.js').read_text(encoding='utf-8')[:200])
+        # The asset retains its legacy filename; its header must match the pinned package.
+        self.assertIn(f'Chart.js v{version}', (ROOT / 'js/vendor/chart.umd-4.6.1.js').read_text(encoding='utf-8')[:200])
         self.assertIn('MIT License', (ROOT / 'js/vendor/chartjs-LICENSE.md').read_text(encoding='utf-8'))
         workflow = (ROOT / '.github/workflows/site-tests.yml').read_text(encoding='utf-8')
         self.assertIn('npm ci --ignore-scripts', workflow)

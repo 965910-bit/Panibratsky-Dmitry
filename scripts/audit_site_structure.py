@@ -13,7 +13,11 @@ import re
 
 from generate_sitemap import BASE, PAGES, ROOT
 
-VERIFY = {'google4d160d44d70a9cf5.html', 'yandex_108fc8ce05da4c6d.html'}
+VERIFY = {
+    'google4d160d44d70a9cf5.html',
+    'yandex_108fc8ce05da4c6d.html',
+    'zen_MNiDdBNXIptyIgdiMUGpPllPrq6w2a5X6ozr40KhalgMLb7DuMS4HyEsizxcwlQU.html',
+}
 LOCAL_TOOLS = {'branches.html', 'dashboard.html', 'meetings-list.html', 'planner.html', 'tasks-registry.html'}
 
 
