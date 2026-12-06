@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Probe homepage and update project task only on transitions
+      - name: Probe homepage and reconcile dedicated availability alert
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/site_uptime_monitor.py
