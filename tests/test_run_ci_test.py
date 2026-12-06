@@ -32,6 +32,16 @@ class RunCITestTests(unittest.TestCase):
         again = self.invoke(sys.executable, '-c', 'print("ok")')
         self.assertNotEqual(again.stdout.splitlines()[0], lines[0])
 
+    def test_stderr_is_combined_before_the_resume_marker(self):
+        result = self.invoke(sys.executable, '-c',
+                             'import sys; print("::warning::fixture stderr", file=sys.stderr, flush=True)')
+        self.assertEqual(result.returncode, 0)
+        lines = result.stdout.splitlines()
+        marker = lines[0].split('::')[-1]
+        self.assertEqual(lines[1], '::warning::fixture stderr')
+        self.assertEqual(lines[2], f'::{marker}::')
+        self.assertEqual(result.stderr, '')
+
     def test_failures_propagate_and_resume_commands(self):
         result = self.invoke(sys.executable, '-c', 'import sys; print("fixture"); sys.exit(7)')
         self.assertEqual(result.returncode, 7)

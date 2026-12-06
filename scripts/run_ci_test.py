@@ -21,7 +21,9 @@ def main(argv=None):
     if marker:
         print(f'::stop-commands::{marker}', flush=True)
     try:
-        status = subprocess.run(args, check=False).returncode
+        # Use one stream so a trailing stderr command cannot overtake the
+        # stdout resume marker when the runner drains separate pipes.
+        status = subprocess.run(args, check=False, stderr=subprocess.STDOUT).returncode
     except OSError:
         status = 127
     finally:
