@@ -8,6 +8,11 @@ on:
         type: boolean
         required: false
         default: false
+      send_delivery_test:
+        description: 'Send one neutral test to the existing private chat after owner approval'
+        type: boolean
+        required: false
+        default: false
   schedule:
     - cron: '38 6 * * *'
 
@@ -69,3 +74,24 @@ jobs:
           PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}
           DEMAND_REPORT_APPROVED_CHAT_ID: ${{ secrets.DEMAND_REPORT_APPROVED_CHAT_ID }}
         run: python scripts/existing_configuration_diagnostic.py
+
+  delivery-test:
+    # Explicit manual authorization only; a rerun is rejected by the script.
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+      inputs.send_delivery_test == true && inputs.diagnose_existing != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Send one neutral connectivity test to the existing private chat
+        env:
+          DELIVERY_TEST_AUTHORIZED: ${{ inputs.send_delivery_test }}
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: python scripts/telegram_delivery_test.py
