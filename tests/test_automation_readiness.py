@@ -79,13 +79,15 @@ class ReadinessTests(unittest.TestCase):
                 self.assertEqual(readiness.main(), 1)
                 evaluate.assert_not_called()
 
-    def test_workflow_is_scheduled_readonly_and_only_checks_gates(self):
+    def test_scheduled_check_is_readonly_and_manual_test_is_explicit(self):
         text = (ROOT / '.github/workflows/automation-readiness.yml').read_text(encoding='utf-8')
         self.assertIn('schedule:', text)
         self.assertIn("github.ref == 'refs/heads/main'", text)
         self.assertIn('contents: read', text)
         self.assertIn('persist-credentials: false', text)
         self.assertIn('scripts/automation_readiness.py', text)
+        self.assertIn("github.event_name == 'workflow_dispatch'", text)
+        self.assertIn('inputs.send_delivery_test == true', text)
         self.assertNotIn('actions/upload-artifact', text)
         self.assertNotIn('issues: write', text)
         self.assertNotIn('pull-requests: write', text)
