@@ -1,105 +1,181 @@
 import io
+import json
 import os
 import sys
+import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
 import site_uptime_monitor as m
 
+TOKEN = '12345:EXAMPLE_token'
+CHAT = '123456789'
 
-class FakeGitHub:
+
+class FakeTelegram:
     def __init__(self):
-        self.issues = []
-        self.writes = []
-        self.next_number = 1
-        self.bad_write_response = False
+        self.sent = []
+        self.verifications = 0
+        self.fail = False
 
-    def call(self, url, token, *, method='GET', body=None):
-        if method == 'GET' and '/issues?state=open&' in url:
-            return [issue.copy() for issue in self.issues if issue['state'] == 'open']
-        if method == 'GET' and '/issues' not in url:
-            return {'id': m.REPOSITORY_ID, 'has_issues': True}
-        if method == 'POST' and url.endswith('/issues'):
-            self.writes.append((method, url, body))
-            issue = {'number': self.next_number, 'state': 'open', **body,
-                     'user': {'login': 'github-actions[bot]', 'type': 'Bot'}}
-            self.next_number += 1
-            self.issues.append(issue)
-            return {} if self.bad_write_response else issue.copy()
-        if method == 'PATCH':
-            self.writes.append((method, url, body))
-            number = int(url.rsplit('/', 1)[-1])
-            issue = next(i for i in self.issues if i['number'] == number)
-            issue['state'] = body['state']
-            return {} if self.bad_write_response else issue.copy()
-        raise AssertionError(f'Unexpected request: {method} {url}')
+    def verify(self, token, chat):
+        if self.fail:
+            raise m.telegram_report.TelegramError('private chat not verified')
+        self.verifications += 1
+
+    def send(self, text, *, token, chat):
+        if self.fail:
+            raise m.telegram_report.TelegramError('delivery unconfirmed')
+        self.sent.append(text)
+        return 1
 
 
 class Tests(unittest.TestCase):
     def setUp(self):
-        self.github = FakeGitHub()
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.state = Path(self.temp.name) / m.STATE_NAME
+        self.telegram = FakeTelegram()
 
-    def alert(self, up):
-        return m.alert('owner/repo', '123', 'token', up, call=self.github.call)
+    def sync(self, up, token=TOKEN, chat=CHAT):
+        return m.sync_alert(up, self.state, token, chat,
+                            verify=self.telegram.verify, send=self.telegram.send)
 
-    def test_retry_and_recovery(self):
+    def test_retry_and_recovery_probe(self):
         calls = iter([False, False, True])
         waits = []
         self.assertTrue(m.availability(check=lambda: next(calls), wait=waits.append))
         self.assertEqual(waits, [8, 8])
         self.assertFalse(m.availability(check=lambda: False, wait=lambda _: None))
 
-    def test_failure_and_recovery_use_dedicated_issue_only_on_transitions(self):
-        self.assertEqual(self.alert(True), 'clear')
-        self.assertEqual(self.alert(False), 'created')
-        self.assertEqual(self.alert(False), 'already_open')
-        self.assertEqual(self.alert(True), 'closed')
-        self.assertEqual(self.alert(True), 'clear')
-        self.assertEqual([x[0] for x in self.github.writes], ['POST', 'PATCH'])
-        self.assertTrue(all('/issues/244' not in url for _, url, _ in self.github.writes))
-        self.assertIn(m.MARKER, self.github.issues[0]['body'])
-        self.assertEqual(self.github.issues[0]['state'], 'closed')
+    def test_outage_and_recovery_only_send_on_transitions(self):
+        self.assertEqual(self.sync(True), ('ready', 'missing', True))
+        self.assertEqual(self.sync(True), ('ready', 'restored', False))
+        self.assertEqual(self.sync(False), ('sent', 'restored', True))
+        self.assertEqual(self.sync(False), ('already_alerted', 'restored', False))
+        self.assertEqual(self.sync(True), ('recovered', 'restored', True))
+        self.assertEqual(self.sync(True), ('ready', 'restored', False))
+        self.assertEqual(self.telegram.sent, [m.OUTAGE, m.RECOVERED])
+        self.assertEqual(self.telegram.verifications, 4)
 
-    def test_foreign_issue_is_not_closed_or_used_as_state(self):
-        self.github.issues = [{'number': 77, 'state': 'open', 'title': m.TITLE,
-                               'body': m.BODY.format(run='https://github.com/owner/repo/actions/runs/123'),
-                               'user': {'login': 'someone', 'type': 'User'}}]
-        self.assertEqual(self.alert(True), 'clear')
-        self.assertEqual(self.github.writes, [])
-        self.assertEqual(self.github.issues[0]['state'], 'open')
+    def test_cache_contains_neither_credentials_nor_chat_id(self):
+        self.sync(False)
+        saved = self.state.read_text(encoding='utf-8')
+        self.assertNotIn(TOKEN, saved)
+        self.assertNotIn(CHAT, saved)
+        data = json.loads(saved)
+        self.assertEqual(set(data), {'version', 'recipient', 'alerted'})
+        self.assertIs(data['alerted'], True)
+        self.assertEqual(len(data['recipient']), 64)
 
-    def test_duplicate_bot_alerts_fail_closed(self):
-        self.alert(False)
-        self.github.issues.append({**self.github.issues[0], 'number': 2})
-        self.github.writes.clear()
-        with self.assertRaises(m.MonitorError):
-            self.alert(True)
-        self.assertEqual(self.github.writes, [])
+    def test_recipient_change_never_sends_recovery_to_new_recipient(self):
+        self.sync(False)
+        self.telegram.sent.clear()
+        self.assertEqual(self.sync(True, chat='111222333'), ('ready', 'recipient_changed', True))
+        self.assertEqual(self.telegram.sent, [])
+        self.assertEqual(self.sync(False, chat='123456789')[0:2], ('sent', 'recipient_changed'))
+        self.assertEqual(self.telegram.sent, [m.OUTAGE])
 
-    def test_unconfirmed_write_and_invalid_context_fail(self):
-        self.github.bad_write_response = True
-        with self.assertRaises(m.MonitorError):
-            self.alert(False)
-        with self.assertRaises(m.MonitorError):
-            m.alert('owner/repo', '123', 'token', True, call=lambda *a, **k: {'id': 1})
-        with self.assertRaises(m.MonitorError):
-            self.alert(None)
-        with self.assertRaises(m.MonitorError):
-            m.alert('owner/repo', '123', '', True, call=self.github.call)
+    def test_invalid_or_missing_cache_does_not_prevent_outage_alert(self):
+        self.state.write_text('{untrusted', encoding='utf-8')
+        self.assertEqual(self.sync(False), ('sent', 'invalid', True))
+        self.assertEqual(self.telegram.sent, [m.OUTAGE])
+        self.assertTrue(json.loads(self.state.read_text())['alerted'])
 
-    def test_notification_failure_does_not_claim_probe_is_unknown(self):
+    def test_send_failure_never_marks_a_message_delivered(self):
+        self.sync(True)
+        initial = self.state.read_bytes()
+        self.telegram.fail = True
+        with self.assertRaises(m.telegram_report.TelegramError):
+            self.sync(False)
+        self.assertEqual(self.state.read_bytes(), initial)
+        self.telegram.fail = False
+        self.sync(False)
+        alerted = self.state.read_bytes()
+        self.telegram.fail = True
+        with self.assertRaises(m.telegram_report.TelegramError):
+            self.sync(True)
+        self.assertEqual(self.state.read_bytes(), alerted)
+
+    def test_wrong_input_and_recipient_fail_before_network(self):
+        for up, token, chat in [(None, TOKEN, CHAT), (True, TOKEN, '-10042'),
+                                (False, '', CHAT)]:
+            with self.subTest(up=up, token=token, chat=chat):
+                with self.assertRaises((m.MonitorError, m.telegram_report.TelegramError)):
+                    self.sync(up, token=token, chat=chat)
+        self.assertEqual(self.telegram.sent, [])
+        self.assertEqual(self.telegram.verifications, 0)
+
+    def test_main_checks_destination_without_sending_when_healthy(self):
+        env = {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/main',
+               'GITHUB_REPOSITORY_ID': str(m.REPOSITORY_ID), 'RUNNER_TEMP': self.temp.name,
+               'TELEGRAM_REPORT_BOT_TOKEN': TOKEN, 'TELEGRAM_REPORT_CHAT_ID': CHAT,
+               'GITHUB_OUTPUT': str(Path(self.temp.name) / 'output')}
+        out = io.StringIO()
+        with patch.dict(os.environ, env, clear=True), patch.object(m, 'availability', return_value=True), \
+                patch.object(m.telegram_report, 'verify_private', self.telegram.verify), \
+                patch.object(m.telegram_report, 'send', self.telegram.send), redirect_stdout(out):
+            self.assertEqual(m.main(), 0)
+        self.assertEqual(self.telegram.sent, [])
+        self.assertEqual(self.telegram.verifications, 1)
+        self.assertIn('reachable=true; private_notification=ready', out.getvalue())
+        self.assertNotIn(TOKEN, out.getvalue())
+        self.assertNotIn(CHAT, out.getvalue())
+        self.assertEqual((Path(self.temp.name) / 'output').read_text(), 'state_changed=true\n')
+
+    def test_main_blocks_untrusted_context_before_network(self):
+        good = {'GITHUB_EVENT_NAME': 'schedule', 'GITHUB_REF': 'refs/heads/main',
+                'GITHUB_REPOSITORY_ID': str(m.REPOSITORY_ID), 'RUNNER_TEMP': self.temp.name,
+                'TELEGRAM_REPORT_BOT_TOKEN': TOKEN, 'TELEGRAM_REPORT_CHAT_ID': CHAT}
+        for key, value in [('GITHUB_EVENT_NAME', 'pull_request'),
+                           ('GITHUB_REF', 'refs/heads/other'),
+                           ('GITHUB_REPOSITORY_ID', '1')]:
+            with self.subTest(key=key), patch.dict(os.environ, {**good, key: value}, clear=True), \
+                    patch.object(m, 'availability') as probe, redirect_stderr(io.StringIO()):
+                self.assertEqual(m.main(), 1)
+                probe.assert_not_called()
+
+    def test_main_outage_saves_notified_state_despite_nonzero_exit(self):
+        output = Path(self.temp.name) / 'output'
         env = {'GITHUB_EVENT_NAME': 'schedule', 'GITHUB_REF': 'refs/heads/main',
-               'GITHUB_REPOSITORY_ID': str(m.REPOSITORY_ID), 'GITHUB_TOKEN': 'token',
-               'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_RUN_ID': '123'}
+               'GITHUB_REPOSITORY_ID': str(m.REPOSITORY_ID), 'RUNNER_TEMP': self.temp.name,
+               'TELEGRAM_REPORT_BOT_TOKEN': TOKEN, 'TELEGRAM_REPORT_CHAT_ID': CHAT,
+               'GITHUB_OUTPUT': str(output)}
+        with patch.dict(os.environ, env, clear=True), patch.object(m, 'availability', return_value=False), \
+                patch.object(m.telegram_report, 'send', self.telegram.send), redirect_stdout(io.StringIO()):
+            self.assertEqual(m.main(), 1)
+        self.assertEqual(self.telegram.sent, [m.OUTAGE])
+        self.assertTrue(json.loads(self.state.read_text())['alerted'])
+        self.assertEqual(output.read_text(), 'state_changed=true\n')
+
+    def test_notification_failure_does_not_claim_probe_unknown(self):
+        env = {'GITHUB_EVENT_NAME': 'schedule', 'GITHUB_REF': 'refs/heads/main',
+               'GITHUB_REPOSITORY_ID': str(m.REPOSITORY_ID), 'RUNNER_TEMP': self.temp.name,
+               'TELEGRAM_REPORT_BOT_TOKEN': TOKEN, 'TELEGRAM_REPORT_CHAT_ID': CHAT}
+        self.telegram.fail = True
         error = io.StringIO()
         with patch.dict(os.environ, env, clear=True), patch.object(m, 'availability', return_value=True), \
-                patch.object(m, 'alert', side_effect=m.MonitorError), redirect_stderr(error):
+                patch.object(m.telegram_report, 'verify_private', self.telegram.verify), \
+                redirect_stderr(error):
             self.assertEqual(m.main(), 1)
-        self.assertIn('alert_failed; reachable=true', error.getvalue())
+        self.assertIn('private_notification_failed; reachable=true', error.getvalue())
         self.assertNotIn('availability_unknown', error.getvalue())
+        self.assertNotIn(TOKEN, error.getvalue())
+        self.assertNotIn(CHAT, error.getvalue())
+
+    def test_workflow_has_no_public_issue_write_and_cache_has_no_secret(self):
+        workflow = (ROOT / '.github/workflows/site-uptime-monitor.yml').read_text()
+        self.assertNotIn('issues: write', workflow)
+        self.assertNotIn('github.token', workflow)
+        self.assertIn('TELEGRAM_REPORT_BOT_TOKEN', workflow)
+        self.assertIn('TELEGRAM_REPORT_CHAT_ID', workflow)
+        self.assertIn('actions/cache/restore@', workflow)
+        self.assertIn('actions/cache/save@', workflow)
+        self.assertIn('steps.monitor.outputs.state_changed', workflow)
 
 
 if __name__ == '__main__':

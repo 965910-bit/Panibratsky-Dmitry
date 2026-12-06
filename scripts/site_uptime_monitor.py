@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""Single-region homepage probe with a dedicated, bot-owned GitHub alert."""
+"""Probe the homepage from one region and notify only a verified private chat."""
+import hashlib
+import hmac
+import json
 import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
-from live_seo_issue import (
-    AlertError, NoRedirect, REPOSITORY_ID, request as github_request, sync as sync_issue,
-)
+from live_seo_issue import REPOSITORY_ID
+import telegram_report
 
 URL = 'https://scm-news.ru/'
-MARKER = '<!-- scm-uptime-alert:v1 -->'
-TITLE = 'Автопроверка сайта: главная страница не отвечает'
-BODY = (
-    MARKER + '\n\n'
-    'Главная страница не ответила ожидаемым HTTP 200 и HTML при трёх проверках '
-    'из GitHub Actions. Сбой сети в одном регионе не доказывает глобальную недоступность.\n\n'
-    'Запуск: {run}\n\n'
-    'Задача закрывается автоматически после следующего успешного ответа. '
-    'Доставка уведомлений зависит от подписки GitHub.\n'
-)
+STATE_NAME = 'homepage-uptime-state.json'
+OUTAGE = ('SCM News: три проверки главной страницы из одного региона GitHub Actions '
+          'не получили ожидаемый ответ. Это не доказывает глобальную недоступность. '
+          'Следующая проверка запланирована примерно через 15 минут.')
+RECOVERED = ('SCM News: главная страница снова отвечает из региона GitHub Actions. '
+             'Эта проверка не подтверждает доступность во всех регионах.')
 
 
 class MonitorError(Exception):
@@ -31,7 +31,7 @@ def probe():
     req = urllib.request.Request(
         URL, headers={'User-Agent': 'SCM-News-Availability-Monitor/1.0', 'Accept': 'text/html'})
     try:
-        with urllib.request.build_opener(NoRedirect).open(req, timeout=15) as response:
+        with urllib.request.build_opener(telegram_report.NoRedirect).open(req, timeout=15) as response:
             if response.status != 200 or response.headers.get_content_type() != 'text/html':
                 return False
             content = response.read(8192).lower()
@@ -49,40 +49,73 @@ def availability(*, check=probe, wait=time.sleep):
     return False
 
 
-def alert(repo, run_id, token, available, *, call=github_request):
-    """Create/close only our own exact alert and confirm each write response.
+def recipient_fingerprint(token, chat):
+    """Cache no bot token or chat ID, even in a public repository's cache."""
+    return hmac.new(token.encode('utf-8'), b'scm-uptime-v1\0' + chat.encode('ascii'),
+                    hashlib.sha256).hexdigest()
 
-    A closed unrelated task must not disable monitoring. No comment is posted
-    to that task, and unknown or ambiguous GitHub state never causes a write.
-    """
+
+def read_state(path, fingerprint):
+    try:
+        if not path.exists():
+            return False, 'missing'
+        raw = path.read_bytes()
+        if len(raw) > 512:
+            return False, 'invalid'
+        data = json.loads(raw)
+        if (not isinstance(data, dict) or set(data) != {'version', 'recipient', 'alerted'}
+                or type(data['version']) is not int or data['version'] != 1
+                or type(data['alerted']) is not bool
+                or not isinstance(data['recipient'], str) or len(data['recipient']) != 64
+                or any(c not in '0123456789abcdef' for c in data['recipient'])):
+            return False, 'invalid'
+        if not hmac.compare_digest(data['recipient'], fingerprint):
+            return False, 'recipient_changed'
+        return data['alerted'], 'restored'
+    except (OSError, ValueError, UnicodeError):
+        return False, 'invalid'
+
+
+def write_state(path, fingerprint, alerted):
+    body = (json.dumps({'version': 1, 'recipient': fingerprint, 'alerted': alerted},
+                       separators=(',', ':')) + '\n').encode('utf-8')
+    try:
+        if path.exists() and path.read_bytes() == body:
+            return False
+    except OSError:
+        pass
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+            temporary = file.name
+            file.write(body)
+        os.replace(temporary, path)
+        return True
+    finally:
+        if temporary and os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def sync_alert(available, path, token, chat, *, verify, send):
     if type(available) is not bool:
         raise MonitorError('uncertain availability')
-    base = 'https://api.github.com/repos/' + (repo or '')
-
-    def confirmed_call(url, api_token, *, method='GET', body=None):
-        result = call(url, api_token, method=method, body=body)
-        if method in ('POST', 'PATCH'):
-            author = result.get('user') if isinstance(result, dict) else None
-            if (not isinstance(author, dict) or author.get('login') != 'github-actions[bot]'
-                    or author.get('type') != 'Bot' or result.get('title') != TITLE
-                    or 'pull_request' in result):
-                raise MonitorError('alert identity not confirmed')
-        if method == 'POST' and url == base + '/issues':
-            if (type(result.get('number')) is not int or result['number'] < 1
-                    or result.get('state') != 'open' or result.get('body') != body.get('body')):
-                raise MonitorError('alert creation not confirmed')
-        if method == 'PATCH':
-            number = url.rsplit('/', 1)[-1]
-            if (not number.isdigit() or result.get('number') != int(number)
-                    or result.get('state') != 'closed'):
-                raise MonitorError('alert closure not confirmed')
-        return result
-
-    try:
-        return sync_issue(repo, run_id, token, 'success' if available else 'failure',
-                          call=confirmed_call, title=TITLE, body_template=BODY)
-    except AlertError:
-        raise MonitorError('alert state unknown') from None
+    token, chat = telegram_report.credentials(token, chat)
+    fingerprint = recipient_fingerprint(token, chat)
+    previously_alerted, state_status = read_state(path, fingerprint)
+    if not available and not previously_alerted:
+        if send(OUTAGE, token=token, chat=chat) != 1:
+            raise MonitorError('alert delivery not confirmed')
+        action, alerted = 'sent', True
+    elif available and previously_alerted:
+        if send(RECOVERED, token=token, chat=chat) != 1:
+            raise MonitorError('recovery delivery not confirmed')
+        action, alerted = 'recovered', False
+    else:
+        # Read-only preflight, including on healthy runs: no test message.
+        verify(token, chat)
+        action, alerted = ('ready', False) if available else ('already_alerted', True)
+    changed = write_state(path, fingerprint, alerted)
+    return action, state_status, changed
 
 
 def main():
@@ -91,19 +124,27 @@ def main():
             or os.environ.get('GITHUB_REPOSITORY_ID') != str(REPOSITORY_ID)):
         print('Blocked.', file=sys.stderr)
         return 1
-    token = os.environ.pop('GITHUB_TOKEN', '')
     up = None
     try:
         up = availability()
-        notice = alert(os.environ.get('GITHUB_REPOSITORY', ''),
-                       os.environ.get('GITHUB_RUN_ID', ''), token, up)
+        runner_temp = os.environ.get('RUNNER_TEMP', '')
+        if not runner_temp or not Path(runner_temp).is_dir():
+            raise MonitorError('temporary state directory is unavailable')
+        token, chat = telegram_report.credentials()
+        action, state_status, changed = sync_alert(
+            up, Path(runner_temp) / STATE_NAME, token, chat,
+            verify=telegram_report.verify_private, send=telegram_report.send)
+        if changed and os.environ.get('GITHUB_OUTPUT'):
+            with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+                output.write('state_changed=true\n')
         print('::notice title=Homepage availability::reachable=' + str(up).lower()
-              + '; alert=' + notice + '; single_region_periodic; not_sla')
+              + '; private_notification=' + action + '; state=' + state_status
+              + '; single_region_periodic; not_sla')
         return 0 if up else 1
     except Exception:
         # A failed alert is not evidence that the homepage probe also failed.
         detail = ('probe_failed; availability_unknown' if up is None
-                  else 'alert_failed; reachable=' + str(up).lower())
+                  else 'private_notification_failed; reachable=' + str(up).lower())
         print('::error title=Homepage availability::' + detail, file=sys.stderr)
         return 1
 
