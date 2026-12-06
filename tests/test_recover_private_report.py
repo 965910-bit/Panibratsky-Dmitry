@@ -4,6 +4,8 @@ import contextlib
 import io
 import json
 import os
+import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -59,6 +61,28 @@ class Tests(unittest.TestCase):
             self.assertEqual((target / 'ga4-config-backup.json').stat().st_mode & 0o777, 0o600)
             self.assertNotIn('PRIVATE-DATA-X', out.getvalue() + err.getvalue())
             self.assertNotIn(str(key), out.getvalue() + err.getvalue())
+
+    def test_readme_shell_example_recovers_a_generated_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle, raw = self.make_bundle(tmp)
+            source = Path(tmp, 'bundle.json')
+            source.write_text(json.dumps(bundle), encoding='utf-8')
+            key = self.key_file(tmp)
+            target = Path(tmp, 'recovered')
+            readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+            start = readme.index('python scripts/recover_private_report.py --bundle ')
+            command = readme[start:readme.index('\n```', start)]
+            command = command.replace('python ', shlex.quote(sys.executable) + ' ', 1)
+            for placeholder, value in (
+                ('/безопасный/путь/promotion-snapshot-encrypted.json', source),
+                ('/безопасный/путь/private-key.pem', key),
+                ('/безопасный/путь/новый-каталог', target),
+            ):
+                command = command.replace(placeholder, shlex.quote(str(value)))
+            result = subprocess.run(['sh', '-c', command], cwd=ROOT, text=True,
+                                    capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((target / 'ga4-config-backup.json').read_bytes(), raw)
 
     def test_wrong_key_tampering_and_existing_destination_never_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:

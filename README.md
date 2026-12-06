@@ -194,7 +194,7 @@ Supply Chain Today имеет RSS и полезные тематические �
 Новый зашифрованный документ можно расшифровать **на собственном устройстве**, имея соответствующий закрытый RSA PEM и установленную `cryptography`. Для Linux x86_64 и Python 3.11/3.12 зависимости закреплены в `requirements/private-reports.lock` с SHA-256. Например:
 
 ```sh
-python scripts/recover_private_report.py --bundle /безопасный/путь/promotion-snapshot-encrypted.json \\
+python scripts/recover_private_report.py --bundle /безопасный/путь/promotion-snapshot-encrypted.json \
   --private-key /безопасный/путь/private-key.pem --output-dir /безопасный/путь/новый-каталог
 ```
 
