@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Collect Yandex Webmaster's popular queries into private temporary files.
 
-Read-only. The JSON companion records the requested and returned periods;
-only the first page is fetched, so its rows are not necessarily all queries.
+Read-only. Only impressions are requested as a query indicator. The JSON
+companion records requested and returned periods; only the first page is
+fetched, so its rows are not necessarily all queries.
 """
 import csv
 import math
@@ -66,7 +67,7 @@ def fetch(token, *, request=request_json, today=None):
     start, end = window(today or date.today())
     url = (YANDEX_API + '/user/' + str(uid) + '/hosts/' + quote(host, safe='')
            + '/search-queries/popular?order_by=TOTAL_SHOWS'
-           + '&query_indicator=TOTAL_SHOWS&query_indicator=TOTAL_CLICKS'
+           + '&query_indicator=TOTAL_SHOWS'
            + '&date_from=' + start.isoformat() + '&date_to=' + end.isoformat()
            + '&limit=' + str(ROW_LIMIT) + '&offset=0')
     data = request(url, token, 'OAuth')
@@ -82,12 +83,16 @@ def fetch(token, *, request=request_json, today=None):
     for item in queries:
         if not isinstance(item, dict):
             raise QueriesError('invalid item')
+        # Extra indicators would already be in memory if the provider ignored
+        # the request; do not include them in any report and fail closed.
+        indicators = item.get('indicators')
+        if isinstance(indicators, dict) and set(indicators) - {'TOTAL_SHOWS'}:
+            raise QueriesError('unexpected indicator')
         phrase = item.get('query_text')
         if not isinstance(phrase, str):
             raise QueriesError('invalid phrase')
         if not phrase.strip():
             continue
-        indicators = item.get('indicators')
         shows = indicators.get('TOTAL_SHOWS') if isinstance(indicators, dict) else None
         if (type(shows) not in (int, float) or not math.isfinite(shows)
                 or shows < 0 or int(shows) != shows):

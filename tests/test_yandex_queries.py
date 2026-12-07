@@ -8,6 +8,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -65,8 +66,32 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(meta['requested'], META['requested'])
         self.assertEqual(meta['actual'], META['actual'])
         self.assertTrue(meta['row_limit_reached'])
-        self.assertIn('https%3Ascm-news.ru%3A443', responder.calls[-1])
-        self.assertIn('&limit=500&offset=0', responder.calls[-1])
+        url = responder.calls[-1]
+        self.assertIn('https%3Ascm-news.ru%3A443', url)
+        self.assertNotIn('token', url)
+        self.assertEqual(parse_qs(urlsplit(url).query), {
+            'order_by': ['TOTAL_SHOWS'],
+            'query_indicator': ['TOTAL_SHOWS'],
+            'date_from': ['2026-11-26'], 'date_to': ['2026-12-02'],
+            'limit': ['500'], 'offset': ['0'],
+        })
+
+    def test_unrequested_indicators_are_refused_even_for_blank_phrases(self):
+        for phrase in ('private-phrase', '   '):
+            for extra in ('TOTAL_CLICKS', 'AVG_SHOW_POSITION', 'unexpected'):
+                with self.subTest(phrase=phrase, extra=extra), self.assertRaises(y.QueriesError):
+                    y.fetch('token', request=Responder([{
+                        'query_text': phrase,
+                        'query_id': 'documented-but-unused-id',
+                        'indicators': {'TOTAL_SHOWS': 5, extra: 1},
+                    }]), today=date(2026, 12, 3))
+
+    def test_documented_query_id_is_accepted_but_not_returned(self):
+        rows, _ = y.fetch('token', request=Responder([{
+            'query_id': 'unused-query-id', 'query_text': 'private-phrase',
+            'indicators': {'TOTAL_SHOWS': 5},
+        }]), today=date(2026, 12, 3))
+        self.assertEqual(rows, [('private-phrase', 5)])
 
     def test_zero_shows_are_dropped_but_missing_metric_is_an_error(self):
         rows, meta = y.fetch('token', request=Responder([
