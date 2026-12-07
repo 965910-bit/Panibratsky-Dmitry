@@ -120,11 +120,16 @@ class UsersAccessProbeTests(unittest.TestCase):
 
     def test_workflow_has_no_other_secrets_or_schedule(self):
         root = Path(__file__).resolve().parents[1]
-        workflow = (root / '.github/workflows/tmp-ga4-users-access-probe.yml').read_text()
+        workflow = (root / '.github/workflows/analytics-ga4-users-probe.yml').read_text()
+        ordinary, temporary = workflow.split('  temporary-known-property:', 1)
         self.assertIn('workflow_dispatch:', workflow)
-        self.assertIn('SCM_GA4_USERS_REFRESH_TOKEN', workflow)
-        self.assertNotIn('SCM_GA4_REPORT_', workflow)
-        self.assertNotIn('SCM_GA4_CLIENT_', workflow)
+        self.assertIn('temporary_known_property_only:', ordinary)
+        self.assertIn('default: false', ordinary)
+        self.assertIn('inputs.temporary_known_property_only != true', ordinary)
+        self.assertIn('inputs.temporary_known_property_only == true', temporary)
+        self.assertIn('SCM_GA4_USERS_REFRESH_TOKEN', temporary)
+        self.assertNotIn('SCM_GA4_REPORT_', temporary)
+        self.assertNotIn('SCM_GA4_CLIENT_', temporary)
         self.assertNotIn('schedule:', workflow)
         self.assertNotIn('upload-artifact', workflow)
 
