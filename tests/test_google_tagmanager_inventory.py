@@ -119,6 +119,12 @@ class GTMTests(unittest.TestCase):
                     b'x' * (probe.MAX_RESPONSE + 1)):
             with self.subTest(raw=raw[:60]), self.assertRaises(ValueError):
                 call(lambda *_a, **_k: Response(raw))
+        def duplicate_container(req, timeout):
+            if urllib.parse.urlsplit(req.full_url).path.endswith('/accounts'):
+                return Response({'account': [{'path': 'accounts/123'}]})
+            return Response(b'{"container":[{"publicId":"one","publicId":"two"}]}')
+        with self.assertRaises(ValueError):
+            call(duplicate_container)
 
     def test_malformed_item_and_account_path_fail_closed(self):
         for account in ({'path': 'accounts/1/../../me'}, {'path': 123}):
@@ -149,9 +155,11 @@ class GTMTests(unittest.TestCase):
         other = urllib.error.HTTPError('https://test.invalid', 403, 'hidden', {},
                                        io.BytesIO(b'{"error":{"details":[{"reason":"personal-secret"}]}}'))
         self.assertEqual(probe.error_category(other), 'denied_unknown')
+        body = io.BytesIO(payload)
         def deny(req, timeout):
-            raise urllib.error.HTTPError(req.full_url, 403, TOKEN, {}, io.BytesIO(payload))
+            raise urllib.error.HTTPError(req.full_url, 403, TOKEN, {}, body)
         self.assertEqual(call(deny), ('api_disabled', None))
+        self.assertTrue(body.closed)
 
     def test_guard_and_generic_error_do_not_print_private_values(self):
         with patch.dict('os.environ', {'GITHUB_EVENT_NAME': 'schedule'}, clear=True), \
