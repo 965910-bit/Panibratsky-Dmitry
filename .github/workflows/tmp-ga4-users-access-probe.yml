@@ -1,0 +1,24 @@
+name: Temporary GA4 property access check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: >-
+      github.repository_id == '1102759388' && github.event_name == 'workflow_dispatch' &&
+      startsWith(github.ref, 'refs/heads/') && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the fixed request with synthetic credentials
+        run: python3 -m unittest discover -s tests -p 'test_tmp_ga4_users_access_probe.py' -q
+      - name: Check a known GA4 property without reading user identities
+        env:
+          SCM_GA4_USERS_CLIENT_ID: ${{ secrets.SCM_GA4_USERS_CLIENT_ID }}
+          SCM_GA4_USERS_CLIENT_SECRET: ${{ secrets.SCM_GA4_USERS_CLIENT_SECRET }}
+          SCM_GA4_USERS_REFRESH_TOKEN: ${{ secrets.SCM_GA4_USERS_REFRESH_TOKEN }}
+        run: python3 scripts/tmp_ga4_users_access_probe.py
