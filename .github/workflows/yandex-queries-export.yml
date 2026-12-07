@@ -1,38 +1,11 @@
 name: Yandex queries export
 on:
   workflow_dispatch:
-    inputs:
-      arena_one_row_sample:
-        description: 'Temporary read-only one-row branch diagnostic; does not send reports'
-        type: boolean
-        required: false
-        default: false
   schedule:
     - cron: '27 6 2 * *'
 permissions:
   contents: read
 jobs:
-  arena-one-row-sample:
-    # Temporary diagnostic on this fixed branch, explicitly dispatched once.
-    if: >-
-      github.repository_id == '1102759388' && github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/arena/7898143a-panibratsky-dmitry' && github.run_attempt == '1' &&
-      inputs.arena_one_row_sample == true
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Test the one-row guard with synthetic responses
-        run: python3 -m unittest discover -s tests -p 'test_arena_yandex_sample.py' -q
-      - name: Check one requested query row without saving or sending it
-        env:
-          SCM_ARENA_YANDEX_SAMPLE: 'true'
-          QUERIES_WINDOW_DAYS: '90'
-          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
-        run: python3 scripts/_arena_yandex_sample.py
-
   export:
     if: >-
       github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
