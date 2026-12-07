@@ -124,7 +124,7 @@ def cloudflare(env, request=fetch):
                 out['policy_shape'].append({'effect': effect if effect in ('allow', 'deny') else 'other',
                                             'group_count': len(pg) if isinstance(pg, list) else 'not_list',
                                             'resources': 'object' if isinstance(policy.get('resources'), dict) else 'other'})
-                if effect not in ('allow', 'deny') or not isinstance(pg, list) or len(pg) > 150:
+                if effect not in ('allow', 'deny') or not isinstance(pg, list) or len(pg) > 1000:
                     valid = False
                     invalid_reason = 'policy_schema'
                     break
