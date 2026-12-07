@@ -112,9 +112,19 @@ def cloudflare(env, request=fetch):
             valid = True
             invalid_reason = 'unknown'
             classified_policies = []
+            out['policy_shape'] = []
             for policy in policies:
-                if (not isinstance(policy, dict) or policy.get('effect') not in ('allow', 'deny') or
-                        not isinstance(policy.get('permission_groups'), list) or len(policy['permission_groups']) > 150):
+                if not isinstance(policy, dict):
+                    out['policy_shape'].append({'kind': 'not_object'})
+                    valid = False
+                    invalid_reason = 'policy_schema'
+                    break
+                effect = policy.get('effect')
+                pg = policy.get('permission_groups')
+                out['policy_shape'].append({'effect': effect if effect in ('allow', 'deny') else 'other',
+                                            'group_count': len(pg) if isinstance(pg, list) else 'not_list',
+                                            'resources': 'object' if isinstance(policy.get('resources'), dict) else 'other'})
+                if effect not in ('allow', 'deny') or not isinstance(pg, list) or len(pg) > 150:
                     valid = False
                     invalid_reason = 'policy_schema'
                     break
