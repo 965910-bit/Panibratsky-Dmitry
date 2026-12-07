@@ -1,10 +1,17 @@
 name: BigQuery export table metadata
 on:
   workflow_dispatch:
+    inputs:
+      known_dataset_only:
+        description: 'Read the previously observed dataset without using GA4 credentials; does not verify a GA4 link'
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   inventory:
+    if: inputs.known_dataset_only != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -20,3 +27,24 @@ jobs:
           SCM_BQ_READ_CLIENT_SECRET: ${{ secrets.SCM_BQ_READ_CLIENT_SECRET }}
           SCM_BQ_READ_REFRESH_TOKEN: ${{ secrets.SCM_BQ_READ_REFRESH_TOKEN }}
         run: python3 scripts/analytics_bigquery_tables_probe.py
+
+  known-dataset:
+    # Explicit manual mode; does not establish a current GA4 link.
+    if: >-
+      github.repository_id == '1102759388' && github.event_name == 'workflow_dispatch' &&
+      startsWith(github.ref, 'refs/heads/') && github.run_attempt == '1' &&
+      inputs.known_dataset_only == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test fixed-target checks using synthetic credentials
+        run: python3 -m unittest discover -s tests -p 'test_analytics_bigquery_known_dataset.py' -q
+      - name: Read known dataset metadata without GA4, SQL or data changes
+        env:
+          SCM_BQ_READ_CLIENT_ID: ${{ secrets.SCM_BQ_READ_CLIENT_ID }}
+          SCM_BQ_READ_CLIENT_SECRET: ${{ secrets.SCM_BQ_READ_CLIENT_SECRET }}
+          SCM_BQ_READ_REFRESH_TOKEN: ${{ secrets.SCM_BQ_READ_REFRESH_TOKEN }}
+        run: python3 scripts/analytics_bigquery_known_dataset.py
