@@ -185,7 +185,7 @@ def diagnose(env, *, preflight=telegram_report.preflight_demand,
         state['engine_domain_access'] = _request_failure(exc)
 
     selected = DOMAIN_PROPERTY if prop_type == 'domain' else SITE
-    expected_url = GOOGLE_API + '/sites/' + urllib.parse.quote(selected, safe='') + '/searchAnalytics/query'
+    expected_url = webmaster_google_queries.query_url(selected)
 
     def sample_request(url, access_token, scheme, body=None):
         if url != expected_url or not isinstance(body, dict):

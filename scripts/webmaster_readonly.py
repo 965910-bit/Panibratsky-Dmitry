@@ -28,6 +28,16 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _unique_object(pairs):
+    """Do not let duplicate keys hide fields in a parsed API response."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise SnapshotError('duplicate response key')
+        result[key] = value
+    return result
+
+
 def request_json(url, token, scheme, body=None):
     # URL construction is internal, never from a command-line option or API response.
     if not (url.startswith(YANDEX_API + '/') or url.startswith(GOOGLE_API + '/')):
@@ -45,7 +55,7 @@ def request_json(url, token, scheme, body=None):
             content = response.read(MAX_RESPONSE + 1)
         if len(content) > MAX_RESPONSE:
             raise SnapshotError('response too large')
-        data = json.loads(content)
+        data = json.loads(content, object_pairs_hook=_unique_object)
         if not isinstance(data, dict):
             raise SnapshotError('unexpected response')
         return data

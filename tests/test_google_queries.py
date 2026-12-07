@@ -1,13 +1,15 @@
 """Search Console query exports are private, bounded and conservative."""
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, quote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -15,6 +17,7 @@ import demand_coverage as coverage
 import demand_exports
 from demand_paths import data_path
 import webmaster_google_queries as q
+import webmaster_readonly
 
 META = {'requested': {'from': '2026-12-01', 'to': '2026-12-07'},
         'actual': None, 'row_limit_reached': False}
@@ -62,6 +65,80 @@ class FetchTests(unittest.TestCase):
         rows, meta = self.fetch({'rows': [{'keys': ['склад'], 'impressions': 12}]})
         self.assertEqual(rows, [('склад', 12)])
         self.assertEqual(meta, META)
+
+    def test_both_fixed_properties_request_only_query_and_impressions(self):
+        for kind, prop in (('domain', q.DOMAIN_PROPERTY), ('url_prefix', q.SITE)):
+            with self.subTest(kind=kind), patch.dict(os.environ, {}, clear=True):
+                request = Mock(return_value={'rows': [{'keys': ['private phrase'], 'impressions': 7}]})
+                rows, metadata = q.fetch(('id', 'secret', 'refresh'), refresh=lambda *_: 'access-token',
+                                         identify=lambda *_, **__: {'status': 'connected', 'property_type': kind},
+                                         request=request, today=date(2026, 12, 10))
+                url, token, scheme, body = request.call_args.args
+                parsed = urlsplit(url)
+                self.assertEqual(parsed.path, '/webmasters/v3/sites/' + quote(prop, safe='') + '/searchAnalytics/query')
+                self.assertEqual(parse_qs(parsed.query), {'fields': ['rows(keys,impressions)']})
+                self.assertEqual((token, scheme), ('access-token', 'Bearer'))
+                self.assertEqual(body, {'startDate': '2026-12-01', 'endDate': '2026-12-07',
+                                        'type': 'web', 'dataState': 'final',
+                                        'dimensions': ['query'], 'rowLimit': 1000})
+                self.assertEqual(rows, [('private phrase', 7)])
+                self.assertEqual(metadata, META)
+                self.assertNotIn('access-token', url)
+        with self.assertRaises(q.QueriesError):
+            q.query_url('https://unrelated.example/')
+
+    def test_http_transport_keeps_the_mask_in_the_post_url(self):
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def read(self, limit):
+                self.limit = limit
+                return b'{"rows":[{"keys":["synthetic"],"impressions":1}]}'
+        response = Response()
+        opener = Mock()
+        opener.open.return_value = response
+        with patch.dict(os.environ, {}, clear=True), \
+                patch('urllib.request.build_opener', return_value=opener):
+            rows, _ = q.fetch(('id', 'secret', 'refresh'), refresh=lambda *_: 'access-token',
+                              identify=identity, today=date(2026, 12, 10))
+        self.assertEqual(rows, [('synthetic', 1)])
+        http_request = opener.open.call_args.args[0]
+        self.assertEqual(http_request.get_method(), 'POST')
+        self.assertEqual(parse_qs(urlsplit(http_request.full_url).query),
+                         {'fields': ['rows(keys,impressions)']})
+        self.assertEqual(http_request.get_header('Authorization'), 'Bearer access-token')
+        self.assertNotIn('access-token', http_request.full_url)
+        self.assertEqual(json.loads(http_request.data)['dimensions'], ['query'])
+        self.assertEqual(opener.open.call_args.kwargs['timeout'], 20)
+        self.assertEqual(response.limit, 2 * 1024 * 1024 + 1)
+
+    def test_http_transport_rejects_hidden_duplicate_rows(self):
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def read(self, limit):
+                return (b'{"rows":[{"keys":["private"],"impressions":1,"clicks":2}],'
+                        b'"rows":[{"keys":["other"],"impressions":1}]}')[:limit]
+        opener = Mock()
+        opener.open.return_value = Response()
+        with patch.dict(os.environ, {}, clear=True), \
+                patch('urllib.request.build_opener', return_value=opener), \
+                self.assertRaises(webmaster_readonly.SnapshotError):
+            q.fetch(('id', 'secret', 'refresh'), refresh=lambda *_: 'access-token',
+                    identify=identity, today=date(2026, 12, 10))
+
+    def test_unrequested_fields_are_rejected(self):
+        payloads = [
+            {'rows': [], 'responseAggregationType': 'byProperty'},
+            {'rows': [], 'metadata': {}},
+            {'rows': [{'keys': ['private'], 'impressions': 1, 'clicks': 2}]},
+            {'rows': [{'keys': ['private'], 'impressions': 1, 'ctr': 0.5}]},
+            {'rows': [{'keys': ['private'], 'impressions': 1, 'position': 3}]},
+            {'rows': [{'keys': ['private'], 'impressions': 1, 'unexpected': 'secret'}]},
+        ]
+        for payload in payloads:
+            with self.subTest(payload=payload), self.assertRaises(q.QueriesError):
+                self.fetch(payload)
 
     def test_omitted_rows_are_empty_but_error_payload_is_rejected(self):
         self.assertEqual(self.fetch({})[0], [])

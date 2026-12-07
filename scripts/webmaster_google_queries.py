@@ -2,7 +2,8 @@
 """Collect Search Console query rows into private temporary files.
 
 The API can omit anonymized or other queries and is limited to its first 1000
-rows here. The JSON companion records the requested dates for the report.
+rows here. Only the query keys and impressions needed for the report are
+requested. The JSON companion records the requested dates for the report.
 """
 import csv
 import math
@@ -10,7 +11,7 @@ import os
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
 import demand_exports
@@ -20,11 +21,20 @@ from webmaster_google_diagnostic import inspect
 from webmaster_readonly import DOMAIN_PROPERTY, SITE, GOOGLE_API, request_json
 
 ROW_LIMIT = 1000
+RESPONSE_FIELDS = 'rows(keys,impressions)'
 OUT = str(query_path('google'))
 
 
 class QueriesError(Exception):
     pass
+
+
+def query_url(property_name):
+    """Use a fixed property and request only fields needed by the report."""
+    if property_name not in (DOMAIN_PROPERTY, SITE):
+        raise QueriesError('invalid property')
+    return (GOOGLE_API + '/sites/' + quote(property_name, safe='')
+            + '/searchAnalytics/query?' + urlencode({'fields': RESPONSE_FIELDS}))
 
 
 def window(today):
@@ -46,17 +56,14 @@ def fetch(creds, *, refresh=refresh_google, identify=inspect, request=request_js
         raise QueriesError('invalid property')
     prop = DOMAIN_PROPERTY if info['property_type'] == 'domain' else SITE
     start, end = window(today or datetime.now(ZoneInfo('America/Los_Angeles')).date())
-    url = GOOGLE_API + '/sites/' + quote(prop, safe='') + '/searchAnalytics/query'
-    data = request(url, token, 'Bearer', {
+    data = request(query_url(prop), token, 'Bearer', {
         'startDate': start.isoformat(), 'endDate': end.isoformat(),
         'type': 'web', 'dataState': 'final',
         'dimensions': ['query'], 'rowLimit': ROW_LIMIT,
     })
-    if (not isinstance(data, dict) or 'error' in data
-            or not set(data).issubset({'rows', 'responseAggregationType', 'metadata'})
-            or ('metadata' in data and not isinstance(data['metadata'], dict))
-            or ('responseAggregationType' in data and data['responseAggregationType'] not in
-                ('auto', 'byPage', 'byProperty'))):
+    # Fail closed if a provider ignores the field mask. Extra fields would
+    # already have reached memory by then, but must not enter the report.
+    if not isinstance(data, dict) or set(data) - {'rows'}:
         raise QueriesError('invalid response')
     # Search Console can omit rows when a successful query returns no rows.
     rows = data.get('rows', [])
@@ -64,7 +71,9 @@ def fetch(creds, *, refresh=refresh_google, identify=inspect, request=request_js
         raise QueriesError('invalid response')
     out = []
     for row in rows:
-        keys = row.get('keys') if isinstance(row, dict) else None
+        if not isinstance(row, dict) or set(row) - {'keys', 'impressions'}:
+            raise QueriesError('invalid row')
+        keys = row.get('keys')
         if not isinstance(keys, list) or len(keys) != 1 or not isinstance(keys[0], str):
             raise QueriesError('invalid row')
         phrase = keys[0].strip()
