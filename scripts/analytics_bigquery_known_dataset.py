@@ -22,8 +22,10 @@ DATASET = 'analytics_531336422'
 DATASET_BASE = 'https://bigquery.googleapis.com/bigquery/v2/projects/' + PROJECT + '/datasets/' + DATASET
 # Default responses can include access entries, labels and display names.
 # Ask Google to return only the references needed for these fixed checks.
-DATASET_URL = DATASET_BASE + '?datasetView=METADATA&fields=datasetReference'
-TABLES_URL = DATASET_BASE + '/tables?maxResults=100&fields=tables%2FtableReference'
+DATASET_URL = (DATASET_BASE + '?datasetView=METADATA&'
+               'fields=datasetReference%28projectId%2CdatasetId%29')
+TABLES_URL = (DATASET_BASE + '/tables?maxResults=100&'
+              'fields=tables%28tableReference%28projectId%2CdatasetId%2CtableId%29%29')
 MAX_RESPONSE = 1_048_576
 
 OAUTH_STATUSES = frozenset({
@@ -85,8 +87,13 @@ def inspect(credentials, *, refresh=refresh_classified, request=_read_json):
         if status != 'ok':
             result['dataset'] = _safe_status(status, READ_FAILURES)
             return result
-        ref = payload.get('datasetReference') if isinstance(payload, dict) else None
-        if not isinstance(ref, dict) or ref.get('projectId') != PROJECT or ref.get('datasetId') != DATASET:
+        # Fail closed if the provider returns more fields than requested.
+        if not isinstance(payload, dict) or set(payload) != {'datasetReference'}:
+            result['dataset'] = 'invalid_response'
+            return result
+        ref = payload.get('datasetReference')
+        if (not isinstance(ref, dict) or set(ref) != {'projectId', 'datasetId'}
+                or ref.get('projectId') != PROJECT or ref.get('datasetId') != DATASET):
             result['dataset'] = 'invalid_response'
             return result
         result['dataset'] = 'ok'
@@ -95,15 +102,20 @@ def inspect(credentials, *, refresh=refresh_classified, request=_read_json):
         if status != 'ok':
             result['event_tables'] = _safe_status(status, READ_FAILURES)
             return result
-        tables = payload.get('tables', []) if isinstance(payload, dict) else None
+        if not isinstance(payload, dict) or set(payload) - {'tables'}:
+            result['event_tables'] = 'invalid_response'
+            return result
+        tables = payload.get('tables', [])
         if not isinstance(tables, list) or len(tables) > 100:
             result['event_tables'] = 'invalid_response'
             return result
         names = []
         for item in tables:
             ref = item.get('tableReference') if isinstance(item, dict) else None
-            if (not isinstance(ref, dict) or ref.get('projectId') != PROJECT
-                    or ref.get('datasetId') != DATASET or not isinstance(ref.get('tableId'), str)):
+            if (not isinstance(item, dict) or set(item) != {'tableReference'}
+                    or not isinstance(ref, dict) or set(ref) != {'projectId', 'datasetId', 'tableId'}
+                    or ref.get('projectId') != PROJECT or ref.get('datasetId') != DATASET
+                    or not isinstance(ref.get('tableId'), str)):
                 result['event_tables'] = 'invalid_response'
                 return result
             names.append(ref['tableId'])

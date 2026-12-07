@@ -18,9 +18,9 @@ def probe(creds,bq_creds,*,identify=inventory,read_pages=pages,fetch=get,open_ur
     # The API returns the canonical project number. Refuse arbitrary URLs/IDs.
     if not isinstance(project,str) or not re.fullmatch(r'projects/[1-9][0-9]{0,19}',project):raise ProbeError('invalid_project')
     dataset='analytics_'+prop.split('/')[1]
-    # The default Dataset view also contains access entries; only the reference is needed.
+    # The default Dataset view also contains access entries; only the dataset ID is needed.
     url=('https://bigquery.googleapis.com/bigquery/v2/'+project+'/datasets/'+dataset+
-         '?datasetView=METADATA&fields=datasetReference')
+         '?datasetView=METADATA&fields=datasetReference%2FdatasetId')
     if not all(isinstance(x,str) and x and '\n' not in x and '\r' not in x for x in bq_creds):return 'separate_bq_credentials_missing'
     token=refresh(*bq_creds)
     if not isinstance(token,str) or not token or '\r' in token or '\n' in token:raise ProbeError('token')
@@ -29,8 +29,9 @@ def probe(creds,bq_creds,*,identify=inventory,read_pages=pages,fetch=get,open_ur
         with (open_url or urllib.request.build_opener(NoRedirect).open)(req,timeout=20) as response:raw=response.read(1024*1024+1)
         if len(raw)>1024*1024:raise ProbeError('oversized')
         data=json.loads(raw)
-        ref=data.get('datasetReference',{}) if isinstance(data,dict) else {}
-        if not isinstance(ref,dict) or ref.get('datasetId')!=dataset:raise ProbeError('dataset_mismatch')
+        if not isinstance(data,dict) or set(data)!={'datasetReference'}:raise ProbeError('unexpected_fields')
+        ref=data['datasetReference']
+        if not isinstance(ref,dict) or set(ref)!={'datasetId'} or ref.get('datasetId')!=dataset:raise ProbeError('dataset_mismatch')
         return 'metadata_accessible'
     except urllib.error.HTTPError as error:
         # Never print API error bodies, project numbers, tokens, or dataset contents.

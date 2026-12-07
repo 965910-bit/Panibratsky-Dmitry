@@ -56,19 +56,19 @@ class KnownDatasetTests(unittest.TestCase):
         def request(url, token):
             calls.append((url, token))
             return ('ok', dataset()) if url == diagnostic.DATASET_URL else (
-                'ok', tables('events_20260101', 'unrelated', next_page='private-page-token'))
+                'ok', tables('events_20260101', 'unrelated'))
         result = diagnostic.inspect(('id', 'secret', 'refresh'), refresh=good_refresh, request=request)
         self.assertEqual(result, {'oauth': 'ok', 'dataset': 'ok', 'event_tables': 'present_first_page'})
         self.assertEqual([url for url, _ in calls], [diagnostic.DATASET_URL, diagnostic.TABLES_URL])
         self.assertNotIn(SYNTHETIC_TOKEN, str(result))
-        self.assertNotIn('private-page-token', str(result))
 
     def test_absence_on_one_page_does_not_claim_complete_inventory(self):
-        def request(url, _token):
-            return ('ok', dataset()) if url == diagnostic.DATASET_URL else (
-                'ok', tables('other', next_page='another-page'))
-        result = diagnostic.inspect((), refresh=good_refresh, request=request)
-        self.assertEqual(result['event_tables'], 'not_seen_first_page')
+        for table_response in (tables('other'), {}, {'tables': []}):
+            with self.subTest(table_response=table_response):
+                def request(url, _token):
+                    return ('ok', dataset()) if url == diagnostic.DATASET_URL else ('ok', table_response)
+                result = diagnostic.inspect((), refresh=good_refresh, request=request)
+                self.assertEqual(result['event_tables'], 'not_seen_first_page')
 
     def test_oauth_failure_stops_before_resource_requests(self):
         request = mock.Mock()
@@ -91,9 +91,25 @@ class KnownDatasetTests(unittest.TestCase):
                 self.assertEqual(result['event_tables'], 'not_checked')
                 request.assert_called_once_with(diagnostic.DATASET_URL, SYNTHETIC_TOKEN)
 
+    def test_rejects_unrequested_fields_without_outputting_them(self):
+        full_response = {**dataset(), 'access': [{'userByEmail': 'private@example.invalid'}]}
+        request = mock.Mock(return_value=('ok', full_response))
+        result = diagnostic.inspect((), refresh=good_refresh, request=request)
+        self.assertEqual(result['dataset'], 'invalid_response')
+        self.assertNotIn('private@example.invalid', str(result))
+        request.assert_called_once_with(diagnostic.DATASET_URL, SYNTHETIC_TOKEN)
+        def list_with_unrequested_fields(url, _token):
+            return ('ok', dataset()) if url == diagnostic.DATASET_URL else (
+                'ok', tables('events_20260101', next_page='private-page-token'))
+        result = diagnostic.inspect((), refresh=good_refresh, request=list_with_unrequested_fields)
+        self.assertEqual(result['event_tables'], 'invalid_response')
+        self.assertNotIn('private-page-token', str(result))
+
     def test_malformed_or_other_project_table_metadata_is_not_accepted(self):
+        extra_field = tables('events_20260101')
+        extra_field['tables'][0]['friendlyName'] = 'not-requested'
         for payload in [tables('events_20260101', project='wrong'), {'tables': [{}]},
-                        {'tables': 'not-a-list'}, {'tables': [{}] * 101}]:
+                        {'tables': 'not-a-list'}, {'tables': [{}] * 101}, extra_field]:
             with self.subTest(payload=payload):
                 def request(url, _token):
                     return ('ok', dataset()) if url == diagnostic.DATASET_URL else ('ok', payload)
@@ -122,13 +138,14 @@ class KnownDatasetTests(unittest.TestCase):
         req, timeout = calls[0]
         self.assertEqual(req.get_method(), 'GET')
         self.assertEqual(req.full_url, diagnostic.DATASET_URL)
-        self.assertTrue(req.full_url.endswith('?datasetView=METADATA&fields=datasetReference'))
+        self.assertTrue(req.full_url.endswith(
+            '?datasetView=METADATA&fields=datasetReference%28projectId%2CdatasetId%29'))
         self.assertNotIn(SYNTHETIC_TOKEN, req.full_url)
         self.assertEqual(req.get_header('Authorization'), 'Bearer ' + SYNTHETIC_TOKEN)
         self.assertEqual(timeout, 20)
         self.assertEqual(diagnostic._read_json(diagnostic.TABLES_URL, SYNTHETIC_TOKEN, opener=opener)[0], 'ok')
         self.assertEqual(calls[1][0].full_url, diagnostic.DATASET_BASE +
-                         '/tables?maxResults=100&fields=tables%2FtableReference')
+                         '/tables?maxResults=100&fields=tables%28tableReference%28projectId%2CdatasetId%2CtableId%29%29')
         self.assertEqual(diagnostic._read_json('https://example.invalid/', SYNTHETIC_TOKEN, opener=opener),
                          ('invalid_request', None))
         self.assertEqual(len(calls), 2)
