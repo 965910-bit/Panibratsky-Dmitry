@@ -110,17 +110,24 @@ def cloudflare(env, request=fetch):
         if code == 200 and isinstance(policies, list) and len(policies) <= 50:
             names = set()
             valid = True
+            invalid_reason = 'unknown'
             classified_policies = []
             for policy in policies:
                 if (not isinstance(policy, dict) or policy.get('effect') not in ('allow', 'deny') or
                         not isinstance(policy.get('permission_groups'), list) or len(policy['permission_groups']) > 150):
                     valid = False
+                    invalid_reason = 'policy_schema'
                     break
                 group_names = []
                 for group in policy['permission_groups']:
                     name = group.get('name') if isinstance(group, dict) else None
-                    if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9 _.:/+()&-]{1,120}', name):
+                    if not isinstance(name, str) or len(name) > 120:
                         valid = False
+                        invalid_reason = 'group_schema'
+                        break
+                    if not re.fullmatch(r'[A-Za-z0-9 _.:/+()&-]{1,120}', name):
+                        valid = False
+                        invalid_reason = 'group_name_characters'
                         break
                     group_names.append(name)
                     if policy['effect'] == 'allow':
@@ -164,7 +171,7 @@ def cloudflare(env, request=fetch):
                 condition = detail.get('condition')
                 out['condition_present'] = bool(condition) if condition is None or isinstance(condition, dict) else 'unknown'
             else:
-                out['token_policy'] = 'unexpected_response'
+                out['token_policy'] = 'unexpected_response_' + invalid_reason
         else:
             out['token_policy'] = status(code)
     else:
