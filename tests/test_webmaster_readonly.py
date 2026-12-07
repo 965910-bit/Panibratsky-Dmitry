@@ -54,6 +54,22 @@ class TestWebmaster(unittest.TestCase):
         with self.assertRaises(w.SnapshotError): w.request_json('https://evil.test/', 'secret', 'Bearer')
         with self.assertRaises(w.SnapshotError): w.request_json(w.GOOGLE_API + '/sites', 'x\r\nBad: x', 'Bearer')
 
+    def test_duplicate_json_keys_are_rejected_without_exposing_values(self):
+        class Response:
+            def __init__(self, body): self.body = body
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def read(self, limit): return self.body[:limit]
+        for body in (b'{"rows":[],"rows":[{"secret":"private-value"}]}',
+                     b'{"rows":[{"keys":["private-value"],"keys":["other"]}]}'):
+            for base, scheme in ((w.GOOGLE_API, 'Bearer'), (w.YANDEX_API, 'OAuth')):
+                with self.subTest(body=body, scheme=scheme), mock.patch('urllib.request.build_opener') as builder:
+                    builder.return_value.open.return_value = Response(body)
+                    with self.assertRaises(w.SnapshotError) as caught:
+                        w.request_json(base + '/sites', 'secret-token', scheme)
+                    self.assertNotIn('private-value', str(caught.exception))
+                    self.assertNotIn('secret-token', str(caught.exception))
+
     def test_no_credentials_no_network(self):
         with mock.patch.object(w, 'request_json', side_effect=AssertionError('unexpected network')):
             # Explicitly inject because defaults are bound when functions are defined.

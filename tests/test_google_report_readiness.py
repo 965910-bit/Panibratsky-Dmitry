@@ -195,7 +195,9 @@ class ReadinessTests(unittest.TestCase):
             if url == DOMAIN_URL:
                 self.assertIsNone(body)
                 return {'siteUrl': diag.DOMAIN_PROPERTY, 'permissionLevel': 'siteOwner'}
-            self.assertTrue(url.endswith('/searchAnalytics/query'))
+            self.assertEqual(url, diag.webmaster_google_queries.query_url(diag.SITE))
+            self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query),
+                             {'fields': ['rows(keys,impressions)']})
             self.assertEqual(body['rowLimit'], 1)
             self.assertEqual(body['dimensions'], ['query'])
             return {'rows': [{'keys': [PRIVATE], 'impressions': 10}]}
@@ -255,7 +257,8 @@ class ReadinessTests(unittest.TestCase):
 
     def test_query_sample_refuses_oversized_or_invalid_rows(self):
         for rows in ([{'keys': [PRIVATE], 'impressions': 1}, {'keys': [PRIVATE], 'impressions': 2}],
-                     [{'keys': [PRIVATE], 'impressions': -1}], 'not-a-list'):
+                     [{'keys': [PRIVATE], 'impressions': -1}],
+                     [{'keys': [PRIVATE], 'impressions': 1, 'clicks': 1}], 'not-a-list'):
             def request(url, token, scheme, body=None):
                 if url.endswith('/sites'):
                     return {'siteEntry': [{'siteUrl': diag.SITE, 'permissionLevel': 'siteOwner'}]}
