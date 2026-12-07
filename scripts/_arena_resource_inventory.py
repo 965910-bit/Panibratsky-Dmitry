@@ -110,14 +110,27 @@ def cloudflare(env, request=fetch):
         if code == 200 and isinstance(policies, list) and len(policies) <= 50:
             names = set()
             valid = True
-            invalid_reason = 'unknown'
             classified_policies = []
+            fixed_groups = {
+                'D1 Read', 'D1 Write', 'D1 Edit', 'Workers Scripts Read', 'Workers Scripts Write', 'Workers Scripts Edit',
+                'Workers Metadata Read-Only', 'Workers Content Read-Only', 'Workers Admin', 'Workers Editor',
+                'Individual Workers Admin', 'Individual Workers Editor', 'Workers Routes Read', 'Workers Routes Write',
+                'Workers Routes Edit', 'DNS Read', 'DNS Write', 'DNS Edit', 'Zone Read', 'Zone Write', 'Zone Edit',
+                'Pages Read', 'Pages Write', 'Pages Edit', 'Workers Builds Configuration Read',
+                'Workers Builds Configuration Write', 'Workers Builds Configuration Edit',
+                'API Tokens Read', 'API Tokens Write', 'API Tokens Edit', 'Account API Tokens Read',
+                'Account API Tokens Write', 'Account API Tokens Edit', 'Account Settings Read', 'Account Settings Write',
+                'Account Settings Edit', 'Workers KV Storage Read', 'Workers KV Storage Write', 'Workers R2 Storage Read',
+                'Workers R2 Storage Write', 'R2 Read', 'R2 Write', 'Queues Read', 'Queues Write', 'Workers Tail Read',
+                'SSL and Certificates Read', 'SSL and Certificates Write', 'Zone Settings Read', 'Zone Settings Write',
+                'Zone Settings Edit', 'Analytics Read', 'Logs Read', 'Firewall Services Read', 'Firewall Services Write',
+                'Cache Purge', 'Billing Read', 'Billing Write', 'Memberships Read', 'Memberships Write',
+            }
             out['policy_shape'] = []
             for policy in policies:
                 if not isinstance(policy, dict):
                     out['policy_shape'].append({'kind': 'not_object'})
                     valid = False
-                    invalid_reason = 'policy_schema'
                     break
                 effect = policy.get('effect')
                 pg = policy.get('permission_groups')
@@ -126,22 +139,17 @@ def cloudflare(env, request=fetch):
                                             'resources': 'object' if isinstance(policy.get('resources'), dict) else 'other'})
                 if effect not in ('allow', 'deny') or not isinstance(pg, list) or len(pg) > 1000:
                     valid = False
-                    invalid_reason = 'policy_schema'
                     break
-                group_names = []
-                for group in policy['permission_groups']:
+                group_names = set()
+                for group in pg:
                     name = group.get('name') if isinstance(group, dict) else None
-                    if not isinstance(name, str) or len(name) > 120:
+                    if not isinstance(name, str) or len(name) > 300:
                         valid = False
-                        invalid_reason = 'group_schema'
                         break
-                    if not re.fullmatch(r'[A-Za-z0-9 _.:/+()&-]{1,120}', name):
-                        valid = False
-                        invalid_reason = 'group_name_characters'
-                        break
-                    group_names.append(name)
-                    if policy['effect'] == 'allow':
-                        names.add(name)
+                    if name in fixed_groups:
+                        group_names.add(name)
+                        if effect == 'allow':
+                            names.add(name)
                 scopes = set()
                 resources = policy.get('resources')
                 if isinstance(resources, dict):
@@ -158,7 +166,9 @@ def cloudflare(env, request=fetch):
                             scopes.add('other_scope')
                 if not scopes:
                     scopes.add('scope_unknown')
-                classified_policies.append({'effect': policy['effect'], 'scopes': sorted(scopes), 'groups': sorted(group_names)})
+                classified_policies.append({'effect': policy['effect'], 'scopes': sorted(scopes),
+                                            'known_groups': sorted(group_names),
+                                            'other_groups_count': len(pg) - len(group_names)})
             if valid:
                 groups = {
                     'd1_read': {'D1 Read'}, 'd1_write': {'D1 Write', 'D1 Edit'},
@@ -181,7 +191,7 @@ def cloudflare(env, request=fetch):
                 condition = detail.get('condition')
                 out['condition_present'] = bool(condition) if condition is None or isinstance(condition, dict) else 'unknown'
             else:
-                out['token_policy'] = 'unexpected_response_' + invalid_reason
+                out['token_policy'] = 'unexpected_response'
         else:
             out['token_policy'] = status(code)
     else:
