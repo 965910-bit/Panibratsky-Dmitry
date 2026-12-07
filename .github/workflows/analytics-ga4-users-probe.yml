@@ -1,17 +1,11 @@
 name: GA4 user management read-only check
 on:
   workflow_dispatch:
-    inputs:
-      temporary_mask_probe:
-        description: 'One-page field-mask check for the historically observed property'
-        required: false
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
   check:
-    if: github.ref == 'refs/heads/main' && inputs.temporary_mask_probe != true
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -27,24 +21,3 @@ jobs:
           SCM_GA4_USERS_CLIENT_SECRET: ${{ secrets.SCM_GA4_USERS_CLIENT_SECRET }}
           SCM_GA4_USERS_REFRESH_TOKEN: ${{ secrets.SCM_GA4_USERS_REFRESH_TOKEN }}
         run: python3 scripts/analytics_ga4_users_probe.py
-
-  temporary-mask-check:
-    # Manual branch-only test; no GA4 admin token, user changes or messages.
-    if: >-
-      github.repository_id == '1102759388' && github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/arena/7898143a-panibratsky-dmitry' && github.run_attempt == '1' &&
-      inputs.temporary_mask_probe == true
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Test the bounded field-mask probe with synthetic credentials
-        run: python3 -m unittest discover -s tests -p 'test_tmp_ga4_mask_live_probe.py' -q
-      - name: Check one page from the historically observed property
-        env:
-          SCM_GA4_USERS_CLIENT_ID: ${{ secrets.SCM_GA4_USERS_CLIENT_ID }}
-          SCM_GA4_USERS_CLIENT_SECRET: ${{ secrets.SCM_GA4_USERS_CLIENT_SECRET }}
-          SCM_GA4_USERS_REFRESH_TOKEN: ${{ secrets.SCM_GA4_USERS_REFRESH_TOKEN }}
-        run: python3 scripts/tmp_ga4_mask_live_probe.py
