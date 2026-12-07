@@ -18,7 +18,9 @@ def probe(creds,bq_creds,*,identify=inventory,read_pages=pages,fetch=get,open_ur
     # The API returns the canonical project number. Refuse arbitrary URLs/IDs.
     if not isinstance(project,str) or not re.fullmatch(r'projects/[1-9][0-9]{0,19}',project):raise ProbeError('invalid_project')
     dataset='analytics_'+prop.split('/')[1]
-    url='https://bigquery.googleapis.com/bigquery/v2/'+project+'/datasets/'+dataset
+    # The default Dataset view also contains access entries; only the reference is needed.
+    url=('https://bigquery.googleapis.com/bigquery/v2/'+project+'/datasets/'+dataset+
+         '?datasetView=METADATA&fields=datasetReference')
     if not all(isinstance(x,str) and x and '\n' not in x and '\r' not in x for x in bq_creds):return 'separate_bq_credentials_missing'
     token=refresh(*bq_creds)
     if not isinstance(token,str) or not token or '\r' in token or '\n' in token:raise ProbeError('token')

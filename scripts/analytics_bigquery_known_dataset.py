@@ -19,8 +19,11 @@ from telegram_report import NoRedirect
 REPOSITORY_ID = '1102759388'
 PROJECT = 'scm-news-lk'
 DATASET = 'analytics_531336422'
-DATASET_URL = 'https://bigquery.googleapis.com/bigquery/v2/projects/' + PROJECT + '/datasets/' + DATASET
-TABLES_URL = DATASET_URL + '/tables?maxResults=100'
+DATASET_BASE = 'https://bigquery.googleapis.com/bigquery/v2/projects/' + PROJECT + '/datasets/' + DATASET
+# Default responses can include access entries, labels and display names.
+# Ask Google to return only the references needed for these fixed checks.
+DATASET_URL = DATASET_BASE + '?datasetView=METADATA&fields=datasetReference'
+TABLES_URL = DATASET_BASE + '/tables?maxResults=100&fields=tables%2FtableReference'
 MAX_RESPONSE = 1_048_576
 
 OAUTH_STATUSES = frozenset({

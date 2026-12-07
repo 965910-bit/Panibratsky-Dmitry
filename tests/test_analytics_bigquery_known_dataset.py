@@ -122,12 +122,16 @@ class KnownDatasetTests(unittest.TestCase):
         req, timeout = calls[0]
         self.assertEqual(req.get_method(), 'GET')
         self.assertEqual(req.full_url, diagnostic.DATASET_URL)
+        self.assertTrue(req.full_url.endswith('?datasetView=METADATA&fields=datasetReference'))
         self.assertNotIn(SYNTHETIC_TOKEN, req.full_url)
         self.assertEqual(req.get_header('Authorization'), 'Bearer ' + SYNTHETIC_TOKEN)
         self.assertEqual(timeout, 20)
+        self.assertEqual(diagnostic._read_json(diagnostic.TABLES_URL, SYNTHETIC_TOKEN, opener=opener)[0], 'ok')
+        self.assertEqual(calls[1][0].full_url, diagnostic.DATASET_BASE +
+                         '/tables?maxResults=100&fields=tables%2FtableReference')
         self.assertEqual(diagnostic._read_json('https://example.invalid/', SYNTHETIC_TOKEN, opener=opener),
                          ('invalid_request', None))
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), 2)
 
     def test_transport_discards_error_bodies_and_oversized_response(self):
         def deny(req, timeout):
