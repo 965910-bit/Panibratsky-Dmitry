@@ -1,0 +1,41 @@
+name: Temporary existing Google OAuth diagnostic
+
+on:
+  push:
+    branches:
+      - arena/7898143a-panibratsky-dmitry
+    paths:
+      - .github/workflows/tmp-existing-google-oauth.yml
+
+permissions:
+  contents: read
+
+jobs:
+  classify:
+    if: >-
+      github.repository_id == '1102759388' &&
+      github.ref == 'refs/heads/arena/7898143a-panibratsky-dmitry' &&
+      github.event_name == 'push' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test diagnostic without real credentials or network
+        run: python3 -m unittest discover -s tests -p 'test_tmp_existing_google_oauth.py' -q
+      - name: Classify refresh of existing connections without reading Google data
+        env:
+          SCM_GA4_CLIENT_ID: ${{ secrets.SCM_GA4_CLIENT_ID }}
+          SCM_GA4_CLIENT_SECRET: ${{ secrets.SCM_GA4_CLIENT_SECRET }}
+          SCM_GA4_REFRESH_TOKEN: ${{ secrets.SCM_GA4_REFRESH_TOKEN }}
+          SCM_GA4_REPORT_CLIENT_ID: ${{ secrets.SCM_GA4_REPORT_CLIENT_ID }}
+          SCM_GA4_REPORT_CLIENT_SECRET: ${{ secrets.SCM_GA4_REPORT_CLIENT_SECRET }}
+          SCM_GA4_REPORT_REFRESH_TOKEN: ${{ secrets.SCM_GA4_REPORT_REFRESH_TOKEN }}
+          SCM_GA4_USERS_CLIENT_ID: ${{ secrets.SCM_GA4_USERS_CLIENT_ID }}
+          SCM_GA4_USERS_CLIENT_SECRET: ${{ secrets.SCM_GA4_USERS_CLIENT_SECRET }}
+          SCM_GA4_USERS_REFRESH_TOKEN: ${{ secrets.SCM_GA4_USERS_REFRESH_TOKEN }}
+          SCM_BQ_READ_CLIENT_ID: ${{ secrets.SCM_BQ_READ_CLIENT_ID }}
+          SCM_BQ_READ_CLIENT_SECRET: ${{ secrets.SCM_BQ_READ_CLIENT_SECRET }}
+          SCM_BQ_READ_REFRESH_TOKEN: ${{ secrets.SCM_BQ_READ_REFRESH_TOKEN }}
+        run: python3 scripts/tmp_existing_google_oauth.py
