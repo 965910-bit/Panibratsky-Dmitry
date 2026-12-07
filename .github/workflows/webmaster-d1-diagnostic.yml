@@ -12,41 +12,14 @@ jobs:
       github.event_name == 'workflow_dispatch' && github.repository_id == '1102759388' &&
       github.ref == 'refs/heads/arena/7898143a-panibratsky-dmitry' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Cloudflare fixed metadata checks
-        continue-on-error: true
+      - name: Cloudflare policy and resource metadata without writes
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: python3 scripts/_arena_resource_inventory.py 1
-      - name: Google scope and permission metadata checks
-        continue-on-error: true
-        env:
-          SCM_GA4_USERS_CLIENT_ID: ${{ secrets.SCM_GA4_USERS_CLIENT_ID }}
-          SCM_GA4_USERS_CLIENT_SECRET: ${{ secrets.SCM_GA4_USERS_CLIENT_SECRET }}
-          SCM_GA4_USERS_REFRESH_TOKEN: ${{ secrets.SCM_GA4_USERS_REFRESH_TOKEN }}
-          SCM_BQ_READ_CLIENT_ID: ${{ secrets.SCM_BQ_READ_CLIENT_ID }}
-          SCM_BQ_READ_CLIENT_SECRET: ${{ secrets.SCM_BQ_READ_CLIENT_SECRET }}
-          SCM_BQ_READ_REFRESH_TOKEN: ${{ secrets.SCM_BQ_READ_REFRESH_TOKEN }}
-          SCM_GTM_CLIENT_ID: ${{ secrets.SCM_GTM_CLIENT_ID }}
-          SCM_GTM_CLIENT_SECRET: ${{ secrets.SCM_GTM_CLIENT_SECRET }}
-          SCM_GTM_REFRESH_TOKEN: ${{ secrets.SCM_GTM_REFRESH_TOKEN }}
-        run: python3 scripts/_arena_resource_inventory.py 2
-      - name: Yandex fixed read-only checks
-        continue-on-error: true
-        env:
-          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
-        run: python3 scripts/_arena_resource_inventory.py 3
-      - name: Telegram bot and existing target permissions without sending
-        continue-on-error: true
-        env:
-          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
-          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python3 scripts/_arena_resource_inventory.py 4

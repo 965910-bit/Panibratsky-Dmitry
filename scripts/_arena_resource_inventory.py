@@ -107,34 +107,62 @@ def cloudflare(env, request=fetch):
     if detail_url:
         code, obj = request(detail_url, headers=h)
         policies = obj.get('result', {}).get('policies') if isinstance(obj, dict) and isinstance(obj.get('result'), dict) and obj.get('success') is True else None
-        if code == 200 and isinstance(policies, list):
+        if code == 200 and isinstance(policies, list) and len(policies) <= 50:
             names = set()
             valid = True
+            classified_policies = []
             for policy in policies:
-                if not isinstance(policy, dict) or policy.get('effect') not in ('allow', 'deny') or not isinstance(policy.get('permission_groups'), list):
+                if (not isinstance(policy, dict) or policy.get('effect') not in ('allow', 'deny') or
+                        not isinstance(policy.get('permission_groups'), list) or len(policy['permission_groups']) > 150):
                     valid = False
                     break
-                if policy['effect'] != 'allow':
-                    continue
+                group_names = []
                 for group in policy['permission_groups']:
-                    if not isinstance(group, dict) or not isinstance(group.get('name'), str):
+                    name = group.get('name') if isinstance(group, dict) else None
+                    if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9 _.:/+()&-]{1,120}', name):
                         valid = False
                         break
-                    names.add(group['name'])
+                    group_names.append(name)
+                    if policy['effect'] == 'allow':
+                        names.add(name)
+                scopes = set()
+                resources = policy.get('resources')
+                if isinstance(resources, dict):
+                    for key, value in resources.items():
+                        if key == 'com.cloudflare.api.account.' + account:
+                            scopes.add('this_account_all' if value == '*' else 'this_account_nested')
+                        elif key == 'com.cloudflare.api.account.*':
+                            scopes.add('all_accounts' if value == '*' else 'all_accounts_nested')
+                        elif isinstance(key, str) and key.startswith('com.cloudflare.api.account.zone.'):
+                            scopes.add('zone_all' if key.endswith('.*') else 'zone_specific')
+                        elif isinstance(key, str) and key.startswith('com.cloudflare.api.user.'):
+                            scopes.add('user_scope')
+                        else:
+                            scopes.add('other_scope')
+                if not scopes:
+                    scopes.add('scope_unknown')
+                classified_policies.append({'effect': policy['effect'], 'scopes': sorted(scopes), 'groups': sorted(group_names)})
             if valid:
                 groups = {
                     'd1_read': {'D1 Read'}, 'd1_write': {'D1 Write', 'D1 Edit'},
                     'workers_read': {'Workers Scripts Read', 'Workers Metadata Read-Only', 'Workers Content Read-Only'},
                     'workers_edit': {'Workers Scripts Write', 'Workers Scripts Edit', 'Workers Editor', 'Individual Workers Editor'},
-                    'workers_admin': {'Workers Admin', 'Individual Workers Admin'},
+                    'workers_product_admin': {'Workers Admin'}, 'workers_individual_admin': {'Individual Workers Admin'},
                     'workers_routes_write': {'Workers Routes Write', 'Workers Routes Edit'},
                     'dns_read': {'DNS Read'}, 'dns_write': {'DNS Write', 'DNS Edit'},
                     'pages_write': {'Pages Write', 'Pages Edit'},
                     'builds_write': {'Workers Builds Configuration Write', 'Workers Builds Configuration Edit'},
-                    'api_tokens_read': {'API Tokens Read'}, 'api_tokens_write': {'API Tokens Write', 'API Tokens Edit'},
+                    'user_tokens_read': {'API Tokens Read'}, 'user_tokens_write': {'API Tokens Write', 'API Tokens Edit'},
+                    'account_tokens_read': {'Account API Tokens Read'},
+                    'account_tokens_write': {'Account API Tokens Write', 'Account API Tokens Edit'},
                 }
                 out['token_policy'] = 'readable_names_only_not_effective_permissions'
                 out['groups_listed'] = {label: bool(names & allowed) for label, allowed in groups.items()}
+                out['policies'] = classified_policies
+                detail = obj['result']
+                out['expiry_configured'] = bool(detail.get('expires_on'))
+                condition = detail.get('condition')
+                out['condition_present'] = bool(condition) if condition is None or isinstance(condition, dict) else 'unknown'
             else:
                 out['token_policy'] = 'unexpected_response'
         else:
