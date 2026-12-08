@@ -1,6 +1,7 @@
-import re
+import os
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
@@ -68,19 +69,27 @@ class SitemapValidationTests(unittest.TestCase):
         self.page('about.html', canonical + '<meta name="robots" content="index,follow">')
         sitemap.build_sitemap(self.root, self.pages)
 
-    def test_every_url_carries_a_real_lastmod(self):
-        """Yandex had not re-fetched the map since 2026-10-08; no lastmod meant
-        no signal that anything had changed. Every URL must say when."""
-        xml = sitemap.build_sitemap().decode('utf-8')
-        locs = xml.count('<loc>')
-        stamps = re.findall(r'<lastmod>([^<]+)</lastmod>', xml)
-        self.assertEqual(len(stamps), locs, 'every url needs exactly one lastmod')
-        for stamp in stamps:
-            self.assertRegex(stamp, r'^\d{4}-\d{2}-\d{2}$')
-            self.assertGreaterEqual(stamp, '2026-01-01')
+    def test_lastmod_omitted_until_meaningful_dates_have_provenance(self):
+        ns = {'s': 'http://www.sitemaps.org/schemas/sitemap/0.9'}
+        root = ET.fromstring(sitemap.build_sitemap())
+        urls = root.findall('s:url', ns)
+        self.assertEqual(len(urls), len(sitemap.PAGES))
+        self.assertEqual([item.find('s:loc', ns).text for item in urls],
+                         [sitemap.BASE + page for page in sitemap.PAGES])
+        for item in urls:
+            self.assertEqual(len(item.findall('s:loc', ns)), 1)
+            self.assertIsNone(item.find('s:lastmod', ns))
+            self.assertEqual(len(item), 1)
 
-    def test_lastmod_falls_back_silently_when_git_is_absent(self):
-        self.assertIsNone(sitemap.page_lastmod('/tmp', repo='/tmp/definitely-not-a-repo'))
+    def test_output_does_not_depend_on_git_or_checkout_mtime(self):
+        # File mtimes and Git timestamps are not verified content dates.
+        with patch('subprocess.run', side_effect=AssertionError('Git must not be called')):
+            before = sitemap.build_sitemap(self.root, self.pages)
+            os.utime(self.root / 'about.html', (1893456000, 1893456000))  # synthetic 2030
+            (self.root / '.git').mkdir()
+            (self.root / '.git' / 'HEAD').write_text('not a real Git repository', encoding='utf-8')
+            after = sitemap.build_sitemap(self.root, self.pages)
+        self.assertEqual(before, after)
 
     def test_replace_failure_preserves_existing_file_and_cleans_temp(self):
         target = self.root / 'sitemap.xml'

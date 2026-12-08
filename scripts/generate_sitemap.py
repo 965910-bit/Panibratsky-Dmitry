@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import re
 import stat
-import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -47,27 +46,6 @@ class PageMetadata(HTMLParser):
             self.in_head = False
 
 
-def page_lastmod(path, repo=ROOT):
-    """Date of the last commit that touched the page, or None outside git.
-
-    Both engines accept an optional lastmod that says when a page last
-    changed. Without it the crawler has no signal that a page is worth
-    re-fetching, which is consistent with Yandex not returning to the map
-    since 2026-10-08. Commit time is used rather than filesystem mtime
-    because checkouts do not preserve mtimes.
-    """
-    try:
-        result = subprocess.run(
-            ['git', 'log', '-1', '--format=%cs', '--', str(path)],
-            cwd=str(repo), capture_output=True, text=True, timeout=20, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    stamp = result.stdout.strip()
-    if result.returncode != 0 or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', stamp or ''):
-        return None
-    return stamp
-
-
 def build_sitemap(root=ROOT, pages=None):
     """Validate all local pages before returning the complete XML document."""
     pages = PAGES if pages is None else pages
@@ -94,9 +72,10 @@ def build_sitemap(root=ROOT, pages=None):
                 raise ValueError(f'{page or "index.html"}: conflicting noindex directive')
         entry = ET.SubElement(document, f'{{{namespace}}}url')
         ET.SubElement(entry, f'{{{namespace}}}loc').text = url
-        changelog = page_lastmod(path, root)
-        if changelog:
-            ET.SubElement(entry, f'{{{namespace}}}lastmod').text = changelog
+        # A Git commit timestamp (or checkout mtime) is not verified evidence
+        # of a meaningful page update. Omit optional lastmod until reliable
+        # per-page dates and their provenance are reviewed separately. This
+        # also keeps the same tree reproducible across merge and squash dates.
     ET.indent(document, space='  ')
     return ET.tostring(document, encoding='utf-8', xml_declaration=True)
 
