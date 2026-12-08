@@ -37,4 +37,8 @@ test('analytics documentation distinguishes the candidate pause from old tabs an
  assert.match(readme,/не является безопасным возобновлением/);
  assert.match(readme,/прежний выбор не читается и не изменяется/);
  assert.match(readme,/не расширять сбор/i);
+ assert.match(readme,/analytics-ga4-delivery-test\.yml/);
+ assert.match(readme,/может отправить тестовые события в реальный GA4/);
+ assert.match(readme,/расписания отчётов GA4/);
+ assert.doesNotMatch(readme,/Firebase и динамические аналитические теги остаются внешними/);
 });

@@ -23,6 +23,14 @@ test('home and career keep the public PDF link without loading the tracker',()=>
  const pdf=fs.readFileSync('documents/gerasimov-presentation.pdf');assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
 });
 
+test('presentation documentation describes the paused handler and legacy limitation',()=>{
+ const readme=fs.readFileSync('documents/README.md','utf8');
+ assert.match(readme,/пауза аналитики/i);
+ assert.match(readme,/не подключается и не отправляет события/);
+ assert.match(readme,/открытые вкладки и старый кэш/);
+ assert.doesNotMatch(readme,/Кнопка на главной отправляет фиксированное событие/);
+});
+
 test('career page retains a photographic sharing preview',()=>{
  const html=fs.readFileSync('career.html','utf8');
  assert.match(html,/<meta property="og:url" content="https:\/\/scm-news\.ru\/career\.html">/);
