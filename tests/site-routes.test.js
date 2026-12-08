@@ -25,11 +25,10 @@ test('career path includes federal employers and verified project context',()=>{
  assert.doesNotMatch(projects,/<h4>Управленческий фокус/);
  assert.match(projects,/\.project-achievements h3/);
 });
-test('all added destination pages use the existing consent and event handlers',()=>{
+test('added destination pages do not load paused analytics handlers',()=>{
  for(const page of ['scm-knowledge.html','scm-navigator.html','scm-practical-guides.html','scm-diagnostic.html','scm-academy.html','scm-internal-academy.html','projects.html']){
   const html=read(page);
-  assert.equal((html.match(/src="js\/analytics-consent\.js"/g)||[]).length,1,page);
-  assert.equal((html.match(/src="js\/visitor-events\.js"/g)||[]).length,1,page);
+  assert.doesNotMatch(html,/<script\b[^>]*src=["'][^"']*js\/(?:analytics-consent|visitor-events)\.js/i,page);
  }
 });
 

@@ -1039,30 +1039,6 @@
             buildSourcesRank(filteredNews);
         }
 
-        // Custom events contain only fixed identifiers, never feed data or user input.
-        function trackNewsEvent(key) {
-            const events = {
-                read: ['news_click_read_more', 'news_click_read_more', 'news'],
-                like: ['news_like', 'news_like', 'engagement'],
-                tag: ['tag_click', 'tag_click', 'news'],
-                source: ['source_click', 'source_click', 'news'],
-                search: ['news_search', 'news_search', 'news'],
-                share_tg: ['share_tg', 'share', 'engagement', 'telegram'],
-                share_vk: ['share_vk', 'share', 'engagement', 'vk'],
-                share_tw: ['share_tw', 'share', 'engagement', 'twitter']
-            };
-            if (!Object.prototype.hasOwnProperty.call(events, key)) return;
-            const [goal, name, category, label] = events[key];
-            try { if (typeof window.ym === 'function') window.ym(108401876, 'reachGoal', goal); } catch (_) {}
-            try {
-                if (typeof window.gtag === 'function') {
-                    const params = { event_category: category };
-                    if (label) params.event_label = label;
-                    window.gtag('event', name, params);
-                }
-            } catch (_) {}
-        }
-
         function renderNews() {
             const container = document.getElementById('news-list');
             const start = (currentPage - 1) * perPage;
@@ -1106,11 +1082,6 @@
                 `;
             }).join('');
 
-            document.querySelectorAll('.news-title-link').forEach(link => {
-                link.addEventListener('click', (e) => {
-                    trackNewsEvent('read');
-                });
-            });
             document.querySelectorAll('.share-btn').forEach(btn => {
                 btn.removeEventListener('click', shareHandler);
                 btn.addEventListener('click', shareHandler);
@@ -1131,13 +1102,10 @@
             let shareUrl = '';
             if (shareType === 'tg') {
                 shareUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(title)}`;
-                trackNewsEvent('share_tg');
             } else if (shareType === 'vk') {
                 shareUrl = `https://vk.com/share.php?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}`;
-                trackNewsEvent('share_vk');
             } else if (shareType === 'tw') {
                 shareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(title)}&url=${encodeURIComponent(url)}`;
-                trackNewsEvent('share_tw');
             }
             if (shareUrl) {
                 window.open(shareUrl, '_blank', 'noopener,noreferrer,width=600,height=500');
@@ -1161,7 +1129,6 @@
             btn.querySelector('.like-count').textContent = count;
             if (count > 0) btn.classList.add('liked');
             else btn.classList.remove('liked');
-            trackNewsEvent('like');
         }
 
         function renderPagination() {
@@ -1253,7 +1220,6 @@
                     applyFilters(); 
                     document.getElementById('filter-bar').style.display = 'block'; 
                     document.getElementById('active-tag').textContent = `Фильтр: ${tag}`;
-                    trackNewsEvent('tag');
                 };
                 container.appendChild(span);
             });
@@ -1274,11 +1240,6 @@
                     <div class="source-name">${escapeHtml(name)}</div>
                 </div>
             `).join('');
-            document.querySelectorAll('.source-item').forEach(el => {
-                el.addEventListener('click', () => {
-                    trackNewsEvent('source');
-                });
-            });
             if (sorted.length === 0) container.innerHTML = '<p>Нет данных об источниках.</p>';
         }
 
@@ -1317,67 +1278,12 @@
             localStorage.removeItem('tagFilter');
             document.getElementById('filter-bar').style.display = 'none';
             applyFilters();
-            if (currentSearch) {
-                trackNewsEvent('search');
-            }
         });
 
         if (currentTagFilter) {
             document.getElementById('filter-bar').style.display = 'block';
             document.getElementById('active-tag').textContent = `Фильтр: ${currentTagFilter}`;
         }
-
-        // Existing event names are retained; failure of one counter must not block the other.
-        function trackLegacyNavigation(goal, eventName, category, label) {
-            try { if (typeof window.ym === 'function') window.ym(108401876, 'reachGoal', goal); } catch (_) {}
-            try { if (typeof window.gtag === 'function') window.gtag('event', eventName, { event_category: category, event_label: label }); } catch (_) {}
-        }
-
-        document.querySelectorAll('#nav-menu a').forEach(link => {
-            link.addEventListener('click', (e) => {
-                const href = link.getAttribute('href');
-                let page = '';
-                if (href.includes('about.html')) page = 'about';
-                else if (href.includes('expertise.html')) page = 'expertise';
-                else if (href.includes('experience.html')) page = 'experience';
-                else if (href.includes('index.html')) page = 'home';
-                else if (href.includes('trends.html')) page = 'trends';
-                else if (href.includes('contact.html')) page = 'contact';
-                else if (href.includes('career.html')) page = 'career';
-                else if (href.includes('blog.html')) page = 'blog';
-                if (page) {
-                    trackLegacyNavigation('nav_click_' + page, 'nav_click', 'navigation', page);
-                }
-            });
-        });
-
-        const rssFooterLink = document.querySelector('footer a[href="rss.xml"]');
-        if (rssFooterLink) {
-            rssFooterLink.addEventListener('click', () => {
-                trackLegacyNavigation('footer_rss_click', 'footer_rss_click', 'footer', 'rss');
-            });
-        }
-        document.querySelectorAll('.footer-column a').forEach(link => {
-            if (link.closest('.footer-column') && link.href) {
-                link.addEventListener('click', () => {
-                    let label = '';
-                    if (link.href.includes('mailto:')) label = 'email';
-                    else if (link.href.includes('t.me')) label = 'telegram';
-                    else if (link.href.includes('rss.xml')) label = 'rss';
-                    else if (link.href.includes('about.html')) label = 'about';
-                    else if (link.href.includes('expertise.html')) label = 'expertise';
-                    else if (link.href.includes('experience.html')) label = 'experience';
-                    else if (link.href.includes('index.html')) label = 'home';
-                    else if (link.href.includes('trends.html')) label = 'trends';
-                    else if (link.href.includes('contact.html')) label = 'contact';
-                    else if (link.href.includes('career.html')) label = 'career';
-                    else if (link.href.includes('blog.html')) label = 'blog';
-                    if (label) {
-                        trackLegacyNavigation('footer_link_click_' + label, 'footer_link_click', 'footer', label);
-                    }
-                });
-            }
-        });
 
         window.addEventListener('scroll', () => {
             const winScroll = document.body.scrollTop || document.documentElement.scrollTop;
@@ -1414,7 +1320,5 @@
     <script src="js/register-sw.js"></script>
     <script src="js/install-prompt.js"></script>
 
-<script src="js/analytics-consent.js" defer></script>
-<script src="js/visitor-events.js" defer></script>
 <section class="related" aria-labelledby="related-heading"><h2 id="related-heading">Что посмотреть дальше</h2><ul class="related-list"><li><a href="trends-logistics.html">Вопросы логистики</a></li><li><a href="analytics.html">Рынок вакансий</a></li></ul></section></body>
 </html>

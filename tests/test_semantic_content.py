@@ -51,8 +51,7 @@ class SemanticContentTests(unittest.TestCase):
             html = (ROOT / filename).read_text(encoding='utf-8')
             for text in texts:
                 self.assertIn(text, html, filename)
-            self.assertEqual(html.count('src="js/analytics-consent.js"'), 1, filename)
-            self.assertEqual(html.count('src="js/visitor-events.js"'), 1, filename)
+            self.assertNotRegex(html, r'<script\b[^>]*src=["\'][^"\']*js/(?:analytics-consent|visitor-events)\.js', filename)
 
 
 if __name__ == '__main__':

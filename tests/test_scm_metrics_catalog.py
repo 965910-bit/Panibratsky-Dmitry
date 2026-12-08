@@ -25,8 +25,7 @@ class MetricsCatalogTests(unittest.TestCase):
         self.assertIn('Формулы — предлагаемые варианты', html)
         for url in ('wiki.html', 'scm-navigator.html', 'scm-encyclopedia.html'):
             self.assertIn('href="scm-metrics.html"', (ROOT / url).read_text(encoding='utf-8'))
-        for script in ('analytics-consent', 'visitor-events'):
-            self.assertEqual(html.count(f'src="js/{script}.js"'), 1)
+        self.assertNotRegex(html, r'<script\b[^>]*src=["\'][^"\']*js/(?:analytics-consent|visitor-events)\.js')
 
     def test_category_examples_are_present_and_arithmetically_consistent(self):
         html = (ROOT / 'scm-metrics.html').read_text(encoding='utf-8')
