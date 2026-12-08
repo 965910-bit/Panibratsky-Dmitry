@@ -9,6 +9,9 @@ import unittest
 from unittest.mock import patch, mock_open
 
 ROOT = Path(__file__).resolve().parents[1]
+# The collector imports sibling scripts; do not depend on another test module
+# having modified sys.path before this test is run in isolation.
+sys.path.insert(0, str(ROOT / 'scripts'))
 
 
 def load_collector():

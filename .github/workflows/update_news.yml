@@ -32,13 +32,9 @@ jobs:
         run: |
           python -m pip install --require-hashes -r requirements/news.lock
 
-      - name: Google Alerts (if email configured)
-        run: |
-          python scripts/collect_google_alerts.py
-        env:
-          GMAIL_USER: ${{ secrets.GMAIL_USER }}
-          GMAIL_PASSWORD: ${{ secrets.GMAIL_PASSWORD }}
-        continue-on-error: true
+      # Mail collection is paused for scheduled and manual runs. Restoring it
+      # requires a separate access decision and a real mailbox compatibility
+      # and privacy review; the collector is not invoked by this workflow.
 
       - name: Fetch news (approved RSS and sitemap sources)
         run: python scripts/fetch_news.py
