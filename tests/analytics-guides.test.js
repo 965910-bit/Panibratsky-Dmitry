@@ -9,3 +9,14 @@ test('added public analytics guides have no user input controls and require cons
   assert.doesNotMatch(h,/<(?:form|input|textarea|select)\b|\bcontenteditable\s*=/i);
  }
 });
+
+test('analytics documentation distinguishes the current choice, its limits and the separate event handler',()=>{
+ const readme=fs.readFileSync('README.md','utf8');
+ assert.match(readme,/`js\/analytics-consent\.js`/);
+ assert.match(readme,/отказ в одной вкладке не останавливает события в другой/);
+ assert.match(readme,/при искусственной ошибке записи/);
+ assert.match(readme,/не расширять сбор/);
+ assert.match(readme,/`js\/visitor-events\.js` подключён/);
+ assert.match(readme,/`js\/contact-goals\.js` \*\*не подключён к страницам и отключён\*\*/);
+ assert.doesNotMatch(readme,/управление согласием здесь не реализовано/);
+});
