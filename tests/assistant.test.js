@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { createServer } = require('../server/assistant');
 
@@ -87,4 +88,54 @@ test('local preview serves home and blocks sensitive paths', async () => {
     finally { fs.unlinkSync(privateFile); }
     assert.equal((await fetch(base + '/.git/config')).status, 404);
   });
+});
+
+test('preview blocks historical alerts and symlinks without touching real private files', async t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'scm-preview-synthetic-'));
+  const site = path.join(temp, 'site');
+  let server;
+  try {
+    for (const dir of ['server', 'data', 'private-drafts']) fs.mkdirSync(path.join(site, dir), {recursive:true});
+    fs.copyFileSync(path.join(__dirname, '..', 'server', 'assistant.js'), path.join(site, 'server', 'assistant.js'));
+    fs.writeFileSync(path.join(site, 'index.html'), 'synthetic home');
+    fs.writeFileSync(path.join(site, 'data', 'news.json'), '[]');
+    fs.writeFileSync(path.join(site, 'data', 'google_alerts.json'), 'synthetic historical data');
+    fs.writeFileSync(path.join(site, 'private-drafts', 'fixture.json'), 'synthetic private data');
+    fs.writeFileSync(path.join(temp, 'outside.json'), 'synthetic outside data');
+    try {
+      fs.symlinkSync('../private-drafts/fixture.json', path.join(site, 'data', 'internal-link.json'));
+      fs.symlinkSync(path.join(temp, 'outside.json'), path.join(site, 'data', 'outside-link.json'));
+      fs.symlinkSync('../private-drafts', path.join(site, 'data', 'directory-link'), 'dir');
+      fs.symlinkSync('google_alerts.json', path.join(site, 'data', 'alerts-alias.json'));
+      fs.symlinkSync('news.json', path.join(site, 'data', 'public-alias.json'));
+    } catch (error) {
+      if (process.platform === 'win32' && (error.code === 'EPERM' || error.code === 'EACCES')) {
+        t.skip('creating synthetic symlinks requires Windows privileges');
+        return;
+      }
+      throw error;
+    }
+    const fixture = require(path.join(site, 'server', 'assistant.js'));
+    server = fixture.createServer({apiKey:''});
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    for (const [p, expected] of [['/', 'synthetic home'], ['/data/news.json', '[]']]) {
+      const response = await fetch(base + p);
+      assert.equal(response.status, 200, p);
+      assert.equal(await response.text(), expected, p);
+      const head = await fetch(base + p, {method:'HEAD'});
+      assert.equal(head.status, 200, p);
+      assert.equal(await head.text(), '', p);
+    }
+    for (const p of ['/private-drafts/fixture.json', '/data/google_alerts.json', '/data/GOOGLE_ALERTS.JSON',
+      '/data/%67oogle_alerts.json?fixture=1', '/data/internal-link.json', '/data/outside-link.json',
+      '/data/directory-link/fixture.json', '/data/alerts-alias.json', '/data/public-alias.json',
+      '/data/bad%00name.json', '/data/%5cfixture.json']) {
+      assert.equal((await fetch(base + p)).status, 404, p);
+      assert.equal((await fetch(base + p, {method:'HEAD'})).status, 404, p);
+    }
+  } finally {
+    if (server) await new Promise(resolve => server.close(resolve));
+    fs.rmSync(temp, {recursive:true, force:true});
+  }
 });
