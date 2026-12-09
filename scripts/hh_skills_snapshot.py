@@ -126,7 +126,7 @@ DUTY_THEMES = [
     ('Запасы и пополнение', r'запас|пополнени|оборачиваем|неликвид|затоварив|дефицит'),
     ('Закупки, снабжение, поставщики', r'закуп|снабжени|поставщик|потребност\w* в (материал|товар|тмц|ресурс)'),
     ('Планирование поставок, прогноз, S&OP', r'планировани\w* (поставок|закупок|запасов|спроса|продаж|потребност)|прогноз|s&op|(график|план)\w* поставок'),
-    ('Бюджет и затраты на логистику', r'бюджет|затрат|расход|издерж|себестоимост|экономи|стоимост\w* (доставк|логист|перевоз|хранен)|тариф'),
+    ('Бюджет и затраты на логистику', r'бюджет|затрат|(?<!приходно-)расход|издерж|себестоимост|экономи|стоимост\w* (доставк|логист|перевоз|хранен)|тариф'),
     ('KPI и показатели эффективности', r'\bkpi\b|кпэ|показател|метрик|эффективност|производительност|продуктивност|\bsla\b|otif'),
     ('Отчётность и аналитика', r'отчет|аналитик|анализ|мониторинг|дашборд|power bi'),
     ('Регламенты, процессы, стандарты', r'регламент|бизнес-процесс|(описани|выстраивани|построени|разработк|настройк|организаци)\w* (\w+ )?процесс|стандарт|инструкц|\bsop\b|политик|положени|методолог'),
@@ -574,17 +574,35 @@ def weighted_ranking(records, weights):
     return [(display[k].most_common(1)[0][0], share[k], count[k]) for k in ranked], sum(with_skills.values())
 
 
+def duty_theme_shares(records, weights):
+    """Theme label -> max(weighted share across groups, regional share) among vacancies with duties."""
+    groups = [g for g, _, _, _ in GROUP_RE]
+    den = {g: sum(1 for r in records if r['group'] == g and r.get('duties')) for g in groups}
+    regional = [r for r in records if r['regional'] and r.get('duties')]
+    shares = {}
+    for i, (label, _) in enumerate(DUTY_THEMES):
+        weighted = sum(weights.get(g, 0) * sum(1 for r in records if r['group'] == g and i in (r.get('duty_themes') or []))
+                       / den[g] for g in groups if den[g])
+        reg = sum(1 for r in regional if i in (r.get('duty_themes') or [])) / len(regional) if regional else 0
+        shares[label] = max(weighted, reg)
+    return shares
+
+
 def examples(records, theme_index, limit=2):
-    """Short real duty bullets for a theme from different employers (logistics heads first)."""
-    rx, picked, employers = DUTY_THEMES[theme_index][1], [], set()
-    pool = sorted(records, key=lambda r: (r['group'] != 'logistics_head', not r['regional'], r['id']))
-    for r in pool:
-        if theme_index not in (r.get('duty_themes') or []) or r['employer'] in employers:
+    """Typical duty bullets for a theme: an action word first and the theme early in the phrase."""
+    rx, scored = DUTY_THEMES[theme_index][1], []
+    for r in records:
+        if r['group'] != 'logistics_head' or theme_index not in (r.get('duty_themes') or []):
             continue
-        fits = [d for d in r.get('duties') or [] if 25 <= len(d) <= 110 and rx.search(norm(d))]
-        if fits:
-            picked.append(min(fits, key=len))
-            employers.add(r['employer'])
+        for d in r.get('duties') or []:
+            match = rx.search(norm(d))
+            if match and 30 <= len(d) <= 110 and action_of(d) is not None and not d.endswith(':'):
+                scored.append((match.start() > 40, not r['regional'], match.start(), len(d), r['employer'], d))
+    picked, employers = [], set()
+    for *_, employer, d in sorted(scored):
+        if employer not in employers:
+            picked.append(d)
+            employers.add(employer)
         if len(picked) >= limit:
             break
     return picked
@@ -605,31 +623,71 @@ def build_report(result, profile):
                   f'{GROUP_SHORT[g].lower()} {len(by_group[g])}' for g in groups)
               + f'; из них в приоритетных регионах {len(regional)}.',
               f"С ключевыми навыками: {sum(1 for r in records if r['key_skills'])}; "
-              f"с разобранным разделом «Обязанности»: {total_duties}.", '']
+              f"с разобранным разделом «Обязанности»: {total_duties} (из полного описания — "
+              f"{sum(1 for r in records if r.get('duties_source') == 'description')}, остальные — "
+              "из краткого описания в поиске).", '']
 
     # 1. key skills
+    summary_at = len(lines)
+    verdict = ''
     ranking, with_skills = weighted_ranking(records, weights)
     current = [s for s in profile.get('current_skills') or [] if isinstance(s, str)]
     current_norm = {norm_skill(s) for s in current}
+    can_claim = {norm_skill(s) for s in profile.get('can_claim') or [] if isinstance(s, str)}
+    never = {norm_skill(s) for s in profile.get('never_claim') or [] if isinstance(s, str)}
     position = {norm_skill(name): i + 1 for i, (name, _, _) in enumerate(ranking)}
+    counts_by_name = {norm_skill(name): count for name, _, count in ranking}
     wtxt = ', '.join(f"{GROUP_SHORT.get(g, g).lower()} {round(100 * w)}%" for g, w in weights.items())
     lines += ['## 1. Ключевые навыки — взвешенный рейтинг', '',
-              f'Вес групп: {wtxt}. Доля — среди вакансий, где работодатель заполнил навыки ({with_skills}).', '',
+              f'Вес групп: {wtxt}. Доля — среди вакансий, где работодатель заполнил навыки ({with_skills}).',
+              'Отметки: ✓ — уже в резюме; + — подтверждён опытом, можно добавить; ✗ — не заявлять (нет опыта).', '',
               '| # | Навык | Доля (взвеш.) | Вакансий | В резюме |', '|---|---|---|---|---|']
     for i, (name, share, count) in enumerate(ranking[:40], 1):
-        mark = '✓' if norm_skill(name) in current_norm else ''
+        k = norm_skill(name)
+        mark = '✓' if k in current_norm else '+' if k in can_claim else '✗' if k in never else ''
         lines.append(f'| {i} | {cell(name)} | {round(100 * share)}% | {count} | {mark} |')
     lines.append('')
     if current:
+        theme_share = duty_theme_shares(records, weights)
+        skill_themes = profile.get('skill_themes') or {}
         top40 = {norm_skill(n) for n, _, _ in ranking[:40]}
         inside = [s for s in current if norm_skill(s) in top40]
-        outside = [f'{s} ({position[norm_skill(s)]}-е место)' if norm_skill(s) in position else f'{s} (нет в выборке)'
-                   for s in current if norm_skill(s) not in top40]
-        missing = [f'{n} ({c})' for n, _, c in ranking[:40] if norm_skill(n) not in current_norm]
-        lines += [f'**Текущий список в резюме ({len(current)}):** в топ-40 — {len(inside)}.',
-                  f"- Ниже топ-40: {'; '.join(outside) if outside else 'нет'}.",
-                  f"- Частые навыки из топ-40, которых нет в списке: {'; '.join(missing) if missing else 'нет'}. "
-                  'Добавляйте только то, что подтверждается опытом.', '']
+        lines += [f'**Текущий список в резюме ({len(current)} навыков):** в топ-40 — {len(inside)}.']
+        weak, notes = [], []
+        for s in current:
+            k = norm_skill(s)
+            if k in top40:
+                continue
+            place = f'{position[k]}-е место, {counts_by_name[k]} вак.' if k in position else 'нет в выборке'
+            theme = skill_themes.get(s)
+            share = theme_share.get(theme)
+            if theme and share is not None:
+                notes.append(f'{s} ({place}; в задачах «{theme}» — {round(100 * share)}%)')
+            else:
+                notes.append(f'{s} ({place})')
+            # weak = far down the skill ranking AND rare in duties (weighted or regional share)
+            if (position.get(k, 10 ** 6) > 60) and (share is None or share < 0.15):
+                weak.append(s)
+        lines.append(f"- Ниже топ-40: {'; '.join(notes) if notes else 'нет'}.")
+        candidates = [n for n, _, _ in ranking[:40] if norm_skill(n) in can_claim and norm_skill(n) not in current_norm]
+        unknown = [f'{n} ({c})' for n, _, c in ranking[:40]
+                   if norm_skill(n) not in current_norm | can_claim | never]
+        lines.append(f"- Можно добавить (подтверждено опытом, топ-40): {'; '.join(candidates) if candidates else 'нет'}.")
+        if unknown:
+            lines.append(f"- Частые навыки, по которым опыт не проверен: {'; '.join(unknown)}. "
+                         'Добавлять только при реальном опыте (и внести в can_claim профиля).')
+        if weak and candidates:
+            pairs = [f'{w} → {c}' for w, c in zip(weak, candidates)]
+            verdict = f"предлагаемые замены: {'; '.join(pairs)}"
+            lines.append(f"- **Предлагаемые замены:** {'; '.join(pairs)}.")
+        else:
+            verdict = 'замены не нужны'
+            lines.append('- **Замены не нужны:** все навыки списка либо в топ-60 рейтинга, '
+                         'либо их тема встречается в задачах не реже 15% (взвешенно или в регионе).')
+        lines.append('')
+        top20 = [n for n, _, _ in ranking[:20]]
+        in_top20 = sum(1 for n in top20 if norm_skill(n) in current_norm)
+        verdict = f'из 20 самых частых навыков в резюме {in_top20}; ' + verdict
 
     # 2. duties
     lines += ['## 2. Задачи из описаний вакансий (раздел «Обязанности»)', '',
@@ -691,6 +749,22 @@ def build_report(result, profile):
         hi = [r['salary_net_to'] for r in rows if r['salary_net_to']]
         fmt = lambda v: f'{int(statistics.median(v)):,}'.replace(',', ' ') if v else '—'  # noqa: E731
         lines.append(f'| {key} | {fmt(lo)} | {fmt(hi)} | {max(len(lo), len(hi))} |')
+    logi_duties = [r for r in by_group['logistics_head'] if r.get('duties')]
+    top_duties = Counter(i for r in logi_duties for i in r.get('duty_themes') or []).most_common(6)
+    summary = ['## Итог месяца', '']
+    if verdict:
+        summary.append(f'- Навыки: {verdict}.')
+    if logi_duties:
+        summary.append('- Самые частые задачи руководителя логистики: ' + '; '.join(
+            f'{DUTY_THEMES[i][0].lower()} — {pct(c, len(logi_duties))}' for i, c in top_duties) + '.')
+    reloc = next((i for i, (label, _) in enumerate(CONDITIONS) if label.startswith('Помощь с переездом')), None)
+    if reloc is not None and by_group['logistics_head']:
+        share = pct(sum(1 for r in by_group['logistics_head'] if reloc in (r.get('conditions') or [])),
+                    len(by_group['logistics_head']))
+        summary.append(f'- Помощь с переездом упоминают {share} вакансий руководителя логистики'
+                       + (f", в регионе — {pct(sum(1 for r in regional if reloc in (r.get('conditions') or [])), len(regional))}"
+                          if regional else '') + '.')
+    lines[summary_at:summary_at] = summary + ['']
     lines += ['', 'Метод: строгий отбор по названию (руководящее слово + логистический корень), карточки вакансий '
               'открываются через API hh.ru; брутто переведено в нетто (−13%). Отчёт пересобирается '
               'ежемесячно и при изменении сборщика.', '']
