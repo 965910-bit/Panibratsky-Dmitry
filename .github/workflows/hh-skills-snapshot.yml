@@ -1,62 +1,70 @@
-name: HH skills snapshot (resume research)
+name: HH skills snapshot (monthly resume research)
 
-# Read-only research run on this working branch only: opens HH vacancy cards for
-# management-level logistics roles, counts key skills and requirement mentions and saves
-# the aggregated JSON to research/ on the same branch (main is never touched).
+# Read-only research: opens hh.ru vacancy cards for management-level logistics roles and
+# counts key skills, duties parsed from vacancy descriptions, requirements and conditions.
+# Writes hh_skills_snapshot.json and the Russian report hh_skills_report.md.
+# - Monthly (scheduled runs work once this file is on the default branch) and on manual
+#   dispatch: the report goes to the run summary and both files to a 90-day artifact.
+#   Nothing is committed to main.
+# - On working branches (push to scripts/profile/workflow, or dispatch with a branch ref):
+#   both files are also committed to research/ on that same branch.
 on:
+  schedule:
+    # 04:23 UTC on the 1st of every month (07:23 Moscow, 09:23 Surgut).
+    - cron: '23 4 1 * *'
+  workflow_dispatch:
   push:
     branches:
-      - 'arena/2d0e2a60-*'
+      - 'arena/**'
     paths:
       - 'scripts/hh_skills_snapshot.py'
+      - 'research/hh_skills_profile.json'
       - '.github/workflows/hh-skills-snapshot.yml'
 
 permissions:
   contents: write
-  actions: read
 
 concurrency:
   group: hh-skills-snapshot-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   snapshot:
+    if: github.repository_id == '1102759388'
     runs-on: ubuntu-latest
-    timeout-minutes: 28
-    env:
-      # Reuse the cards already collected by an earlier run instead of calling HH again.
-      # Leave empty to collect a fresh snapshot.
-      REUSE_RUN_ID: ''
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: ${{ github.ref != 'refs/heads/main' }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Collect key skills from management-level logistics vacancies (read-only)
-        if: env.REUSE_RUN_ID == ''
+      - name: Collect skills, duties and conditions from vacancy cards (read-only)
         env:
           HH_APP_ACCESS_TOKEN: ${{ secrets.HH_APP_ACCESS_TOKEN }}
         run: python scripts/hh_skills_snapshot.py
-      - name: Reuse the snapshot of an earlier run
-        if: env.REUSE_RUN_ID != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run download "$REUSE_RUN_ID" --repo "$GITHUB_REPOSITORY" -n hh-skills-snapshot -D .
-      - name: Upload snapshot
+      - name: Publish the report to the run summary
+        run: cat hh_skills_report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload snapshot and report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hh-skills-snapshot
-          path: hh_skills_snapshot.json
+          path: |
+            hh_skills_snapshot.json
+            hh_skills_report.md
           if-no-files-found: error
-          retention-days: 14
-      - name: Save snapshot to this working branch
+          retention-days: 90
+      - name: Save snapshot and report to this working branch
+        if: github.ref != 'refs/heads/main'
         run: |
           python -c "import json; json.load(open('hh_skills_snapshot.json', encoding='utf-8'))"
           mkdir -p research
           cp hh_skills_snapshot.json research/hh_skills_snapshot.json
+          cp hh_skills_report.md research/hh_skills_report.md
           git config user.name 'github-actions[bot]'
           git config user.email '41898273+github-actions[bot]@users.noreply.github.com'
-          git add research/hh_skills_snapshot.json
+          git add research/hh_skills_snapshot.json research/hh_skills_report.md
           if git diff --cached --quiet; then echo 'No changes'; exit 0; fi
-          git commit -m 'Save HH skills snapshot (aggregated research data)'
+          git commit -m 'Save HH skills snapshot and report (research data)'
           git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
