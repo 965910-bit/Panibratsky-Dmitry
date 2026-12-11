@@ -18,6 +18,7 @@ class Page(HTMLParser):
         self.links = []
         self.canonicals = []
         self.headings = []
+        self.images = []
         self.scripts = 0
         self.feed(source)
 
@@ -27,6 +28,8 @@ class Page(HTMLParser):
             self.ids.append(attrs['id'])
         if tag == 'a':
             self.links.append(attrs.get('href', ''))
+        if tag == 'img':
+            self.images.append(attrs)
         if tag == 'link' and 'canonical' in attrs.get('rel', '').lower().split():
             self.canonicals.append(attrs.get('href'))
         if re.fullmatch(r'h[1-6]', tag):
@@ -67,7 +70,7 @@ class KonturProductTests(unittest.TestCase):
         self.assertEqual((metadata['@type'], metadata['url']),
                          ('WebPage', 'https://scm-news.ru/kontur-360.html'))
         self.assertTrue((ROOT / 'css/kontur-360.css').is_file())
-        self.assertIn('href="css/kontur-360.css?v=2"', self.source)
+        self.assertIn('href="css/kontur-360.css?v=3"', self.source)
         self.assertIn('<meta name="twitter:card" content="summary_large_image">', self.source)
         self.assertIn('property="og:image" content="https://scm-news.ru/images/social/kontur-360.png"', self.source)
         card = (ROOT / 'images/social/kontur-360.png').read_bytes()
@@ -87,6 +90,35 @@ class KonturProductTests(unittest.TestCase):
             if parsed.fragment:
                 target_page = Page(target.read_text(encoding='utf-8'))
                 self.assertIn(parsed.fragment, target_page.ids, href)
+
+    def test_illustrations_are_local_responsive_and_not_product_screenshots(self):
+        product_images = self.page.images
+        self.assertEqual(len(product_images), 7, 'One overview and six scenario illustrations')
+        self.assertEqual(sum(image.get('class') == 'scenario-image' for image in product_images), 6)
+        self.assertTrue(all(image.get('loading') == 'lazy' and image.get('alt') == ''
+                            for image in product_images if image.get('class') == 'scenario-image'))
+        hero = next(image for image in product_images if image.get('class') == 'hero-art')
+        self.assertIn('Иллюстрация', hero.get('alt', ''))
+        start = self.home.index('<section class="kontur-spotlight" id="kontur-360"')
+        spotlight = Page(self.home[start:self.home.index('</section>', start)])
+        self.assertEqual(len(spotlight.images), 1)
+        self.assertEqual(spotlight.images[0].get('loading'), 'lazy')
+        self.assertIn('Иллюстрация', spotlight.images[0].get('alt', ''))
+        for image in product_images + spotlight.images:
+            self.assertTrue(image.get('width') and image.get('height'))
+            self.assertIn('alt', image)
+            self.assertTrue(image.get('sizes'))
+            candidates = [entry.strip().split()[0] for entry in image.get('srcset', '').split(',')]
+            self.assertEqual(len(candidates), 2)
+            self.assertIn(image.get('src'), candidates)
+            for name in candidates:
+                self.assertTrue(name.startswith('images/kontur-360/') and name.endswith('.webp'), name)
+                data = (ROOT / name).read_bytes()
+                self.assertEqual(data[:4], b'RIFF')
+                self.assertEqual(data[8:12], b'WEBP')
+                self.assertLess(len(data), 100_000, name)
+        self.assertIn('не экран работающей системы', self.source)
+        self.assertIn('Иллюстрации показывают бизнес-ситуации, а не экраны программы', self.source)
 
     def test_real_contact_and_subject_are_used(self):
         mail_links = [href for href in self.page.links if href.startswith('mailto:')]
