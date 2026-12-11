@@ -141,6 +141,33 @@ test('product journey is usable on desktop and mobile, including without JavaScr
         assert.deepEqual(errors, [], `JavaScript errors@${width}: ${JSON.stringify(errors)}`);
       } finally { await context.close(); }
     }
+    // CSS can still be in flight at DOMContentLoaded. The intrinsic image sizes
+    // must not create horizontal overflow even before the stylesheet arrives.
+    const slowCss = await browser.newContext({ viewport: { width: 320, height: 900 }, javaScriptEnabled: false, serviceWorkers: 'block' });
+    let releaseCss;
+    const cssGate = new Promise(resolve => { releaseCss = resolve; });
+    let cssRequested;
+    const cssRequest = new Promise(resolve => { cssRequested = resolve; });
+    try {
+      const page = await slowCss.newPage();
+      await page.route('**/css/kontur-360.css?*', async route => {
+        cssRequested();
+        await cssGate;
+        await route.continue();
+      });
+      await page.goto(base + '/kontur-360.html', { waitUntil: 'domcontentloaded' });
+      await cssRequest;
+      assert.equal(await page.locator('link[rel="stylesheet"]').evaluate(link => link.sheet), null);
+      assert.equal(await page.locator('.hero-art').evaluate(image => getComputedStyle(image).maxWidth), '100%');
+      await noOverflow(page, 'product/delayed-css');
+      releaseCss();
+      await page.waitForLoadState('load');
+      assert.equal(await page.locator('link[rel="stylesheet"]').evaluate(link => !!link.sheet), true);
+      await noOverflow(page, 'product/loaded-css');
+    } finally {
+      releaseCss();
+      await slowCss.close();
+    }
     // Content and the route to the product must not depend on JS.
     const noJs = await browser.newContext({ viewport: { width: 320, height: 900 }, javaScriptEnabled: false, serviceWorkers: 'block' });
     try {

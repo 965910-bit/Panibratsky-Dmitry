@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import json
 import re
 import unittest
@@ -71,6 +73,17 @@ class KonturProductTests(unittest.TestCase):
                          ('WebPage', 'https://scm-news.ru/kontur-360.html'))
         self.assertTrue((ROOT / 'css/kontur-360.css').is_file())
         self.assertIn('href="css/kontur-360.css?v=3"', self.source)
+        # The single early style prevents oversized images before the CSS file loads,
+        # without permitting arbitrary inline styles in the content-security policy.
+        critical = re.search(r'<style>(.*?)</style>', self.source, re.S)
+        self.assertIsNotNone(critical)
+        self.assertEqual(critical.group(1), 'img{max-width:100%;height:auto}')
+        digest = base64.b64encode(hashlib.sha256(critical.group(1).encode()).digest()).decode()
+        csp = re.search(r'<meta http-equiv="Content-Security-Policy" content="(.*?)">', self.source)
+        self.assertIsNotNone(csp)
+        self.assertIn(f"style-src 'self' 'sha256-{digest}'", csp.group(1))
+        self.assertIn("script-src 'none'", csp.group(1))
+        self.assertNotIn("'unsafe-inline'", csp.group(1))
         self.assertIn('<meta name="twitter:card" content="summary_large_image">', self.source)
         self.assertIn('property="og:image" content="https://scm-news.ru/images/social/kontur-360.png"', self.source)
         card = (ROOT / 'images/social/kontur-360.png').read_bytes()
