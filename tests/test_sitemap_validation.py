@@ -1,4 +1,4 @@
-import hashlib
+import xml.etree.ElementTree as ET
 import re
 import tempfile
 import unittest
@@ -69,27 +69,29 @@ class SitemapValidationTests(unittest.TestCase):
         self.page('about.html', canonical + '<meta name="robots" content="index,follow">')
         sitemap.build_sitemap(self.root, self.pages)
 
-    def test_every_url_carries_a_real_lastmod(self):
-        """Yandex had not re-fetched the map since 2026-10-08; no lastmod meant
-        no signal that anything had changed. Every URL must say when."""
-        xml = sitemap.build_sitemap().decode('utf-8')
-        locs = xml.count('<loc>')
-        stamps = re.findall(r'<lastmod>([^<]+)</lastmod>', xml)
-        self.assertEqual(len(stamps), locs, 'every url needs exactly one lastmod')
-        for stamp in stamps:
-            self.assertRegex(stamp, r'^\d{4}-\d{2}-\d{2}$')
-            self.assertGreaterEqual(stamp, '2026-01-01')
+    def test_scm_release_dates_are_omitted_and_other_dates_keep_their_format(self):
+        xml = ET.fromstring(sitemap.build_sitemap())
+        ns = {'s': 'http://www.sitemaps.org/schemas/sitemap/0.9'}
+        omitted = set()
+        for entry in xml.findall('s:url', ns):
+            url = entry.findtext('s:loc', namespaces=ns)
+            name = url.removeprefix(sitemap.BASE) or 'index.html'
+            stamp = entry.findtext('s:lastmod', namespaces=ns)
+            if name in sitemap.UNVERIFIED_LASTMOD:
+                self.assertIsNone(stamp, name)
+                omitted.add(name)
+            elif stamp is not None:
+                self.assertRegex(stamp, r'^\d{4}-\d{2}-\d{2}$')
+        self.assertEqual(omitted, sitemap.UNVERIFIED_LASTMOD)
 
-    def test_verified_date_applies_only_to_exact_content_then_falls_back_to_git(self):
-        path = self.root / 'index.html'
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        with patch.dict(sitemap.CONTENT_LASTMOD, {'index.html': (digest, '2026-02-03')}):
-            self.assertEqual(sitemap.page_lastmod(path, self.root), '2026-02-03')
-            path.write_text('changed page', encoding='utf-8')
-            result = sitemap.subprocess.CompletedProcess(['git'], 0, stdout='2026-03-04\n')
-            with patch.object(sitemap.subprocess, 'run', return_value=result) as git:
-                self.assertEqual(sitemap.page_lastmod(path, self.root), '2026-03-04')
-                git.assert_called_once()
+    def test_scm_release_dates_never_fall_back_to_synthetic_git_dates(self):
+        with patch.object(sitemap.subprocess, 'run') as git:
+            for name in sitemap.UNVERIFIED_LASTMOD:
+                self.assertIsNone(sitemap.page_lastmod(self.root / name, self.root))
+            git.assert_not_called()
+        result = sitemap.subprocess.CompletedProcess(['git'], 0, stdout='2026-03-04\n')
+        with patch.object(sitemap.subprocess, 'run', return_value=result):
+            self.assertEqual(sitemap.page_lastmod(self.root / 'about.html', self.root), '2026-03-04')
 
     def test_lastmod_falls_back_silently_when_git_is_absent(self):
         self.assertIsNone(sitemap.page_lastmod('/tmp', repo='/tmp/definitely-not-a-repo'))

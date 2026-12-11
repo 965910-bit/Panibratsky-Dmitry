@@ -59,7 +59,7 @@ test('product journey is usable on desktop and mobile, including without JavaScr
   try {
     browser = await chromium.launch({ executablePath: chrome, headless: true,
       args: ['--no-sandbox', '--disable-dev-shm-usage', ...JSON.parse(process.env.BROWSER_ARGS || '[]')] });
-    for (const width of [320, 375, 768, 1440]) {
+    for (const width of [320, 360, 375, 768, 1024, 1440]) {
       const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
       try {
         const page = await context.newPage();
@@ -89,12 +89,22 @@ test('product journey is usable on desktop and mobile, including without JavaScr
         assert.match(await page.locator('h1').innerText(), /SCM Контур\s+360°/);
         await noOverflow(page, `product@${width}`);
         assert.equal(await page.locator('.scenario-card').count(), 6);
+        assert.equal(await page.locator('.approach-steps li').count(), 3);
+        assert.equal(await page.locator('.alternative-card').count(), 3);
+        assert.match(await page.locator('.decision-caveat').innerText(), /не экран работающей системы/);
         await targetSize(page.locator('.hero .button-primary'), `product email@${width}`);
         await targetSize(page.locator('.hero .button-secondary'), `product scenarios@${width}`);
+        for (const link of await page.locator('.top-nav a').all()) {
+          await targetSize(link, `product navigation@${width}`);
+        }
         if (width === 320 || width === 1440) await accessibility(page, null, `product@${width}`);
         await page.locator('.hero .button-secondary').click();
         assert.equal(new URL(page.url()).hash, '#scenarios');
         assert.equal(await page.locator('#scenarios h2').isVisible(), true);
+        await page.locator('.top-nav a[href="#difference"]').click();
+        assert.equal(new URL(page.url()).hash, '#difference');
+        assert.equal(await page.locator('#difference h2').isVisible(), true);
+        assert.match(await page.locator('.difference-note').innerText(), /а не доказанное превосходство/);
         await page.evaluate(() => {
           window.__konturContacts = [];
           document.addEventListener('click', event => {
