@@ -51,6 +51,10 @@ class KonturProductTests(unittest.TestCase):
         self.assertIn('href="kontur-360.html"', spotlight)
         self.assertIn('href="mailto:dmitry.gerasimov.2026@yandex.ru?', spotlight)
         self.assertIn('Готовность функций и условия уточняются', spotlight)
+        for value in ('скидка съедает маржу', 'выгодное предложение',
+                      'сколько стоит поставка', 'рынок, экономику сделки и логистику',
+                      'Задачи и отличия'):
+            self.assertIn(value, spotlight)
 
     def test_page_metadata_navigation_and_assets(self):
         self.assertEqual(self.page.canonicals, ['https://scm-news.ru/kontur-360.html'])
@@ -95,21 +99,50 @@ class KonturProductTests(unittest.TestCase):
         self.assertIn('Кнопка откроет почтовую программу', self.source)
 
     def test_scenarios_and_example_are_clearly_qualified(self):
-        self.assertEqual(self.source.count('class="scenario-card"'), 6)
-        for phrase in ('Цена и маржа', 'Спецификации и КП', 'Рынок и объекты',
-                       'Новые точки', 'Логистика и снабжение', 'Продажи и клиент'):
+        cards = re.findall(r'<article class="scenario-card">(.*?)</article>', self.source, re.S)
+        self.assertEqual(len(cards), 6)
+        for card in cards:
+            for step in ('Боль:', 'Подход:', 'Решение:'):
+                self.assertIn(step, card)
+        for phrase in ('Скидка съедает прибыль', 'Предложение клиенту готовится долго',
+                       'Дешёвая закупка дорожает в пути', 'О спросе узнают слишком поздно',
+                       'Новая точка забирает своих клиентов', 'Непонятно, почему ушла сделка'):
             self.assertIn(phrase, self.source)
         self.assertIn('Условный пример из презентации', self.source)
+        self.assertIn('не результат внедрения', self.source)
         self.assertEqual(690 / 30, 23)
         self.assertEqual(615 / 25, 24.6)
-        for text in ('690 ₽ за 30 кг', '615 ₽ за 25 кг', '24,60'):
+        self.assertAlmostEqual(615 / 25 - 690 / 30, 1.6)
+        for text in ('690 ₽ за 30 кг', '615 ₽ за 25 кг', '24,60', '1,60 ₽ за кг'):
             self.assertIn(text, self.source)
         self.assertIn('Доступность отдельных функций', self.source)
+        self.assertIn('а не экран работающей системы', self.source)
         self.assertNotIn('app.scm-news.ru', self.home + self.source)
         for unverified in ('19 900 ₽', '49 000 ₽', '149 000 ₽', '48 часов',
                            '14 дней пилот', '104 коннектора', 'полное соответствие 152-ФЗ'):
             self.assertNotIn(unverified, self.source)
         self.assertNotIn('1kkPTurnFyH-vNy_ji4tQ0gqSEknLrozdo6TkwAcXteY', self.source)
+
+    def test_approach_and_alternatives_are_explained_without_claimed_superiority(self):
+        self.assertIn('id="difference"', self.source)
+        self.assertIn('Целевая логика, а не описание готового экрана', self.source)
+        steps = re.search(r'<ol class="approach-steps">(.*?)</ol>', self.source, re.S)
+        self.assertIsNotNone(steps)
+        for step in ('ДАННЫЕ', 'СОПОСТАВЛЕНИЕ', 'РЕШЕНИЕ'):
+            self.assertIn(step, steps.group(1))
+        self.assertIn('способы загрузки и формат результата', self.source)
+        alternatives = re.findall(r'<article class="alternative-card">(.*?)</article>', self.source, re.S)
+        self.assertEqual(len(alternatives), 3)
+        for card in alternatives:
+            self.assertIn('Когда подход', card)
+            self.assertIn('В чём подход Контура', card)
+        for label in ('Excel и ручные сводки', 'Сервис цен конкурентов', 'ERP, CRM или BI'):
+            self.assertIn(label, self.source)
+        self.assertIn('Другие продукты тоже могут решать часть или все эти задачи', self.source)
+        self.assertIn('а не доказанное превосходство', self.source)
+        for metric in ('Прибыльность сделки', 'Время подготовки КП', 'Стоимость до склада'):
+            self.assertIn(metric, self.source)
+        self.assertIn('Эффект нельзя обещать заранее', self.source)
 
     def test_canonical_page_is_in_generated_sitemap(self):
         self.assertEqual(PAGES.count('kontur-360.html'), 1)
