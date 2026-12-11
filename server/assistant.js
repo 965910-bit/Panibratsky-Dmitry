@@ -84,34 +84,6 @@ function createHandler(options = {}) {
   };
 }
 
-// Preview is not a sandbox for an attacker who can concurrently alter the
-// local filesystem. Reject existing symlinks in every component, then open the
-// final file without following a newly substituted symlink where supported.
-function openPreviewFile(root, parts, done) {
-  let current = root;
-  function visit(index) {
-    current = path.join(current, parts[index]);
-    fs.lstat(current, (error, stat) => {
-      if (error || stat.isSymbolicLink()) return done(null);
-      const last = index === parts.length - 1;
-      if (!last) {
-        if (!stat.isDirectory()) return done(null);
-        return visit(index + 1);
-      }
-      if (!stat.isFile()) return done(null);
-      const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0);
-      fs.open(current, flags, (openError, fd) => {
-        if (openError) return done(null);
-        fs.fstat(fd, (statError, opened) => {
-          if (statError || !opened.isFile()) return fs.close(fd, () => done(null));
-          done(fd);
-        });
-      });
-    });
-  }
-  visit(0);
-}
-
 function createServer(options = {}) {
   const handler = createHandler(options);
   // Standalone server for local preview; production should serve static files and proxy /api/chat to this process.
@@ -123,25 +95,17 @@ function createServer(options = {}) {
       try { requestPath = decodeURIComponent(new URL(req.url, 'http://local').pathname); } catch (_) { res.writeHead(400).end(); return; }
       if (requestPath === '/') requestPath = '/index.html';
       const parts = requestPath.split('/').filter(Boolean);
-      if (requestPath.includes('\0') || requestPath.includes('\\') || parts.some(part => part.startsWith('.') || part === '..') || !/\.(?:html|htm|css|js|png|jpg|jpeg|webp|svg|ico|pdf|json|xml|txt)$/i.test(requestPath)) { res.writeHead(404).end(); return; }
-      // Match the Pages exclusion for this historical mailbox-derived file.
-      // It remains in public Git; this rule is not deletion or encryption.
-      if (parts.join('/').toLowerCase() === 'data/google_alerts.json') { res.writeHead(404).end(); return; }
+      if (parts.some(part => part.startsWith('.') || part === '..') || !/\.(?:html|htm|css|js|png|jpg|jpeg|webp|svg|ico|pdf|json|xml|txt)$/i.test(requestPath)) { res.writeHead(404).end(); return; }
       // Only site assets are served, never source code, configuration or repository metadata.
       const allowedDir = ['css','js','images','icons','files','documents','data','scm-platform'];
       if (parts.length > 1 && !allowedDir.includes(parts[0])) { res.writeHead(404).end(); return; }
       const filename = path.resolve(ROOT, '.' + requestPath);
       if (!filename.startsWith(ROOT + path.sep)) { res.writeHead(404).end(); return; }
       const types = {'.html':'text/html; charset=utf-8','.htm':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.xml':'application/xml; charset=utf-8','.txt':'text/plain; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.ico':'image/x-icon','.pdf':'application/pdf'};
-      openPreviewFile(ROOT, parts, fd => {
-        if (fd === null) { if (!res.destroyed) res.writeHead(404).end(); return; }
-        if (res.destroyed) { fs.close(fd, () => {}); return; }
+      fs.stat(filename, (err, stat) => {
+        if (err || !stat.isFile()) { res.writeHead(404).end(); return; }
         res.writeHead(200, { 'Content-Type': types[path.extname(filename).toLowerCase()] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
-        if (req.method === 'HEAD') { fs.close(fd, () => res.end()); return; }
-        const stream = fs.createReadStream(filename, { fd, autoClose: true });
-        stream.on('error', () => res.destroy());
-        res.on('close', () => stream.destroy());
-        stream.pipe(res);
+        if (req.method === 'HEAD') res.end(); else fs.createReadStream(filename).pipe(res);
       });
     } catch (_) { if (!res.headersSent) res.writeHead(500).end(); }
   });

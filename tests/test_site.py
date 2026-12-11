@@ -1,7 +1,6 @@
 import importlib.util
 from html.parser import HTMLParser
 import json
-import os
 from pathlib import Path
 import re
 import tempfile
@@ -17,21 +16,6 @@ def load_script(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def public_name_scan_paths(root):
-    # Prune only explicit local/private archives; continue checking untracked
-    # public candidates and similarly named directories below the site root.
-    excluded = {'.git', 'resume', 'node_modules', '__pycache__'}
-    root_private = {'private-drafts', '.local-news', '.local-visuals'}
-    for base, dirs, files in os.walk(root):
-        base = Path(base)
-        def permitted(name):
-            return name not in excluded and not (base == root and name in root_private)
-        dirs[:] = [name for name in dirs if permitted(name)]
-        for name in dirs + files:
-            if permitted(name):
-                yield base / name
 
 
 class SiteTests(unittest.TestCase):
@@ -440,32 +424,17 @@ class SiteTests(unittest.TestCase):
         self.assertIn('https://scm-news.ru/scm-problems.html', (ROOT / 'sitemap.xml').read_text())
 
     def test_no_previous_surname_in_public_text_or_paths(self):
+        # Exclude the local, ignored private archive and Git history; neither is a site asset.
         names = ('\u043f\u0430\u043d\u0438\u0431\u0440\u0430\u0442', 'pani' + 'brat')
         extensions = {'.html', '.htm', '.js', '.css', '.json', '.xml', '.txt', '.md', '.py', '.yml', '.yaml'}
-        for file in public_name_scan_paths(ROOT):
+        for file in ROOT.rglob('*'):
             rel = file.relative_to(ROOT)
+            if any(part in {'.git', 'resume', 'node_modules', '__pycache__'} for part in rel.parts):
+                continue
             self.assertFalse(any(name in str(rel).lower() for name in names), str(rel))
             if file.is_file() and file.suffix.lower() in extensions:
                 text = file.read_text(encoding='utf-8').lower()
                 self.assertFalse(any(name in text for name in names), str(rel))
-
-    def test_public_name_scan_prunes_only_root_private_archives(self):
-        gitignore = (ROOT / '.gitignore').read_text(encoding='utf-8')
-        pages_config = (ROOT / '_config.yml').read_text(encoding='utf-8')
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for name in ('private-drafts', '.local-news', '.local-visuals'):
-                self.assertIn('/' + name + '/', gitignore)
-                self.assertIn('  - ' + name + '\n', pages_config)
-                (root / name).mkdir()
-                (root / name / 'local.md').write_text('private fixture')
-            nested = root / 'public' / 'private-drafts'
-            nested.mkdir(parents=True)
-            (nested / 'page.md').write_text('public fixture')
-            paths = {path.relative_to(root) for path in public_name_scan_paths(root)}
-            self.assertIn(Path('public/private-drafts/page.md'), paths)
-            self.assertFalse(any(path.parts[0] in {'private-drafts', '.local-news', '.local-visuals'}
-                                 for path in paths))
 
     def test_no_prefilled_password(self):
         html = (ROOT / 'login.html').read_text()

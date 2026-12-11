@@ -1,6 +1,5 @@
 import imaplib
 import email
-import html
 import re
 import json
 import os
@@ -54,21 +53,15 @@ class GoogleAlertsCollector:
         self.imap_server = imap_server
 
     def _connect(self):
-        mail = None
         try:
             mail = imaplib.IMAP4_SSL(self.imap_server)
             mail.login(self.email_user, self.email_password)
             status, _ = mail.select("INBOX", readonly=True)
             if status != "OK":
                 raise RuntimeError("Unable to select mailbox")
-            print("✅ Подключено к IMAP в режиме только для чтения")
+            print(f"✅ Подключено к IMAP {self.imap_server}")
             return mail
         except Exception:
-            if mail is not None:
-                try:
-                    mail.logout()
-                except Exception:
-                    pass
             print("❌ Ошибка IMAP; подробности скрыты")
             return None
 
@@ -137,19 +130,14 @@ class GoogleAlertsCollector:
                 if href.startswith('http'):
                     links.append(href)
 
-        # 3. Markdown и простые URL в тексте.
+        # 3. Markdown ссылки
         md_links = re.findall(r'\[[^\]]*\]\((https?://[^\)]+)\)', body)
+        links.extend(md_links)
+
+        # 4. Простые URL в тексте
         url_pattern = r'https?://[^\s<>"\'\)]+'
         raw_urls = re.findall(url_pattern, body)
-        parsed_links = set(links)
-        for link in md_links + raw_urls:
-            # HTML attributes can appear again in the raw scan with '&amp;'.
-            # Discard that spelling only when a parser already produced the
-            # decoded URL; otherwise preserve the literal text as a candidate.
-            decoded = html.unescape(link)
-            if decoded != link and decoded in parsed_links:
-                continue
-            links.append(link)
+        links.extend(raw_urls)
 
         # Удаляем дубликаты
         seen = set()
@@ -161,7 +149,6 @@ class GoogleAlertsCollector:
 
         # Очистка ссылок Google Alert и фильтрация
         clean = []
-        clean_seen = set()
         for link in unique_links:
             # Раскрываем обёртки Google
             if "google.com/url?" in link:
@@ -178,108 +165,9 @@ class GoogleAlertsCollector:
                     continue
             if link.startswith("http") and not link.startswith("https://www.google.com"):
                 link = link.rstrip('.,:;!?)]')
-                if is_valid_link(link) and link not in clean_seen:
-                    clean_seen.add(link)
+                if is_valid_link(link):
                     clean.append(link)
         return clean
-
-    @staticmethod
-    def _fetch_top_level(metadata):
-        """Mark top-level FETCH metadata positions, ignoring quoted and nested data.
-
-        This is deliberately a conservative check, not a general IMAP parser.
-        The message literal itself is never included in metadata.
-        """
-        if not re.match(rb'^\d+\s+\(', metadata):
-            return None
-        positions = bytearray(len(metadata))
-        depth = brackets = 0
-        quoted = escaped = root_started = False
-        for index, char in enumerate(metadata):
-            if root_started and depth == 0 and char not in b' \t\r\n':
-                return None
-            if quoted:
-                if escaped:
-                    escaped = False
-                elif char == ord('\\'):
-                    escaped = True
-                elif char == ord('"'):
-                    quoted = False
-                continue
-            if depth == 1 and brackets == 0:
-                positions[index] = 1
-            if char == ord('"'):
-                quoted = True
-            elif char == ord('['):
-                brackets += 1
-            elif char == ord(']'):
-                brackets -= 1
-                if brackets < 0:
-                    return None
-            elif not brackets and char == ord('('):
-                if depth == 0:
-                    root_started = True
-                depth += 1
-            elif not brackets and char == ord(')'):
-                depth -= 1
-                if depth < 0:
-                    return None
-        return positions if depth == 0 and brackets == 0 and not quoted else None
-
-    @staticmethod
-    def _fetch_bytes(data, uid, section):
-        """Return one verified UID/section literal, failing on an incomplete reply.
-
-        imaplib represents a literal as (prefix, bytes), followed by its trailer.
-        UID can be before or after the literal; unsolicited FETCHes can be mixed
-        in. A missing reply may mean a deleted UID, but it cannot be distinguished
-        from an incomplete response, so fail rather than save partial results.
-        """
-        if not isinstance(data, (list, tuple)):
-            raise RuntimeError("Mailbox FETCH response invalid")
-        found = None
-        for index, part in enumerate(data):
-            if not isinstance(part, tuple):
-                continue
-            if len(part) != 2 or not all(isinstance(item, bytes) for item in part):
-                raise RuntimeError("Mailbox FETCH response invalid")
-            prefix, literal = part
-            trailer = data[index + 1] if index + 1 < len(data) and isinstance(data[index + 1], bytes) else b''
-            metadata = prefix + b' ' + trailer
-            positions = GoogleAlertsCollector._fetch_top_level(metadata)
-            if positions is None:
-                continue
-            uids = [match.group(2) for match in re.finditer(
-                rb'(?:^|[\s(])(UID\s+(\d+))(?=[\s)]|$)', metadata, re.IGNORECASE
-            ) if positions[match.start(1)]]
-            sections = [match for match in re.finditer(section, prefix, re.IGNORECASE)
-                        if positions[match.start()]]
-            if len(uids) != 1 or uids[0] != uid or len(sections) != 1:
-                continue
-            size = re.fullmatch(rb'\s+\{(\d+)\}\s*', prefix[sections[0].end():])
-            if not size or int(size.group(1)) != len(literal) or found is not None:
-                raise RuntimeError("Mailbox FETCH response ambiguous")
-            found = literal
-        if found is None:
-            raise RuntimeError("Mailbox FETCH response incomplete or mismatch")
-        return found
-
-    @staticmethod
-    def _is_alert_subject(subject):
-        # This is only a relevance filter, NOT sender authentication. Another
-        # message can have the same subject and will then have its body fetched.
-        return "Google Alert" in subject or "Оповещение Google" in subject
-
-    @staticmethod
-    def _decode_body_part(part):
-        payload = part.get_payload(decode=True)
-        if not isinstance(payload, bytes):
-            return ""
-        charset = part.get_content_charset() or "utf-8"
-        try:
-            return payload.decode(charset, errors="replace")
-        except LookupError:
-            return payload.decode("utf-8", errors="replace")
 
     def fetch(self, since_days=7):
         result = {"alerts": []}
@@ -287,78 +175,64 @@ class GoogleAlertsCollector:
         if not mail:
             raise RuntimeError("Unable to connect to mailbox")
 
-        try:
-            date_since = (datetime.now() - timedelta(days=since_days)).strftime("%d-%b-%Y")
-            search_criteria = f'(SINCE "{date_since}")'
+        date_since = (datetime.now() - timedelta(days=since_days)).strftime("%d-%b-%Y")
+        search_criteria = f'(SINCE "{date_since}")'
+        print(f"🔍 Поиск писем: {search_criteria}")
 
-            # Sequence numbers can change if another session expunges a message.
-            # UIDs keep the header and body fetch tied to the same message.
-            typ, data = mail.uid("SEARCH", None, search_criteria)
-            if (typ != "OK" or not isinstance(data, (list, tuple)) or len(data) != 1 or
-                    not isinstance(data[0], bytes)):
-                raise RuntimeError("Mailbox search failed")
-            uids = data[0].split()
-            if (len(uids) != len(set(uids)) or any(
-                    not uid.isdigit() or uid.startswith(b'0') or len(uid) > 10 or int(uid) > 0xffffffff
-                    for uid in uids)):
-                raise RuntimeError("Mailbox search returned an invalid UID")
+        typ, data = mail.search(None, search_criteria)
+        if typ != "OK":
+            print("❌ Ошибка поиска писем")
+            mail.logout()
+            raise RuntimeError("Mailbox search failed")
 
-            for uid in uids:
-                typ, header_data = mail.uid("FETCH", uid, "(BODY.PEEK[HEADER.FIELDS (SUBJECT)])")
-                if typ != "OK":
-                    raise RuntimeError("Mailbox header fetch failed")
-                header_bytes = self._fetch_bytes(
-                    header_data, uid, rb'\bBODY\[HEADER\.FIELDS\s+\(\s*SUBJECT\s*\)\]'
-                )
-                try:
-                    header = email.message_from_bytes(header_bytes)
-                    subject = self._decode_mime(header.get("Subject", ""))
-                except Exception:
-                    # A malformed header is not permission to read its body,
-                    # and an incomplete collection must not replace the last one.
-                    raise RuntimeError("Mailbox header parse failed") from None
-                if not self._is_alert_subject(subject):
-                    continue
+        email_ids = data[0].split()
+        print(f"📧 Найдено писем: {len(email_ids)}")
 
-                typ, msg_data = mail.uid("FETCH", uid, "(BODY.PEEK[])")
-                if typ != "OK":
-                    raise RuntimeError("Mailbox message fetch failed")
-                message_bytes = self._fetch_bytes(msg_data, uid, rb'\bBODY\[\]')
-                msg = email.message_from_bytes(message_bytes)
-                full_subject = self._decode_mime(msg.get("Subject", ""))
-                if full_subject != subject:
-                    # Message content is expected to be immutable for this UID.
-                    raise RuntimeError("Mailbox subject mismatch")
-
-                keyword = self._extract_keyword(subject)
-                body = ""
-                if msg.is_multipart():
-                    for content_type in ("text/html", "text/plain"):
+        processed = 0
+        for num in email_ids:
+            typ, msg_data = mail.fetch(num, "(BODY.PEEK[])")
+            if typ != "OK":
+                continue
+            for response_part in msg_data:
+                if isinstance(response_part, tuple):
+                    msg = email.message_from_bytes(response_part[1])
+                    subject = self._decode_mime(msg.get("Subject", ""))
+                    if "Google Alert" not in subject and "Оповещение Google" not in subject:
+                        continue
+                    keyword = self._extract_keyword(subject)
+                    body = ""
+                    if msg.is_multipart():
                         for part in msg.walk():
-                            if part.get_content_type() == content_type:
-                                body = self._decode_body_part(part)
-                                if body:
+                            if part.get_content_type() == "text/html":
+                                payload = part.get_payload(decode=True)
+                                body = payload.decode("utf-8", errors="ignore")
+                                break
+                        if not body:
+                            for part in msg.walk():
+                                if part.get_content_type() == "text/plain":
+                                    payload = part.get_payload(decode=True)
+                                    body = payload.decode("utf-8", errors="ignore")
                                     break
-                        if body:
-                            break
-                else:
-                    body = self._decode_body_part(msg)
+                    else:
+                        payload = msg.get_payload(decode=True)
+                        body = payload.decode("utf-8", errors="ignore")
 
-                links = self._extract_links(body)
-                for link in links:
-                    result["alerts"].append({
-                        "link": link,
-                        "source": "Google Alert",
-                        "subject": subject,
-                        "keyword": keyword,
-                        "date": datetime.now().isoformat()
-                    })
-        finally:
-            # Do not let a server's response leak details or mask a fetch error.
-            try:
-                mail.logout()
-            except Exception:
-                pass
-
+                    links = self._extract_links(body)
+                    if links:
+                        print(f"   Из письма извлечено ссылок: {len(links)}")
+                    else:
+                        print('   В письме не найдено ссылок')
+                    for link in links:
+                        result["alerts"].append({
+                            "link": link,
+                            "source": "Google Alert",
+                            "subject": subject,
+                            "keyword": keyword,
+                            "date": datetime.now().isoformat()
+                        })
+                    processed += 1
+                    if processed >= 5:
+                        break
+        mail.logout()
         print(f"✅ Всего собрано ссылок: {len(result['alerts'])}")
         return result

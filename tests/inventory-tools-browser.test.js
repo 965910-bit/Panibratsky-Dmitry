@@ -373,8 +373,7 @@ test('calculator directory is usable on desktop and mobile with working methods 
    const type=file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css':file.endsWith('.js')?'application/javascript':'application/octet-stream';
    return route.fulfill({status:200,contentType:type,body:fs.readFileSync(file)});
   });
-  await page.goto('https://scm-news.ru/calculators.html');
-  assert.equal(await page.locator('.analytics-choice').count(),0);
+  await page.goto('https://scm-news.ru/calculators.html');await page.locator('[data-choice="no"]').click();
   assert.equal(await page.locator('.directory-grid a').count(),6);assert.equal(await page.locator('.method-list details').count(),6);
   await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
   for(let i=0;i<2;i++){const violations=await page.evaluate(async()=>(await window.axe.run(document.querySelector('.method-guide'),{runOnly:['color-contrast','label','aria-allowed-attr']})).violations);assert.deepEqual(violations,[]);await page.locator('.executive-theme').click();await page.waitForTimeout(400);}

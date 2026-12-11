@@ -68,10 +68,25 @@ test('prepared script is not loaded and only intended public pages mark contact 
   }
 });
 
-test('news navigation and footer remain present without inline analytics senders', () => {
-  const trends = fs.readFileSync('trends.html','utf8');
-  assert.match(trends, /id="nav-menu"/);
-  assert.match(trends, /class="footer-column"/);
-  assert.doesNotMatch(trends, /\b(?:window\.)?(?:ym|gtag)\s*\(/);
-  assert.doesNotMatch(trends, /\btrackLegacyNavigation\b/);
+const trends = fs.readFileSync('trends.html','utf8');
+const legacy = trends.match(/        function trackLegacyNavigation\(goal, eventName, category, label\) \{[\s\S]*?\n        \}/)[0];
+const listeners = trends.match(/        document\.querySelectorAll\('#nav-menu a'\)\.forEach[\s\S]*?(?=\n        window\.addEventListener\('scroll')/)[0];
+function setupLegacy(ym, gtag) {
+  const nav={getAttribute:()=> 'about.html',addEventListener:(_type, fn)=>{nav.click=fn;}};
+  const footer={href:'mailto:private@example.test?subject=secret',closest:()=>true,addEventListener:(_type,fn)=>{footer.click=fn;}};
+  const rss={addEventListener:(_type,fn)=>{rss.click=fn;}};
+  const document={querySelectorAll:s=>s==='#nav-menu a'?[nav]:[footer],querySelector:()=>rss};
+  vm.runInNewContext(legacy+'\n'+listeners, {document,window:{ym,gtag}});
+  return {nav,footer,rss};
+}
+test('legacy navigation keeps fixed existing event names and isolates counter failures', () => {
+  const a=[], b=[]; const links=setupLegacy((...x)=>a.push(x),(...x)=>b.push(x));
+  links.nav.click(); links.footer.click(); links.rss.click();
+  assert.deepEqual(a.map(x=>x[2]),['nav_click_about','footer_link_click_email','footer_rss_click']);
+  assert.deepEqual(b.map(x=>x[1]),['nav_click','footer_link_click','footer_rss_click']);
+  assert.doesNotMatch(JSON.stringify([a,b]), /private@example|secret|mailto:/);
+  let ga=0, metrika=0;
+  const noYm=setupLegacy(()=>{throw Error('blocked')},()=>ga++); noYm.nav.click();noYm.footer.click();noYm.rss.click(); assert.equal(ga,3);
+  const noGa=setupLegacy(()=>metrika++,()=>{throw Error('blocked')}); noGa.nav.click();noGa.footer.click();noGa.rss.click(); assert.equal(metrika,3);
+  const absent=setupLegacy(undefined,undefined); assert.doesNotThrow(()=>{absent.nav.click();absent.footer.click();absent.rss.click();});
 });
