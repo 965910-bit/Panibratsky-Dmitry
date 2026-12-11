@@ -1,0 +1,126 @@
+import json
+import re
+import unittest
+import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from scripts.generate_sitemap import PAGES
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Page(HTMLParser):
+    def __init__(self, source):
+        super().__init__(convert_charrefs=True)
+        self.ids = []
+        self.links = []
+        self.canonicals = []
+        self.headings = []
+        self.scripts = 0
+        self.feed(source)
+
+    def handle_starttag(self, tag, attributes):
+        attrs = dict(attributes)
+        if 'id' in attrs:
+            self.ids.append(attrs['id'])
+        if tag == 'a':
+            self.links.append(attrs.get('href', ''))
+        if tag == 'link' and 'canonical' in attrs.get('rel', '').lower().split():
+            self.canonicals.append(attrs.get('href'))
+        if re.fullmatch(r'h[1-6]', tag):
+            self.headings.append(tag)
+        if tag == 'script' and attrs.get('type', '').lower() != 'application/ld+json':
+            self.scripts += 1
+
+
+class KonturProductTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.home = (ROOT / 'index.html').read_text(encoding='utf-8')
+        cls.source = (ROOT / 'kontur-360.html').read_text(encoding='utf-8')
+        cls.page = Page(cls.source)
+
+    def test_home_feature_is_immediately_after_the_book(self):
+        book = self.home.index('<section class="book-feature" id="book"')
+        product = self.home.index('<section class="kontur-spotlight" id="kontur-360"')
+        self.assertEqual(self.home.find('<section', book + 1), product)
+        self.assertEqual(self.home.count('id="kontur-360"'), 1)
+        spotlight = self.home[product:self.home.index('</section>', product)]
+        self.assertIn('href="kontur-360.html"', spotlight)
+        self.assertIn('href="mailto:dmitry.gerasimov.2026@yandex.ru?', spotlight)
+        self.assertIn('Готовность функций и условия уточняются', spotlight)
+
+    def test_page_metadata_navigation_and_assets(self):
+        self.assertEqual(self.page.canonicals, ['https://scm-news.ru/kontur-360.html'])
+        self.assertEqual(self.page.headings.count('h1'), 1)
+        self.assertEqual(len(self.page.ids), len(set(self.page.ids)))
+        self.assertEqual(self.page.scripts, 0, 'Product page must work without JavaScript')
+        schema = re.search(r'<script type="application/ld\+json">(.*?)</script>', self.source, re.S)
+        self.assertIsNotNone(schema)
+        metadata = json.loads(schema.group(1))
+        self.assertEqual((metadata['@type'], metadata['url']),
+                         ('WebPage', 'https://scm-news.ru/kontur-360.html'))
+        self.assertTrue((ROOT / 'css/kontur-360.css').is_file())
+        self.assertIn('<meta name="twitter:card" content="summary_large_image">', self.source)
+        self.assertIn('property="og:image" content="https://scm-news.ru/images/social/kontur-360.png"', self.source)
+        card = (ROOT / 'images/social/kontur-360.png').read_bytes()
+        self.assertEqual(card[:8], b'\x89PNG\r\n\x1a\n')
+        self.assertEqual((int.from_bytes(card[16:20], 'big'), int.from_bytes(card[20:24], 'big')), (1200, 675))
+        for href in self.page.links:
+            self.assertTrue(href and href != '#')
+            parsed = urlsplit(href)
+            if parsed.scheme:
+                self.assertIn(parsed.scheme, {'mailto', 'tel'})
+                continue
+            if parsed.path in ('', '/'):
+                target = ROOT / 'index.html' if parsed.path == '/' else ROOT / 'kontur-360.html'
+            else:
+                target = ROOT / unquote(parsed.path)
+            self.assertTrue(target.is_file(), href)
+            if parsed.fragment:
+                target_page = Page(target.read_text(encoding='utf-8'))
+                self.assertIn(parsed.fragment, target_page.ids, href)
+
+    def test_real_contact_and_subject_are_used(self):
+        mail_links = [href for href in self.page.links if href.startswith('mailto:')]
+        self.assertGreaterEqual(len(mail_links), 2)
+        for href in mail_links:
+            parsed = urlsplit(href)
+            self.assertEqual(parsed.path, 'dmitry.gerasimov.2026@yandex.ru')
+            if parsed.query:
+                self.assertIn('SCM Контур 360°', parse_qs(parsed.query)['subject'][0])
+        self.assertIn('tel:+79825810787', self.page.links)
+        self.assertIn('Кнопка откроет почтовую программу', self.source)
+
+    def test_scenarios_and_example_are_clearly_qualified(self):
+        self.assertEqual(self.source.count('class="scenario-card"'), 6)
+        for phrase in ('Цена и маржа', 'Спецификации и КП', 'Рынок и объекты',
+                       'Новые точки', 'Логистика и снабжение', 'Продажи и клиент'):
+            self.assertIn(phrase, self.source)
+        self.assertIn('Условный пример из презентации', self.source)
+        self.assertEqual(690 / 30, 23)
+        self.assertEqual(615 / 25, 24.6)
+        for text in ('690 ₽ за 30 кг', '615 ₽ за 25 кг', '24,60'):
+            self.assertIn(text, self.source)
+        self.assertIn('Доступность отдельных функций', self.source)
+        self.assertNotIn('app.scm-news.ru', self.home + self.source)
+        for unverified in ('19 900 ₽', '49 000 ₽', '149 000 ₽', '48 часов',
+                           '14 дней пилот', '104 коннектора', 'полное соответствие 152-ФЗ'):
+            self.assertNotIn(unverified, self.source)
+        self.assertNotIn('1kkPTurnFyH-vNy_ji4tQ0gqSEknLrozdo6TkwAcXteY', self.source)
+
+    def test_canonical_page_is_in_generated_sitemap(self):
+        self.assertEqual(PAGES.count('kontur-360.html'), 1)
+        ns = {'s': 'http://www.sitemaps.org/schemas/sitemap/0.9'}
+        root = ET.fromstring((ROOT / 'sitemap.xml').read_bytes())
+        locations = [node.text for node in root.findall('s:url/s:loc', ns)]
+        self.assertEqual(locations.count('https://scm-news.ru/kontur-360.html'), 1)
+        for page in ('scm-book-worksheet.html', 'scm-reading-practice.html',
+                     'scm-architect.html', 'tools.html'):
+            self.assertIn('href="kontur-360.html"', (ROOT / page).read_text(encoding='utf-8'))
+
+
+if __name__ == '__main__':
+    unittest.main()

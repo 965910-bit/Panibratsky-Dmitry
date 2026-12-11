@@ -1,0 +1,132 @@
+'use strict';
+// Isolated browser checks: no real email, phone calls, analytics, or external requests.
+// Run with CHROME_PATH pointing to an installed Chromium and playwright-core/axe-core available.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright-core');
+
+const root = path.resolve(__dirname, '..');
+const chrome = process.env.CHROME_PATH;
+if (!chrome) throw new Error('Set CHROME_PATH to an installed Chrome/Chromium');
+const allowed = new Set([
+  'index.html', 'kontur-360.html', 'css/kontur-360.css', 'js/executive.js',
+  'images/profile-hero.webp', 'images/profile-hero-480.webp', 'images/profile-hero-640.webp',
+  'images/book-concept-bridge.webp', 'icons/android/launchericon-192x192.png',
+  'icons/ios/icon-180.png', 'icons/ios/icon-120.png', 'manifest.json'
+]);
+const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png',
+  '.json': 'application/json' };
+
+async function noOverflow(page, label) {
+  const dimensions = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    content: document.documentElement.scrollWidth
+  }));
+  assert.ok(dimensions.content <= dimensions.viewport + 1, `${label}: ${JSON.stringify(dimensions)}`);
+}
+
+async function targetSize(locator, label) {
+  const box = await locator.boundingBox();
+  assert.ok(box && box.width >= 44 && box.height >= 44, `${label}: ${JSON.stringify(box)}`);
+}
+
+async function accessibility(page, selector, label) {
+  const source = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+  await page.evaluate(source);
+  const violations = await page.evaluate(async selector => {
+    const scope = selector ? document.querySelector(selector) : document;
+    return (await window.axe.run(scope, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } }))
+      .violations.map(item => ({ id: item.id, targets: item.nodes.map(node => node.target) }));
+  }, selector);
+  assert.deepEqual(violations, [], `${label}: ${JSON.stringify(violations)}`);
+}
+
+test('product journey is usable on desktop and mobile, including without JavaScript', { timeout: 180000 }, async () => {
+  const server = http.createServer((req, res) => {
+    const pathname = new URL(req.url, 'http://local').pathname;
+    const name = pathname === '/' ? 'index.html' : pathname.slice(1);
+    if (!allowed.has(name)) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': types[path.extname(name)] || 'application/octet-stream' });
+    fs.createReadStream(path.join(root, name)).pipe(res);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: chrome, headless: true,
+      args: ['--no-sandbox', '--disable-dev-shm-usage', ...JSON.parse(process.env.BROWSER_ARGS || '[]')] });
+    for (const width of [320, 375, 768, 1440]) {
+      const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
+      try {
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await page.route('**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort());
+        await page.goto(base + '/', { waitUntil: 'load' });
+        await noOverflow(page, `home@${width}`);
+        const product = page.locator('#kontur-360');
+        assert.equal(await product.count(), 1);
+        assert.equal(await product.evaluate(node => node.previousElementSibling.id), 'book');
+        const overview = product.locator('a[href="kontur-360.html"]');
+        const homeMail = product.locator('a[href^="mailto:"]');
+        await targetSize(overview, `home overview@${width}`);
+        await targetSize(homeMail, `home email@${width}`);
+        if (width === 375 || width === 1440) {
+          await accessibility(page, '#kontur-360', `home dark@${width}`);
+          await page.evaluate(() => document.body.classList.add('light'));
+          await accessibility(page, '#kontur-360', `home light@${width}`);
+          await page.evaluate(() => document.body.classList.remove('light'));
+        }
+        await page.keyboard.press('Tab');
+        await overview.focus();
+        assert.equal(await overview.evaluate(node => node.matches(':focus-visible')), true, `home keyboard focus@${width}`);
+        await Promise.all([page.waitForURL(url => url.pathname === '/kontur-360.html'), page.keyboard.press('Enter')]);
+        assert.equal(await page.locator('h1').count(), 1);
+        assert.match(await page.locator('h1').innerText(), /SCM Контур\s+360°/);
+        await noOverflow(page, `product@${width}`);
+        assert.equal(await page.locator('.scenario-card').count(), 6);
+        await targetSize(page.locator('.hero .button-primary'), `product email@${width}`);
+        await targetSize(page.locator('.hero .button-secondary'), `product scenarios@${width}`);
+        if (width === 320 || width === 1440) await accessibility(page, null, `product@${width}`);
+        await page.locator('.hero .button-secondary').click();
+        assert.equal(new URL(page.url()).hash, '#scenarios');
+        assert.equal(await page.locator('#scenarios h2').isVisible(), true);
+        await page.evaluate(() => {
+          window.__konturContacts = [];
+          document.addEventListener('click', event => {
+            const link = event.target.closest('a[href^="mailto:"],a[href^="tel:"]');
+            if (link) { event.preventDefault(); window.__konturContacts.push(link.getAttribute('href')); }
+          }, true);
+        });
+        const contact = page.locator('#contact .button-primary');
+        await contact.focus();
+        await page.keyboard.press('Enter');
+        const mail = await page.evaluate(() => window.__konturContacts);
+        assert.equal(mail.length, 1);
+        assert.match(mail[0], /^mailto:dmitry\.gerasimov\.2026@yandex\.ru\?subject=/);
+        assert.deepEqual(errors, [], `JavaScript errors@${width}: ${JSON.stringify(errors)}`);
+      } finally { await context.close(); }
+    }
+    // Content and the route to the product must not depend on JS.
+    const noJs = await browser.newContext({ viewport: { width: 320, height: 900 }, javaScriptEnabled: false, serviceWorkers: 'block' });
+    try {
+      const page = await noJs.newPage();
+      await page.goto(base + '/');
+      await noOverflow(page, 'home/no-js');
+      await Promise.all([
+        page.waitForURL(url => url.pathname === '/kontur-360.html'),
+        page.locator('#kontur-360 a[href="kontur-360.html"]').click()
+      ]);
+      assert.equal(await page.locator('h1').isVisible(), true);
+      assert.equal(await page.locator('#contact .button-primary').isVisible(), true);
+      await noOverflow(page, 'product/no-js');
+    } finally { await noJs.close(); }
+  } finally {
+    if (browser) await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});

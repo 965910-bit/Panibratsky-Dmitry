@@ -49,6 +49,17 @@ class SiteTests(unittest.TestCase):
                 css = (ROOT / 'css/executive.css').read_text(encoding='utf-8')
                 self.assertIn('<!-- HOME_STYLES_START -->\n<style>\n' + css + '\n</style>\n<!-- HOME_STYLES_END -->', html)
                 continue
+            if filename == 'kontur-360.html':
+                # Standalone product landing: static navigation, no JavaScript dependency.
+                for required in ('class="skip-link"', '<main id="main">',
+                                 'aria-label="Навигация по странице"', 'href="/"',
+                                 'href="/#book"', 'href="wiki.html"', 'href="contact.html"'):
+                    self.assertIn(required, html, f'{filename}: {required}')
+                # JSON-LD is inert page metadata, not executable JavaScript.
+                executable = re.sub(r'<script\s+type="application/ld\+json"[^>]*>.*?</script>',
+                                    '', html, flags=re.I | re.S)
+                self.assertNotRegex(executable.lower(), r'<script\b')
+                continue
             for required in ('css/executive-pages.css', 'js/executive-theme.js', 'js/executive-pages.js',
                              'class="executive-brand"', 'class="executive-menu"', 'class="executive-theme"',
                              'href="about.html"', 'href="career.html"'):
