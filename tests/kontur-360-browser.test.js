@@ -15,7 +15,10 @@ const allowed = new Set([
   'index.html', 'kontur-360.html', 'css/kontur-360.css', 'js/executive.js',
   'images/profile-hero.webp', 'images/profile-hero-480.webp', 'images/profile-hero-640.webp',
   'images/book-concept-bridge.webp', 'icons/android/launchericon-192x192.png',
-  'icons/ios/icon-180.png', 'icons/ios/icon-120.png', 'manifest.json'
+  'icons/ios/icon-180.png', 'icons/ios/icon-120.png', 'manifest.json',
+  ...['overview-640', 'overview-1200', 'price-480', 'price-960', 'offer-480', 'offer-960',
+    'delivery-480', 'delivery-960', 'demand-480', 'demand-960', 'location-480', 'location-960',
+    'customer-480', 'customer-960'].map(name => `images/kontur-360/${name}.webp`)
 ]);
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png',
@@ -71,6 +74,10 @@ test('product journey is usable on desktop and mobile, including without JavaScr
         const product = page.locator('#kontur-360');
         assert.equal(await product.count(), 1);
         assert.equal(await product.evaluate(node => node.previousElementSibling.id), 'book');
+        const homeImage = product.locator('.kontur-visual-image');
+        await homeImage.scrollIntoViewIfNeeded();
+        await homeImage.evaluate(image => image.decode());
+        assert.ok(await homeImage.evaluate(image => image.naturalWidth > 0), `home illustration@${width}`);
         const overview = product.locator('a[href="kontur-360.html"]');
         const homeMail = product.locator('a[href^="mailto:"]');
         await targetSize(overview, `home overview@${width}`);
@@ -87,9 +94,21 @@ test('product journey is usable on desktop and mobile, including without JavaScr
         await Promise.all([page.waitForURL(url => url.pathname === '/kontur-360.html'), page.keyboard.press('Enter')]);
         assert.equal(await page.locator('h1').count(), 1);
         assert.match(await page.locator('h1').innerText(), /SCM Контур\s+360°/);
-        assert.equal(await page.locator('link[rel="stylesheet"]').getAttribute('href'), 'css/kontur-360.css?v=2');
+        assert.equal(await page.locator('link[rel="stylesheet"]').getAttribute('href'), 'css/kontur-360.css?v=3');
+        const heroImage = page.locator('.hero-art');
+        await heroImage.evaluate(image => image.decode());
+        assert.ok(await heroImage.evaluate(image => image.naturalWidth > 0), `hero illustration@${width}`);
         await noOverflow(page, `product@${width}`);
         assert.equal(await page.locator('.scenario-card').count(), 6);
+        const scenarios = page.locator('.scenario-image');
+        assert.equal(await scenarios.count(), 6);
+        if (width === 320 || width === 1440) {
+          for (const image of await scenarios.all()) {
+            await image.scrollIntoViewIfNeeded();
+            await image.evaluate(node => node.decode());
+            assert.ok(await image.evaluate(node => node.naturalWidth > 0), `scenario illustration@${width}`);
+          }
+        }
         assert.equal(await page.locator('.approach-steps li').count(), 3);
         assert.equal(await page.locator('.alternative-card').count(), 3);
         assert.match(await page.locator('.decision-caveat').innerText(), /не экран работающей системы/);
@@ -121,6 +140,33 @@ test('product journey is usable on desktop and mobile, including without JavaScr
         assert.match(mail[0], /^mailto:dmitry\.gerasimov\.2026@yandex\.ru\?subject=/);
         assert.deepEqual(errors, [], `JavaScript errors@${width}: ${JSON.stringify(errors)}`);
       } finally { await context.close(); }
+    }
+    // CSS can still be in flight at DOMContentLoaded. The intrinsic image sizes
+    // must not create horizontal overflow even before the stylesheet arrives.
+    const slowCss = await browser.newContext({ viewport: { width: 320, height: 900 }, javaScriptEnabled: false, serviceWorkers: 'block' });
+    let releaseCss;
+    const cssGate = new Promise(resolve => { releaseCss = resolve; });
+    let cssRequested;
+    const cssRequest = new Promise(resolve => { cssRequested = resolve; });
+    try {
+      const page = await slowCss.newPage();
+      await page.route('**/css/kontur-360.css?*', async route => {
+        cssRequested();
+        await cssGate;
+        await route.continue();
+      });
+      await page.goto(base + '/kontur-360.html', { waitUntil: 'domcontentloaded' });
+      await cssRequest;
+      assert.equal(await page.locator('link[rel="stylesheet"]').evaluate(link => link.sheet), null);
+      assert.equal(await page.locator('.hero-art').evaluate(image => getComputedStyle(image).maxWidth), '100%');
+      await noOverflow(page, 'product/delayed-css');
+      releaseCss();
+      await page.waitForLoadState('load');
+      assert.equal(await page.locator('link[rel="stylesheet"]').evaluate(link => !!link.sheet), true);
+      await noOverflow(page, 'product/loaded-css');
+    } finally {
+      releaseCss();
+      await slowCss.close();
     }
     // Content and the route to the product must not depend on JS.
     const noJs = await browser.newContext({ viewport: { width: 320, height: 900 }, javaScriptEnabled: false, serviceWorkers: 'block' });

@@ -32,7 +32,7 @@ p, h1, h2, h3 { margin: 0; }
 .top-nav a:hover, .header-link:hover, .site-footer a:hover { color: var(--ink); }
 .header-link { padding: 11px 14px; border: 1px solid #4d4146; color: var(--ink); white-space: nowrap; }
 .header-link span { color: var(--accent); margin-left: 12px; }
-.hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); align-items: center; gap: clamp(42px, 7vw, 105px); padding-block: clamp(70px, 9vw, 128px) 74px; }
+.hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); align-items: start; gap: clamp(42px, 7vw, 105px); padding-block: clamp(70px, 9vw, 128px) 74px; }
 .hero-copy { min-width: 0; }
 .eyebrow { color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: .16em; line-height: 1.5; text-transform: uppercase; }
 .eyebrow > span { display: inline-block; width: 18px; height: 2px; margin: 0 9px 3px 0; background: currentColor; }
@@ -51,6 +51,7 @@ h1 em, h2 em { color: var(--accent); font-style: normal; }
 .hero-visual::before { content: ""; position: absolute; inset: 0; opacity: .22; background-image: linear-gradient(#62535b 1px, transparent 1px), linear-gradient(90deg, #62535b 1px, transparent 1px); background-size: 44px 44px; mask-image: radial-gradient(circle, #000, transparent 76%); }
 .visual-top, .visual-bottom { position: relative; z-index: 1; display: flex; justify-content: space-between; gap: 10px; padding: 21px 23px; color: #d1c5c9; font-size: 9px; font-weight: 750; letter-spacing: .13em; }
 .visual-top span:last-child, .visual-bottom span:last-child { color: #b9a6ac; }
+.hero-art { position: relative; z-index: 1; display: block; width: calc(100% - 46px); height: auto; aspect-ratio: 1.9; object-fit: cover; margin: 0 23px 18px; border: 1px solid #514047; }
 /* Previous HTML may remain cached briefly after a release. */
 .orbit-field { width: min(72%, 320px); aspect-ratio: 1; position: relative; align-self: center; display: grid; place-items: center; }
 .orbit { position: absolute; border: 1px solid rgba(248, 132, 141, .34); border-radius: 50%; }
@@ -94,6 +95,7 @@ h2 { margin-top: 18px; font-size: clamp(37px, 4.6vw, 62px); }
 .scenario-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .scenario-card { min-height: 274px; display: flex; flex-direction: column; padding: 25px; border: 1px solid var(--line); background: var(--surface); }
 .scenario-card:first-child { background: linear-gradient(145deg, #321b22, var(--surface) 70%); border-color: #654149; }
+.scenario-image { display: block; width: calc(100% + 50px); max-width: none; height: auto; aspect-ratio: 1.65; object-fit: cover; margin: -25px -25px 22px; border-bottom: 1px solid var(--line); }
 .card-top { display: flex; justify-content: space-between; align-items: center; color: var(--accent); font-size: 9px; font-weight: 800; letter-spacing: .13em; }
 .card-top span:last-child { font-size: 17px; }
 .scenario-card h3 { margin-top: 34px; font-size: 19px; letter-spacing: -.03em; }
@@ -202,6 +204,7 @@ h2 { margin-top: 18px; font-size: clamp(37px, 4.6vw, 62px); }
   .comparison-row strong small { font-size: 10px; }
   .orbit-label { font-size: 7px; }
   .decision-inner { margin-inline: 16px; padding: 17px; }
+  .hero-art { width: calc(100% - 32px); margin-inline: 16px; }
   .decision-row > b { font-size: 18px; }
   .visual-top, .visual-bottom { padding-inline: 17px; }
 }
