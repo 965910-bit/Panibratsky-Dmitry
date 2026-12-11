@@ -25,9 +25,10 @@ test('CI runs the shared Node test suite and all test files are covered', () => 
   assert.match(pkg.scripts['test:browser'], /tests\/market-dashboard-browser\.test\.js/);
   assert.match(pkg.scripts['test:browser'], /tests\/responsive-portraits-browser\.test\.js/);
   assert.match(pkg.scripts['test:browser'], /tests\/responsive-sitemap-browser\.test\.js/);
+  assert.match(pkg.scripts['test:browser'], /tests\/kontur-360-browser\.test\.js/);
   assert.match(workflow, /node tests\/calculators\.test\.js/);
   for (const file of fs.readdirSync('tests').filter(name => /\.test\.(js|mjs)$/.test(name))) {
-    if (['market-dashboard-browser.test.js', 'planner-data-browser.test.js', 'tasks-registry-browser.test.js', 'cabinet-import-browser.test.js', 'audit-registry-browser.test.js', 'platform-processes-browser.test.js', 'meeting-protocol-browser.test.js', 'homepage-browser.test.js', 'inventory-tools-browser.test.js', 'analytics-browser.test.js', 'responsive-portraits-browser.test.js', 'responsive-sitemap-browser.test.js', 'calculators.test.js'].includes(file)) continue;
+    if (['market-dashboard-browser.test.js', 'planner-data-browser.test.js', 'tasks-registry-browser.test.js', 'cabinet-import-browser.test.js', 'audit-registry-browser.test.js', 'platform-processes-browser.test.js', 'meeting-protocol-browser.test.js', 'homepage-browser.test.js', 'inventory-tools-browser.test.js', 'analytics-browser.test.js', 'responsive-portraits-browser.test.js', 'responsive-sitemap-browser.test.js', 'kontur-360-browser.test.js', 'calculators.test.js'].includes(file)) continue;
     assert(suite.split(/\s+/).includes(`tests/${file}`), `${file} is missing from test:node`);
   }
 });

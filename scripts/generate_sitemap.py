@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate or check the sitemap of public, canonical pages on this site only."""
 import argparse
+import hashlib
 from html.parser import HTMLParser
 import os
 from pathlib import Path
@@ -17,7 +18,18 @@ PAGES = ['','about.html','blog.html','scm-problems.html','career.html','contact.
          'expertise.html','prompts.html','trends.html','calculators.html',
          'certificates.html','projects.html','business-plan.html','tools.html','wiki.html','trends-logistics.html',
          'scm-review-questions.html','scm-metrics.html','inventory-turnover-calculator.html','safety-stock-calculator.html','reorder-point-calculator.html','scm-diagnostic.html','scm-knowledge.html','scm-encyclopedia.html','scm-practical-guides.html','scm-academy.html','scm-internal-academy.html','scm-navigator.html','scm-advanced-practice.html','scm-case-lab.html','scm-leader-map.html','scm-sector-cases.html','scm-architect.html','scm-topic-catalog.html','scm-network-operations.html','scm-warehouse-equipment.html','scm-procurement-practice.html','scm-flow-practice.html','scm-improvement-practice.html','scm-data-practice.html','scm-future-practice.html','scm-toolkit-guide.html','scm-sustainable-practice.html','scm-reading-practice.html','analytics.html','library.html','inventory-methodology.html',
-         'scm-case-studies.html','scm-book-worksheet.html']
+         'scm-case-studies.html','scm-book-worksheet.html','kontur-360.html']
+# Verified content revision dates for this release. Synthetic merge/checkout commits can
+# otherwise report a later integration date rather than the actual content change.
+# An override applies ONLY to exactly these bytes; subsequent edits use Git as before.
+CONTENT_LASTMOD = {
+    'index.html': ('1cf4c4e8c51d4bc8d5bf39895fa9758b7a0989ea2b64ddc5702e4e1eb2bfe709', '2026-12-04'),
+    'kontur-360.html': ('8c4b33eebb9bf02e92df997af8b2e91458f850d82ebfbdaa55e9279cacb3a838', '2026-12-04'),
+    'scm-book-worksheet.html': ('2532726518dc959406d5549da39f18eaf550af6621c53234d22afce4cf55cd74', '2026-12-04'),
+    'scm-reading-practice.html': ('899d97683694faa535cbf9b0eb3cb86fc44f23092b7e5aeeeba5d641b8241abf', '2026-12-04'),
+    'scm-architect.html': ('9bfb2499a09fbc51421b858b9d1a72407f1dc6acaa4e2e2ba6c8d45dc3b4c584', '2026-12-04'),
+    'tools.html': ('cbfbb81bfff42485bec53b8f6a8730ece7d608d4bca93f1790e34b03d92acd56', '2026-12-04'),
+}
 # These directives are checked locally; HTTP X-Robots-Tag and other agents require live inspection.
 ROBOTS_NAMES = {'robots', 'googlebot', 'googlebot-news', 'bingbot', 'yandex', 'yandexbot', 'slurp'}
 
@@ -48,7 +60,7 @@ class PageMetadata(HTMLParser):
 
 
 def page_lastmod(path, repo=ROOT):
-    """Date of the last commit that touched the page, or None outside git.
+    """Verified content date or last commit touching the page, or None outside git.
 
     Both engines accept an optional lastmod that says when a page last
     changed. Without it the crawler has no signal that a page is worth
@@ -56,6 +68,15 @@ def page_lastmod(path, repo=ROOT):
     since 2026-10-08. Commit time is used rather than filesystem mtime
     because checkouts do not preserve mtimes.
     """
+    # Pin a known content revision, not an arbitrary filename: once edited,
+    # the normal Git-derived date becomes authoritative again.
+    try:
+        relative = Path(path).resolve().relative_to(Path(repo).resolve()).as_posix()
+        verified = CONTENT_LASTMOD.get(relative)
+        if verified and hashlib.sha256(Path(path).read_bytes()).hexdigest() == verified[0]:
+            return verified[1]
+    except (OSError, ValueError):
+        pass
     try:
         result = subprocess.run(
             ['git', 'log', '-1', '--format=%cs', '--', str(path)],

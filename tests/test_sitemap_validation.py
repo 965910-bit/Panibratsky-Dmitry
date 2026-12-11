@@ -1,3 +1,4 @@
+import hashlib
 import re
 import tempfile
 import unittest
@@ -78,6 +79,17 @@ class SitemapValidationTests(unittest.TestCase):
         for stamp in stamps:
             self.assertRegex(stamp, r'^\d{4}-\d{2}-\d{2}$')
             self.assertGreaterEqual(stamp, '2026-01-01')
+
+    def test_verified_date_applies_only_to_exact_content_then_falls_back_to_git(self):
+        path = self.root / 'index.html'
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        with patch.dict(sitemap.CONTENT_LASTMOD, {'index.html': (digest, '2026-02-03')}):
+            self.assertEqual(sitemap.page_lastmod(path, self.root), '2026-02-03')
+            path.write_text('changed page', encoding='utf-8')
+            result = sitemap.subprocess.CompletedProcess(['git'], 0, stdout='2026-03-04\n')
+            with patch.object(sitemap.subprocess, 'run', return_value=result) as git:
+                self.assertEqual(sitemap.page_lastmod(path, self.root), '2026-03-04')
+                git.assert_called_once()
 
     def test_lastmod_falls_back_silently_when_git_is_absent(self):
         self.assertIsNone(sitemap.page_lastmod('/tmp', repo='/tmp/definitely-not-a-repo'))

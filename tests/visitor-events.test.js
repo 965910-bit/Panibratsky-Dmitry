@@ -55,14 +55,19 @@ test('counter failure is isolated; event handlers never cancel navigation', () =
   assert.doesNotThrow(() => handler(event));
   assert.deepEqual(calls,[['event','interest_career']]);
 });
-test('every sitemap page has one consent loader and tracker; private pages have neither', () => {
+test('public pages use consent tracking except the script-free product; private pages have neither', () => {
   const urls=[...fs.readFileSync('sitemap.xml','utf8').matchAll(/<loc>([^<]+)<\/loc>/g)];
   const pages=new Set(urls.map(m=>new URL(m[1]).pathname.slice(1) || 'index.html'));
   for (const filename of fs.readdirSync('.').filter(f => f.endsWith('.html'))) {
     const html=fs.readFileSync(filename,'utf8');
     const count=(name)=>html.split('src="js/'+name+'.js"').length - 1;
-    assert.equal(count('analytics-consent'),pages.has(filename) ? 1 : 0,filename);
-    assert.equal(count('visitor-events'),pages.has(filename) ? 1 : 0,filename);
+    const tracked = pages.has(filename) && filename !== 'kontur-360.html';
+    assert.equal(count('analytics-consent'),tracked ? 1 : 0,filename);
+    assert.equal(count('visitor-events'),tracked ? 1 : 0,filename);
+    if (filename === 'kontur-360.html') {
+      assert.ok(pages.has(filename), 'product remains indexed');
+      assert.match(html, /script-src 'none'/);
+    }
     if (pages.has(filename)) assert.doesNotMatch(html,/mc\.yandex\.ru\/metrika\/tag\.js|googletagmanager\.com\/gtag\/js|mc\.yandex\.ru\/watch\//);
   }
 });
