@@ -87,6 +87,7 @@ test('product journey is usable on desktop and mobile, including without JavaScr
         await Promise.all([page.waitForURL(url => url.pathname === '/kontur-360.html'), page.keyboard.press('Enter')]);
         assert.equal(await page.locator('h1').count(), 1);
         assert.match(await page.locator('h1').innerText(), /SCM Контур\s+360°/);
+        assert.equal(await page.locator('link[rel="stylesheet"]').getAttribute('href'), 'css/kontur-360.css?v=2');
         await noOverflow(page, `product@${width}`);
         assert.equal(await page.locator('.scenario-card').count(), 6);
         assert.equal(await page.locator('.approach-steps li').count(), 3);
@@ -135,6 +136,32 @@ test('product journey is usable on desktop and mobile, including without JavaScr
       assert.equal(await page.locator('#contact .button-primary').isVisible(), true);
       await noOverflow(page, 'product/no-js');
     } finally { await noJs.close(); }
+    // A visitor may still receive the previous HTML while the CDN cache expires.
+    // Its decorative orbit must remain styled by the current unversioned CSS.
+    for (const width of [320, 1440]) {
+      const cached = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block' });
+      try {
+        const page = await cached.newPage();
+        await page.goto(base + '/kontur-360.html');
+        await page.evaluate(() => new Promise((resolve, reject) => {
+          const link = document.querySelector('link[rel="stylesheet"]');
+          link.onload = resolve;
+          link.onerror = reject;
+          link.href = 'css/kontur-360.css';
+        }));
+        await page.locator('.hero-visual').evaluate(node => {
+          node.innerHTML = '<div class="visual-top"><span>SCM / КОНТУР</span></div>' +
+            '<div class="orbit-field"><span class="orbit orbit-outer"></span>' +
+            '<span class="orbit-center"><strong>360°</strong><small>ДАННЫЕ → РЕШЕНИЕ</small></span>' +
+            '<span class="orbit-label label-market">РЫНОК</span></div>';
+        });
+        assert.equal(await page.locator('.orbit-field').evaluate(node => getComputedStyle(node).display), 'grid');
+        assert.equal(await page.locator('.orbit-outer').evaluate(node => getComputedStyle(node).position), 'absolute');
+        assert.equal(await page.locator('.orbit-label').evaluate(node => getComputedStyle(node).position), 'absolute');
+        assert.ok((await page.locator('.orbit-field').boundingBox()).width > 100);
+        await noOverflow(page, `cached product hero@${width}`);
+      } finally { await cached.close(); }
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));

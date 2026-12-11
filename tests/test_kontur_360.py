@@ -67,6 +67,7 @@ class KonturProductTests(unittest.TestCase):
         self.assertEqual((metadata['@type'], metadata['url']),
                          ('WebPage', 'https://scm-news.ru/kontur-360.html'))
         self.assertTrue((ROOT / 'css/kontur-360.css').is_file())
+        self.assertIn('href="css/kontur-360.css?v=2"', self.source)
         self.assertIn('<meta name="twitter:card" content="summary_large_image">', self.source)
         self.assertIn('property="og:image" content="https://scm-news.ru/images/social/kontur-360.png"', self.source)
         card = (ROOT / 'images/social/kontur-360.png').read_bytes()
