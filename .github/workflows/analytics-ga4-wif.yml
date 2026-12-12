@@ -1,0 +1,78 @@
+name: GA4 WIF automation
+
+# The identifiers below are public metadata, NOT credentials. The provider
+# must enforce the repository/owner IDs, main ref, workflow_dispatch event and
+# this exact workflow_ref; see scripts/bootstrap_ga4_wif.py. Main must remain
+# protected. The workflow cannot inspect Cloud trust or grant GA4 permissions.
+# No service-account key, long-lived Google token or Google user secret is used.
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Check, plan or explicitly apply one targeted GA4 operation'
+        type: choice
+        required: true
+        default: check
+        options:
+          - check
+          - key_event
+          - disable_forms
+          - disable_search_outbound
+      event_name:
+        description: 'For key_event only: one allowlisted project event'
+        type: string
+        required: false
+      apply:
+        description: 'Apply the chosen operation (false only plans; check never writes)'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+# Share the lock with the existing GA4 key-event configuration workflows.
+concurrency:
+  group: analytics-ga4-configuration
+  cancel-in-progress: false
+
+jobs:
+  ga4:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate the run context
+        run: python3 scripts/analytics_ga4_wif_read.py --check-config
+      - name: Obtain a short-lived Google token for reports and editing
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: |-
+            https://www.googleapis.com/auth/analytics.readonly
+            https://www.googleapis.com/auth/analytics.edit
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Check or run the selected operation
+        env:
+          GA4_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          SCM_GA4_OPERATION: ${{ inputs.operation }}
+          SCM_GA4_EVENT_NAME: ${{ inputs.event_name }}
+          SCM_GA4_APPLY: ${{ inputs.apply }}
+        run: python3 scripts/analytics_ga4_wif_manage.py

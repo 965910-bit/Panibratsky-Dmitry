@@ -1,6 +1,12 @@
 name: GA4 user management read-only check
 on:
   workflow_dispatch:
+    inputs:
+      test_google:
+        description: 'Branch diagnostic only: also check Google Cloud and GA4 access'
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
@@ -21,3 +27,76 @@ jobs:
           SCM_GA4_USERS_CLIENT_SECRET: ${{ secrets.SCM_GA4_USERS_CLIENT_SECRET }}
           SCM_GA4_USERS_REFRESH_TOKEN: ${{ secrets.SCM_GA4_USERS_REFRESH_TOKEN }}
         run: python3 scripts/analytics_ga4_users_probe.py
+
+  # Temporary branch-only diagnostic. Cloud trust must pin both the commit
+  # and workflow SHA; do not broaden it to an unprotected branch.
+  wif_branch_probe:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == format('refs/heads/arena/7898143a-{0}', github.event.repository.name) &&
+      github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the pinned workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate branch diagnostic context
+        run: python3 scripts/analytics_ga4_wif_read.py --check-branch-config
+      - name: Verify GitHub OIDC claim compatibility without logging the token
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            try {
+              const audience = 'https://iam.googleapis.com/projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github';
+              const token = await core.getIDToken(audience);
+              const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+              const checks = {
+                issuer: claims.iss === 'https://token.actions.githubusercontent.com',
+                audience: claims.aud === audience,
+                subject_length: typeof claims.sub === 'string' && Buffer.byteLength(claims.sub, 'utf8') <= 127,
+                repository: claims.repository === process.env.GITHUB_REPOSITORY,
+                repository_id: claims.repository_id === process.env.GITHUB_REPOSITORY_ID,
+                owner_id: claims.repository_owner_id === process.env.GITHUB_REPOSITORY_OWNER_ID,
+                event: claims.event_name === process.env.GITHUB_EVENT_NAME,
+                ref: claims.ref === process.env.GITHUB_REF,
+                protected_is_string: typeof claims.ref_protected === 'string',
+                protected_matches: claims.ref_protected === process.env.GITHUB_REF_PROTECTED,
+                workflow_ref: claims.workflow_ref === process.env.GITHUB_WORKFLOW_REF,
+                workflow_sha: claims.workflow_sha === process.env.GITHUB_WORKFLOW_SHA,
+                run_sha: claims.sha === process.env.GITHUB_SHA,
+                sha_equal: claims.sha === claims.workflow_sha,
+              };
+              core.info('oidc_claim_checks: ' + Object.entries(checks).map(([key, ok]) => key + '=' + ok).join('; '));
+              if (!Object.values(checks).every(Boolean)) core.setFailed('GitHub OIDC context differs; no Google call was made.');
+            } catch (_) {
+              core.setFailed('GitHub OIDC check failed; token and response were not logged.');
+            }
+      - name: Report that Google access was not tested
+        if: inputs.test_google != true
+        run: echo 'GitHub OIDC claims were checked; Google Cloud and GA4 were not contacted.'
+      - name: Obtain a short-lived Google token
+        if: inputs.test_google == true
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: |-
+            https://www.googleapis.com/auth/analytics.readonly
+            https://www.googleapis.com/auth/analytics.edit
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Check the target property, editing access and report read
+        if: inputs.test_google == true
+        env:
+          GA4_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: python3 scripts/analytics_ga4_wif_manage.py --branch-check
