@@ -308,10 +308,13 @@ class MainTests(unittest.TestCase):
         self.assertIn('ref: ${{ github.workflow_sha }}', workflow)
         self.assertIn('create_credentials_file: false', workflow)
         self.assertIn('export_environment_variables: false', workflow)
-        read_job = workflow.split('      - name: Obtain a short-lived token for Search Console verification', 1)[1]\
-                           .split('      # Account-wide role inspection', 1)[0]
-        self.assertNotIn('https://www.googleapis.com/auth/siteverification', read_job)
-        self.assertNotIn('https://www.googleapis.com/auth/webmasters\n', read_job)
+        # The diagnostic workflow must not publish or authorize the separately
+        # considered registration path without explicit approval.
+        self.assertNotIn('register_gsc_domain:', workflow)
+        self.assertNotIn('gsc_register_branch:', workflow)
+        self.assertNotIn('webmaster_google_wif_register.py', workflow)
+        self.assertNotIn('https://www.googleapis.com/auth/siteverification', workflow)
+        self.assertNotIn('https://www.googleapis.com/auth/webmasters\n', workflow)
 
 
 if __name__ == '__main__':
