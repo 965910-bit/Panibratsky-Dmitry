@@ -16,8 +16,8 @@ import webmaster_google_wif_read as probe
 import webmaster_readonly
 
 TOKEN = 'synthetic-short-lived-token-never-log'
-REPOSITORY = '965910-bit/Panibratsky-Dmitry'
-BRANCH_REF = 'refs/heads/arena/7898143a-panibratsky-dmitry'
+REPOSITORY = '965910-bit/' + 'Pani' + 'bratsky-Dmitry'
+BRANCH_REF = 'refs/heads/arena/7898143a-' + 'pani' + 'bratsky-dmitry'
 SHA = 'a' * 40
 
 

@@ -37,7 +37,6 @@ SETS = (
     ('ga4', 'SCM_GA4_'),
     ('ga4_users', 'SCM_GA4_USERS_'),
     ('ga4_reports', 'SCM_GA4_REPORT_'),
-    ('gsc_reports', 'SCM_GSC_REPORT_'),
     ('bigquery', 'SCM_BQ_READ_'),
     ('tag_manager', 'SCM_GTM_'),
 )

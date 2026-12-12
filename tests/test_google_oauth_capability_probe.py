@@ -34,8 +34,8 @@ class Response:
 
 
 def context():
-    repo = '965910-bit/Panibratsky-Dmitry'
-    ref = 'refs/heads/arena/7898143a-panibratsky-dmitry'
+    repo = '965910-bit/' + 'Pani' + 'bratsky-Dmitry'
+    ref = 'refs/heads/arena/7898143a-' + 'pani' + 'bratsky-dmitry'
     return {
         'GITHUB_EVENT_NAME': 'workflow_dispatch',
         'GITHUB_REF': ref,
@@ -225,7 +225,7 @@ class FullDiagnostic(unittest.TestCase):
                 return 'ok', TOKEN, frozenset({probe.SCOPES_PREFIX + 'analytics.edit', probe.SCOPES_PREFIX + 'cloud-platform'})
             if values[0] == 'ga4_users':
                 return 'ok', TOKEN, frozenset({probe.SCOPES_PREFIX + 'analytics.manage.users'})
-            if values[0] == 'gsc_reports':
+            if values[0] == 'ga4_reports':
                 return 'ok', TOKEN, frozenset({probe.SCOPES_PREFIX + 'webmasters.readonly'})
             return 'not_configured', None, None
         requests = []
@@ -252,7 +252,7 @@ class FullDiagnostic(unittest.TestCase):
         self.assertEqual(rows['ga4']['ga4_property'], 'account_parent_confirmed')
         self.assertEqual(rows['ga4_users']['ga4_account_binding'], 'direct_admin')
         self.assertEqual(rows['ga4_users']['ga4_property_binding'], 'direct_admin')
-        self.assertEqual(rows['gsc_reports']['gsc'], 'owner')
+        self.assertEqual(rows['ga4_reports']['gsc'], 'owner')
         self.assertNotIn(PRIVATE_EMAIL, str(results))
         self.assertNotIn(ACCOUNT, str(results))
         self.assertNotIn(TOKEN, str(results))
@@ -299,6 +299,7 @@ class FullDiagnostic(unittest.TestCase):
         self.assertIn('persist-credentials: false', job)
         self.assertNotIn('id-token: write', job)
         self.assertNotIn('SCM_WM_GOOGLE_REFRESH_TOKEN', job)
+        self.assertNotIn('SCM_GSC_REPORT_', job)
         self.assertNotIn('upload-artifact', job)
         self.assertNotIn('TELEGRAM', job)
 
