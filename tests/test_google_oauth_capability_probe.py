@@ -192,6 +192,20 @@ class ReadChecks(unittest.TestCase):
         self.assertEqual(probe.access_bindings(TOKEN, ACCOUNT, fetch=lambda *_: page([binding(PRIVATE_EMAIL, 'predefinedRoles/admin')])),
                          'target_not_directly_listed')
 
+    def test_direct_admin_data_restrictions_and_unknown_roles_are_not_hidden(self):
+        admin = 'predefinedRoles/admin'
+        for role in ('predefinedRoles/no-cost-data', 'predefinedRoles/no-revenue-data'):
+            with self.subTest(role=role):
+                rows = page([binding(probe.SERVICE_ACCOUNT, admin, role)])
+                self.assertEqual(probe.access_bindings(TOKEN, ACCOUNT, fetch=lambda *_: rows),
+                                 'direct_admin_restricted')
+        unknown = page([binding(probe.SERVICE_ACCOUNT, admin, 'newRole/synthetic')])
+        self.assertEqual(probe.access_bindings(TOKEN, ACCOUNT, fetch=lambda *_: unknown),
+                         'direct_admin_unknown_roles')
+        documented = page([binding(probe.SERVICE_ACCOUNT, admin, 'predefinedRoles/viewer')])
+        self.assertEqual(probe.access_bindings(TOKEN, ACCOUNT, fetch=lambda *_: documented),
+                         'direct_admin')
+
     def test_access_bindings_fail_closed_on_duplicates_and_pagination(self):
         duplicate = page([binding(probe.SERVICE_ACCOUNT, 'predefinedRoles/admin'),
                           binding(probe.SERVICE_ACCOUNT, 'predefinedRoles/admin')])

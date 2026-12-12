@@ -61,12 +61,14 @@ RESULT_VALUES = {
     'wif_pool': HTTP_RESULTS | {'active', 'inactive', 'invalid_target'},
     'wif_provider': HTTP_RESULTS | {'active', 'inactive', 'invalid_target'},
     'ga4_property_binding': HTTP_RESULTS | {
-        'invalid_parent', 'direct_admin', 'direct_other_role', 'target_not_directly_listed',
-        'duplicate_target', 'pagination_error', 'pagination_limit',
+        'invalid_parent', 'direct_admin', 'direct_admin_restricted', 'direct_admin_unknown_roles',
+        'direct_other_role', 'target_not_directly_listed', 'duplicate_target',
+        'pagination_error', 'pagination_limit',
     },
     'ga4_account_binding': HTTP_RESULTS | {
-        'invalid_parent', 'direct_admin', 'direct_other_role', 'target_not_directly_listed',
-        'duplicate_target', 'pagination_error', 'pagination_limit', 'account_parent_unconfirmed',
+        'invalid_parent', 'direct_admin', 'direct_admin_restricted', 'direct_admin_unknown_roles',
+        'direct_other_role', 'target_not_directly_listed', 'duplicate_target',
+        'pagination_error', 'pagination_limit', 'account_parent_unconfirmed',
     },
 }
 
@@ -218,7 +220,7 @@ def access_bindings(token, parent, *, fetch=_get):
     page = ''
     seen = set()
     matches = 0
-    admin = False
+    target_roles = set()
     for _ in range(MAX_PAGES):
         params = {'pageSize': 100, 'fields': 'accessBindings(user,roles),nextPageToken'}
         if page:
@@ -243,7 +245,7 @@ def access_bindings(token, parent, *, fetch=_get):
                 return 'invalid_response'
             if user.lower() == SERVICE_ACCOUNT.lower():
                 matches += 1
-                admin = admin or 'predefinedRoles/admin' in roles
+                target_roles.update(roles)
         page = body.get('nextPageToken', '')
         if (not isinstance(page, str) or len(page) > 4096
                 or any(ord(char) < 32 or ord(char) == 127 for char in page)):
@@ -253,7 +255,17 @@ def access_bindings(token, parent, *, fetch=_get):
                 return 'duplicate_target'
             if matches == 0:
                 return 'target_not_directly_listed'
-            return 'direct_admin' if admin else 'direct_other_role'
+            if 'predefinedRoles/admin' not in target_roles:
+                return 'direct_other_role'
+            known_roles = {'predefinedRoles/viewer', 'predefinedRoles/analyst',
+                           'predefinedRoles/editor', 'predefinedRoles/admin',
+                           'predefinedRoles/no-cost-data', 'predefinedRoles/no-revenue-data'}
+            restrictions = {'predefinedRoles/no-cost-data', 'predefinedRoles/no-revenue-data'}
+            if target_roles & restrictions:
+                return 'direct_admin_restricted'
+            if target_roles - known_roles:
+                return 'direct_admin_unknown_roles'
+            return 'direct_admin'
         if page in seen:
             return 'pagination_error'
         seen.add(page)

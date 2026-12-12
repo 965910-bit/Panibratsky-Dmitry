@@ -437,7 +437,15 @@ class TestWorkflowSafety(unittest.TestCase):
         self.assertIn('test_google:', workflow)
         self.assertIn('default: false', workflow)
         self.assertEqual(workflow.count('if: inputs.test_google == true'), 2)
-        self.assertNotIn('analytics.manage.users', workflow)
+        # Account-binding inspection is separately opted in and may only use
+        # the read-only scope; never grant write-capable user management here.
+        management_scope_lines = [line.strip() for line in workflow.splitlines()
+                                  if 'https://www.googleapis.com/auth/analytics.manage.users' in line]
+        self.assertEqual(management_scope_lines,
+                         ['https://www.googleapis.com/auth/analytics.manage.users.readonly'])
+        property_steps = workflow.split('- name: Obtain a short-lived Google token', 1)[1].split(
+            '- name: Obtain a short-lived token for Search Console verification', 1)[0]
+        self.assertNotIn('analytics.manage.users', property_steps)
 
 
 if __name__ == '__main__':
