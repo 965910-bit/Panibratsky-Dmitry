@@ -12,6 +12,11 @@ on:
         type: boolean
         required: false
         default: false
+      test_existing_google_oauth:
+        description: 'Branch diagnostic only: classify existing Google grants without settings changes'
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
@@ -40,7 +45,8 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       github.ref == format('refs/heads/arena/7898143a-{0}', github.event.repository.name) &&
       github.repository_id == '1102759388' &&
-      github.repository_owner_id == '243865161'
+      github.repository_owner_id == '243865161' &&
+      inputs.test_existing_google_oauth != true
     permissions:
       contents: read
       id-token: write
@@ -125,3 +131,47 @@ jobs:
         env:
           GSC_WIF_ACCESS_TOKEN: ${{ steps.gsc_auth.outputs.access_token }}
         run: python3 scripts/webmaster_google_wif_read.py --branch-check
+
+  # One-off diagnostic, not enabled for main, scheduled runs or reruns.
+  # The script refreshes existing grants and sends only bounded GETs to Google.
+  # No credentials, raw responses, identities or Analytics data are logged.
+  existing_oauth_branch_probe:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.run_attempt == '1' &&
+      github.ref == format('refs/heads/arena/7898143a-{0}', github.event.repository.name) &&
+      github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161' &&
+      inputs.test_existing_google_oauth == true &&
+      inputs.test_google != true && inputs.test_gsc != true
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check out the exact workflow revision without persistent credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Classify existing grants and read-only access
+        env:
+          GOOGLE_EXISTING_CREDENTIALS_PROBE: 'true'
+          SCM_GA4_CLIENT_ID: ${{ secrets.SCM_GA4_CLIENT_ID }}
+          SCM_GA4_CLIENT_SECRET: ${{ secrets.SCM_GA4_CLIENT_SECRET }}
+          SCM_GA4_REFRESH_TOKEN: ${{ secrets.SCM_GA4_REFRESH_TOKEN }}
+          SCM_GA4_USERS_CLIENT_ID: ${{ secrets.SCM_GA4_USERS_CLIENT_ID }}
+          SCM_GA4_USERS_CLIENT_SECRET: ${{ secrets.SCM_GA4_USERS_CLIENT_SECRET }}
+          SCM_GA4_USERS_REFRESH_TOKEN: ${{ secrets.SCM_GA4_USERS_REFRESH_TOKEN }}
+          SCM_GA4_REPORT_CLIENT_ID: ${{ secrets.SCM_GA4_REPORT_CLIENT_ID }}
+          SCM_GA4_REPORT_CLIENT_SECRET: ${{ secrets.SCM_GA4_REPORT_CLIENT_SECRET }}
+          SCM_GA4_REPORT_REFRESH_TOKEN: ${{ secrets.SCM_GA4_REPORT_REFRESH_TOKEN }}
+          SCM_GSC_REPORT_CLIENT_ID: ${{ secrets.SCM_GSC_REPORT_CLIENT_ID }}
+          SCM_GSC_REPORT_CLIENT_SECRET: ${{ secrets.SCM_GSC_REPORT_CLIENT_SECRET }}
+          SCM_GSC_REPORT_REFRESH_TOKEN: ${{ secrets.SCM_GSC_REPORT_REFRESH_TOKEN }}
+          SCM_BQ_READ_CLIENT_ID: ${{ secrets.SCM_BQ_READ_CLIENT_ID }}
+          SCM_BQ_READ_CLIENT_SECRET: ${{ secrets.SCM_BQ_READ_CLIENT_SECRET }}
+          SCM_BQ_READ_REFRESH_TOKEN: ${{ secrets.SCM_BQ_READ_REFRESH_TOKEN }}
+          SCM_GTM_CLIENT_ID: ${{ secrets.SCM_GTM_CLIENT_ID }}
+          SCM_GTM_CLIENT_SECRET: ${{ secrets.SCM_GTM_CLIENT_SECRET }}
+          SCM_GTM_REFRESH_TOKEN: ${{ secrets.SCM_GTM_REFRESH_TOKEN }}
+        run: python3 scripts/google_oauth_capability_probe.py
