@@ -82,8 +82,8 @@ class VerifyTests(unittest.TestCase):
             self.assertEqual(probe.verify(TOKEN, request=mock.Mock(return_value=payload(permission))), permission)
 
     def test_provider_errors_are_classified_without_exposing_data(self):
-        cases = {'HTTP 401': 'token_rejected', 'HTTP 403': 'property_or_api_unavailable',
-                 'HTTP 404': 'property_or_api_unavailable', 'HTTP 429': 'rate_limited',
+        cases = {'HTTP 401': 'token_rejected', 'HTTP 403': 'http_403',
+                 'HTTP 404': 'http_404', 'HTTP 429': 'rate_limited',
                  'HTTP 503': 'upstream_error', 'message ' + TOKEN: 'source_unavailable_or_invalid'}
         for message, category in cases.items():
             with self.subTest(message=message):
@@ -129,8 +129,83 @@ class VerifyTests(unittest.TestCase):
         with mock.patch.object(webmaster_readonly.urllib.request, 'build_opener', return_value=mock.Mock(open=open_request)):
             with self.assertRaises(probe.GscProbeError) as error:
                 probe.verify(TOKEN)
-        self.assertEqual(error.exception.code, 'property_or_api_unavailable')
+        self.assertEqual(error.exception.code, 'http_403')
         self.assertEqual([req.get_method() for req in calls], ['GET'])
+
+
+class DiagnosticTests(unittest.TestCase):
+    def test_list_only_classifies_the_two_fixed_properties(self):
+        data = {'siteEntry': [
+            {'siteUrl': 'https://other-private.example/', 'permissionLevel': TOKEN},
+            payload('siteOwner'),
+            {'siteUrl': webmaster_readonly.SITE, 'permissionLevel': 'siteFullUser'},
+        ]}
+        self.assertEqual(probe.listed_permissions(data), ('siteOwner', 'siteFullUser'))
+        self.assertEqual(probe.listed_permissions({}), ('absent', 'absent'))
+
+    def test_malformed_lists_and_duplicate_target_fail_closed(self):
+        cases = (None, {'siteEntry': None}, {'siteEntry': [None]},
+                 {'siteEntry': [{'siteUrl': []}]},
+                 {'siteEntry': [payload(), payload()]},
+                 {'siteEntry': [payload(TOKEN)]},
+                 {'siteEntry': [{}] * (probe.MAX_SITES + 1)})
+        for case in cases:
+            with self.subTest(case_type=type(case).__name__), self.assertRaises(probe.GscProbeError) as error:
+                probe.listed_permissions(case)
+            self.assertEqual(error.exception.code, 'invalid_response')
+            self.assertNotIn(TOKEN, str(error.exception))
+
+    def test_denied_domain_diagnostic_only_requests_list_and_fixed_prefix(self):
+        calls = []
+        def request(url, token, scheme):
+            calls.append((url, token, scheme))
+            if url == probe.LIST_URL:
+                return {'siteEntry': [{'siteUrl': webmaster_readonly.SITE, 'permissionLevel': 'siteOwner'}]}
+            if url == probe.PREFIX_URL:
+                return {'siteUrl': webmaster_readonly.SITE, 'permissionLevel': 'siteOwner'}
+            raise AssertionError('unexpected request')
+        self.assertEqual(probe.diagnose(TOKEN, request=request),
+                         ('ok', 'absent', 'siteOwner', 'siteOwner'))
+        self.assertEqual([call[0] for call in calls], [probe.LIST_URL, probe.PREFIX_URL])
+        self.assertTrue(all(call[1:] == (TOKEN, 'Bearer') for call in calls))
+        self.assertNotIn(TOKEN, probe.LIST_URL + probe.PREFIX_URL)
+        parsed = urllib.parse.urlsplit(probe.LIST_URL)
+        self.assertEqual((parsed.scheme, parsed.hostname, parsed.path),
+                         ('https', 'www.googleapis.com', '/webmasters/v3/sites'))
+        self.assertEqual(urllib.parse.parse_qs(parsed.query),
+                         {'fields': ['siteEntry(siteUrl,permissionLevel)']})
+
+    def test_http_errors_are_distinct_and_never_expose_provider_data(self):
+        def request(url, *_args):
+            if url == probe.LIST_URL:
+                return {'siteEntry': []}
+            raise webmaster_readonly.SnapshotError('HTTP 403')
+        self.assertEqual(probe.diagnose(TOKEN, request=request), ('ok', 'absent', 'absent', 'http_403'))
+        def invalid(url, *_args):
+            if url == probe.LIST_URL:
+                raise webmaster_readonly.SnapshotError('HTTP 404')
+            raise webmaster_readonly.SnapshotError(TOKEN)
+        result = probe.diagnose(TOKEN, request=invalid)
+        self.assertEqual(result, ('http_404', 'not_checked', 'not_checked', 'source_unavailable_or_invalid'))
+        self.assertNotIn(TOKEN, repr(result))
+
+    def test_rate_limit_stops_before_prefix_and_invalid_token_stops_all(self):
+        request = mock.Mock(side_effect=webmaster_readonly.SnapshotError('HTTP 429'))
+        self.assertEqual(probe.diagnose(TOKEN, request=request),
+                         ('rate_limited', 'not_checked', 'not_checked', 'not_checked'))
+        request.assert_called_once()
+        request.reset_mock()
+        with self.assertRaises(probe.GscProbeError):
+            probe.diagnose('bad', request=request)
+        request.assert_not_called()
+
+    def test_malformed_list_is_classified_without_returning_private_data(self):
+        def request(url, *_args):
+            if url == probe.LIST_URL:
+                return {'siteEntry': [payload(TOKEN)]}
+            return {'siteUrl': webmaster_readonly.SITE, 'permissionLevel': 'siteRestrictedUser'}
+        self.assertEqual(probe.diagnose(TOKEN, request=request),
+                         ('invalid_response', 'not_checked', 'not_checked', 'siteRestrictedUser'))
 
 
 class MainTests(unittest.TestCase):
@@ -187,13 +262,38 @@ class MainTests(unittest.TestCase):
 
     def test_all_exception_text_is_suppressed(self):
         for error in (Exception(TOKEN), probe.GscProbeError(TOKEN),
-                      probe.GscProbeError('property_or_api_unavailable')):
+                      probe.GscProbeError('http_403')):
             env, output, errors = branch_env(), io.StringIO(), io.StringIO()
             with self.subTest(error=type(error).__name__), contextlib.redirect_stdout(output), \
-                    contextlib.redirect_stderr(errors), mock.patch.object(probe, 'verify', side_effect=error):
+                    contextlib.redirect_stderr(errors), mock.patch.object(probe, 'verify', side_effect=error), \
+                    mock.patch.object(probe, 'diagnose', return_value=('ok', 'absent', 'absent', 'http_404')):
                 self.assertEqual(probe.main(['--branch-check'], env), 1)
             self.assertNotIn(TOKEN, output.getvalue() + errors.getvalue())
             self.assertIn('google_writes=0', errors.getvalue())
+
+    def test_denied_domain_emits_only_bounded_diagnostic_classes(self):
+        env, output, errors = branch_env(), io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors), \
+                mock.patch.object(probe, 'verify', side_effect=probe.GscProbeError('http_403')), \
+                mock.patch.object(probe, 'diagnose', return_value=('ok', 'absent', 'siteOwner', 'siteOwner')) as diag:
+            self.assertEqual(probe.main(['--branch-check'], env), 1)
+        diag.assert_called_once_with(TOKEN)
+        self.assertIn('domain_get=http_403; sites_list=ok; domain_list=absent; '
+                      'prefix_list=siteOwner; prefix_get=siteOwner; google_writes=0', output.getvalue())
+        self.assertIn('status=http_403; google_writes=0', errors.getvalue())
+        self.assertNotIn(TOKEN, output.getvalue() + errors.getvalue())
+
+    def test_untrusted_diagnostic_results_or_exceptions_are_never_logged(self):
+        for result in ((TOKEN, 'absent', 'absent', 'http_404'),
+                       ('ok', ['private'], 'absent', 'http_404'), None):
+            env, output, errors = branch_env(), io.StringIO(), io.StringIO()
+            with self.subTest(result_type=type(result).__name__), contextlib.redirect_stdout(output), \
+                    contextlib.redirect_stderr(errors), \
+                    mock.patch.object(probe, 'verify', side_effect=probe.GscProbeError('http_404')), \
+                    mock.patch.object(probe, 'diagnose', return_value=result):
+                self.assertEqual(probe.main(['--branch-check'], env), 1)
+            self.assertIn('status=unconfirmed; google_writes=0', errors.getvalue())
+            self.assertNotIn(TOKEN, output.getvalue() + errors.getvalue())
 
     def test_workflow_is_opt_in_branch_only_and_uses_readonly_scope(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-users-probe.yml').read_text(encoding='utf-8')
@@ -208,8 +308,10 @@ class MainTests(unittest.TestCase):
         self.assertIn('ref: ${{ github.workflow_sha }}', workflow)
         self.assertIn('create_credentials_file: false', workflow)
         self.assertIn('export_environment_variables: false', workflow)
-        self.assertNotIn('https://www.googleapis.com/auth/siteverification', workflow)
-        self.assertNotIn('https://www.googleapis.com/auth/webmasters\n', workflow)
+        read_job = workflow.split('      - name: Obtain a short-lived token for Search Console verification', 1)[1]\
+                           .split('      # Account-wide role inspection', 1)[0]
+        self.assertNotIn('https://www.googleapis.com/auth/siteverification', read_job)
+        self.assertNotIn('https://www.googleapis.com/auth/webmasters\n', read_job)
 
 
 if __name__ == '__main__':
