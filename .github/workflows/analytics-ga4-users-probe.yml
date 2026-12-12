@@ -22,6 +22,16 @@ on:
         type: boolean
         required: false
         default: false
+      register_gsc_domain:
+        description: 'Branch only: register the fixed already-owned domain if absent, with read-back'
+        type: boolean
+        required: false
+        default: false
+      confirm_gsc_domain:
+        description: 'Registration only: enter exactly sc-domain:scm-news.ru'
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -51,7 +61,8 @@ jobs:
       github.ref == format('refs/heads/arena/7898143a-{0}', github.event.repository.name) &&
       github.repository_id == '1102759388' &&
       github.repository_owner_id == '243865161' &&
-      inputs.test_existing_google_oauth != true
+      inputs.test_existing_google_oauth != true &&
+      inputs.register_gsc_domain != true
     permissions:
       contents: read
       id-token: write
@@ -163,6 +174,65 @@ jobs:
           GA4_ACCOUNT_WIF_ACCESS_TOKEN: ${{ steps.ga4_account_auth.outputs.access_token }}
         run: python3 scripts/analytics_ga4_account_wif_read.py --branch-check
 
+  # Explicitly dispatched registration, isolated from every read-only probe.
+  # The script makes at most one PUT per dispatch for this exact domain, only
+  # after two missing-list checks and an independent owner check. It sends no
+  # owner-update requests, never retries a PUT, and reads back without logging.
+  gsc_register_branch:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.run_attempt == '1' &&
+      github.ref == format('refs/heads/arena/7898143a-{0}', github.event.repository.name) &&
+      github.repository_id == '1102759388' && github.repository_owner_id == '243865161' &&
+      inputs.register_gsc_domain == true && inputs.confirm_gsc_domain == 'sc-domain:scm-news.ru' &&
+      inputs.test_existing_google_oauth != true && inputs.test_google != true &&
+      inputs.test_ga4_account != true && inputs.test_gsc != true
+    concurrency:
+      group: gsc-register-domain-1102759388
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the pinned workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate branch diagnostic context
+        run: python3 scripts/analytics_ga4_wif_read.py --check-branch-config
+      # Use separate tokens so neither token has both broad scopes.
+      - name: Obtain a short-lived token for the ownership check
+        id: verification_auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/siteverification
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Obtain a short-lived token for the single-domain registration
+        id: registration_auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/webmasters
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Register only the fixed already-owned missing domain
+        env:
+          SCM_GSC_REGISTER_DOMAIN: ${{ inputs.register_gsc_domain }}
+          SCM_GSC_REGISTER_CONFIRM: ${{ inputs.confirm_gsc_domain }}
+          GSC_REGISTER_WIF_ACCESS_TOKEN: ${{ steps.registration_auth.outputs.access_token }}
+          SITE_VERIFICATION_WIF_ACCESS_TOKEN: ${{ steps.verification_auth.outputs.access_token }}
+        run: python3 scripts/webmaster_google_wif_register.py --branch-register
+
   # One-off diagnostic, not enabled for main, scheduled runs or reruns.
   # The script refreshes existing grants and sends only bounded GETs to Google.
   # No credentials, raw responses, identities or Analytics data are logged.
@@ -172,7 +242,7 @@ jobs:
       github.ref == format('refs/heads/arena/7898143a-{0}', github.event.repository.name) &&
       github.repository_id == '1102759388' &&
       github.repository_owner_id == '243865161' &&
-      inputs.test_existing_google_oauth == true &&
+      inputs.test_existing_google_oauth == true && inputs.register_gsc_domain != true &&
       inputs.test_google != true && inputs.test_ga4_account != true && inputs.test_gsc != true
     permissions:
       contents: read
