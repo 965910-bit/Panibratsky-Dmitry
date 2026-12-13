@@ -49,6 +49,14 @@ def schedule_env(cron='17 6 * * *'):
             'SCM_WIF_SCHEDULES_ENABLED': 'true', 'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'true'}
 
 
+def verify_now_env(operation='ga4_privacy_test_now'):
+    return {**base_env(), 'GITHUB_EVENT_NAME': 'workflow_dispatch',
+            'SCM_WIF_MONITOR': monitors.VERIFY_NOW[operation],
+            'SCM_WIF_REQUESTED_OPERATION': operation, 'SCM_WIF_APPLY': 'true',
+            'SCM_WIF_EVENT_NAME': '', 'SCM_WIF_SCHEDULE_CRON': '',
+            'SCM_WIF_SCHEDULES_ENABLED': 'true', 'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'true'}
+
+
 def inspection_payload():
     return {'inspectionResult': {'indexStatusResult': {
         'coverageState': 'Submitted and indexed', 'verdict': 'PASS',
@@ -123,6 +131,45 @@ class TestContext(unittest.TestCase):
         values = preview_env('ga4_privacy')
         with self.assertRaises(monitors.MonitorError):
             monitors.check_context(values)
+
+    def test_owner_approved_live_tests_are_explicit_matching_and_one_day_only(self):
+        for operation, kind in monitors.VERIFY_NOW.items():
+            values = verify_now_env(operation)
+            with self.subTest(operation=operation):
+                self.assertEqual(monitors.check_context(values, today='2026-12-13'), ('verify_now', kind))
+                for day in ('2026-12-12', '2026-12-14', '2027-12-13'):
+                    with self.assertRaises(monitors.MonitorError):
+                        monitors.check_context(values, today=day)
+        for key, bad in (('SCM_WIF_APPLY', 'false'), ('SCM_WIF_EVENT_NAME', 'anything'),
+                         ('SCM_WIF_SCHEDULES_ENABLED', 'TRUE'), ('SCM_WIF_SCHEDULES_ENABLED', 'false'),
+                         ('SCM_WIF_SCHEDULE_CRON', '17 6 * * *'),
+                         ('SCM_WIF_REQUESTED_OPERATION', 'gsc_monitor_test_now'),
+                         ('SCM_WIF_REQUESTED_OPERATION', 'unknown'),
+                         ('GITHUB_RUN_ATTEMPT', '2'), ('GITHUB_REF_PROTECTED', 'false')):
+            values = verify_now_env(); values[key] = bad
+            with self.subTest(key=key, bad=bad), self.assertRaises(monitors.MonitorError):
+                monitors.check_context(values, today='2026-12-13')
+        values = verify_now_env('ga4_report_test_now')
+        values['SCM_PRIVATE_REPORTS_OWNER_CONFIRMED'] = 'false'
+        with self.assertRaises(monitors.MonitorError):
+            monitors.check_context(values, today='2026-12-13')
+
+    def test_live_tests_route_to_same_functions_as_schedules(self):
+        handlers = {'ga4_privacy_test_now': 'privacy_schedule', 'ga4_report_test_now': 'report_schedule',
+                    'gsc_monitor_test_now': 'gsc_monitor_schedule',
+                    'gsc_inspection_test_now': 'inspection_schedule'}
+        actual_check = monitors.check_context
+        for operation, handler in handlers.items():
+            values = verify_now_env(operation)
+            values.update(MONITOR_WIF_ACCESS_TOKEN=TOKEN, MONITOR_GITHUB_TOKEN='test-token')
+            with self.subTest(operation=operation), \
+                    mock.patch.object(monitors, 'check_context', side_effect=lambda e: actual_check(e, today='2026-12-13')), \
+                    mock.patch.object(monitors, handler, return_value=0) as called, \
+                    mock.patch.object(monitors, 'preview') as preview:
+                self.assertEqual(monitors.main([], values), 0)
+                called.assert_called_once()
+                preview.assert_not_called()
+                self.assertNotIn('MONITOR_WIF_ACCESS_TOKEN', values)
 
 
 class TestReadOnlySources(unittest.TestCase):
@@ -392,7 +439,7 @@ class TestWorkflow(unittest.TestCase):
 
     def test_four_scheduled_jobs_are_opt_in_scoped_and_run_preflight_first(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text()
-        self.assertEqual(workflow.count('    - cron:'), 4)
+        self.assertEqual(workflow.count('    - cron:'), 5)  # four real schedules plus the one-off read-only probe
         entries = (('scheduled_ga4_privacy', '17 6 * * *', 'analytics.readonly'),
                    ('scheduled_ga4_report', '53 11 * * 1', 'analytics.readonly'),
                    ('scheduled_gsc_monitor', '29 10 * * *', 'webmasters.readonly'),
@@ -421,6 +468,49 @@ class TestWorkflow(unittest.TestCase):
                     self.assertIn('TELEGRAM_REPORT_BOT_TOKEN', job)
                     self.assertIn('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED', job)
         self.assertIn('access_token_lifetime: 1500s', self.job(workflow, 'scheduled_gsc_inspection'))
+
+    def test_temporary_schedule_probe_is_read_only_and_expires_before_auth(self):
+        workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text()
+        job = self.job(workflow, 'scheduled_oidc_probe')
+        self.assertIn("github.event_name == 'schedule'", job)
+        self.assertIn("github.event.schedule == '" + monitors.ONE_OFF_SCHEDULE_PROBE + "'", job)
+        self.assertIn("vars.SCM_WIF_SCHEDULES_ENABLED == 'true'", job)
+        self.assertLess(job.index('--check-config'), job.index('id: auth'))
+        self.assertIn('webmasters.readonly', job)
+        self.assertNotIn('${{ secrets.', job)
+        self.assertNotIn('issues: write', job)
+        self.assertNotIn('TELEGRAM', job)
+        values = schedule_env()
+        values.update(SCM_WIF_MONITOR='schedule_oidc_probe',
+                      SCM_WIF_SCHEDULE_CRON=monitors.ONE_OFF_SCHEDULE_PROBE)
+        self.assertEqual(monitors.check_context(values, today='2026-12-13'),
+                         ('schedule_probe', 'schedule_oidc_probe'))
+        for key, bad in (('SCM_WIF_MONITOR', 'gsc_monitor'),
+                         ('SCM_WIF_SCHEDULES_ENABLED', 'false'),
+                         ('GITHUB_RUN_ATTEMPT', '2')):
+            changed = dict(values); changed[key] = bad
+            with self.subTest(key=key), self.assertRaises(monitors.MonitorError):
+                monitors.check_context(changed, today='2026-12-13')
+        with self.assertRaises(monitors.MonitorError):
+            monitors.check_context(values, today='2027-12-13')
+
+    def test_one_day_live_checks_require_explicit_operation_and_apply(self):
+        workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text()
+        entries = (('scheduled_ga4_privacy', 'ga4_privacy_test_now'),
+                   ('scheduled_ga4_report', 'ga4_report_test_now'),
+                   ('scheduled_gsc_monitor', 'gsc_monitor_test_now'),
+                   ('scheduled_gsc_inspection', 'gsc_inspection_test_now'))
+        for name, operation in entries:
+            job = self.job(workflow, name)
+            with self.subTest(name=name):
+                self.assertIn("github.event_name == 'workflow_dispatch'", job)
+                self.assertIn("inputs.operation == '" + operation + "'", job)
+                self.assertIn('inputs.apply == true && !inputs.event_name', job)
+                self.assertIn('SCM_WIF_REQUESTED_OPERATION: ${{ inputs.operation }}', job)
+                self.assertIn('SCM_WIF_APPLY: ${{ inputs.apply }}', job)
+                self.assertIn('SCM_WIF_EVENT_NAME: ${{ inputs.event_name }}', job)
+                self.assertLess(job.index('--check-config'), job.index('id: auth'))
+                self.assertNotIn('analytics.edit', job)
 
     def test_legacy_schedule_gate_is_complementary_and_manual_runs_remain_available(self):
         entries = (('analytics-ga4-form-privacy-monitor.yml', '17 6 * * *', 'analytics-ga4-configuration'),
