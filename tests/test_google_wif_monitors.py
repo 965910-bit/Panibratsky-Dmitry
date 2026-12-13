@@ -3,6 +3,7 @@ import contextlib
 import io
 import sys
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -191,9 +192,13 @@ class TestReadOnlySources(unittest.TestCase):
 
     def test_inspection_preview_classifies_errors_without_exposing_details(self):
         failures = (
-            (monitors.SnapshotError('Google HTTP 403: sensitive body'), 'inspection_http_403'),
-            (monitors.SnapshotError('Google HTTP 429: sensitive body'), 'inspection_http_429'),
-            (monitors.SnapshotError('Google HTTP 500: sensitive body'), 'inspection_request'),
+            (urllib.error.HTTPError('https://sensitive', 401, 'private', {}, None), 'inspection_http_401'),
+            (urllib.error.HTTPError('https://sensitive', 403, 'private', {}, None), 'inspection_http_403'),
+            (urllib.error.HTTPError('https://sensitive', 429, 'private', {}, None), 'inspection_http_429'),
+            (urllib.error.HTTPError('https://sensitive', 500, 'private', {}, None), 'inspection_request'),
+            (monitors.SnapshotError('HTTP 403'), 'inspection_http_403'),
+            (monitors.SnapshotError('HTTP 403: sensitive body'), 'inspection_request'),
+            (urllib.error.URLError('sensitive body'), 'inspection_network'),
             (TimeoutError('sensitive body'), 'inspection_timeout'),
             (RuntimeError('sensitive body'), 'inspection_unexpected'),
         )
@@ -239,7 +244,7 @@ class TestReadOnlySources(unittest.TestCase):
         call.assert_not_called()
 
     def test_preview_never_sends_or_updates_issues_and_logs_no_data(self):
-        cases = (('ga4_privacy', 'read_ga4_privacy', {'forms': True}),
+        cases = (('ga4_privacy', 'read_ga4_privacy', {'forms': True, 'search': False, 'outbound': False}),
                  ('ga4_report', 'read_ga4_report', {'observed': ['private-event']}),
                  ('gsc_monitor', 'read_gsc_sitemap', {'sitemap_health': 'healthy'}),
                  ('gsc_inspection', 'read_gsc_inspection', ([{'url': 'private-url'}], 51)))
@@ -254,6 +259,21 @@ class TestReadOnlySources(unittest.TestCase):
             self.assertIn('google_writes=0; indexing_requests=0', out.getvalue())
             self.assertIn('issue_writes=0; telegram_writes=0', out.getvalue())
             self.assertNotIn('private-', out.getvalue()); self.assertNotIn(TOKEN, out.getvalue())
+            if kind == 'ga4_privacy':
+                self.assertIn('forms=enabled; search=disabled; outbound=disabled', out.getvalue())
+            if kind == 'gsc_monitor':
+                self.assertIn('sitemap_health=healthy', out.getvalue())
+
+    def test_preview_refuses_unexpected_output_instead_of_logging_it(self):
+        for kind, method, value in (
+                ('ga4_privacy', 'read_ga4_privacy', {'forms': 'sensitive', 'search': True, 'outbound': False}),
+                ('gsc_monitor', 'read_gsc_sitemap', {'sitemap_health': 'sensitive'})):
+            out = io.StringIO()
+            with self.subTest(kind=kind), contextlib.redirect_stdout(out), \
+                    mock.patch.object(monitors, method, return_value=value), \
+                    self.assertRaises(monitors.MonitorError):
+                monitors.preview(kind, TOKEN)
+            self.assertNotIn('sensitive', out.getvalue())
 
 
 class TestScheduledDelivery(unittest.TestCase):

@@ -160,9 +160,11 @@ def _inspection_urls():
 
 def _inspection_error_category(exc):
     # Only print a fixed category, never raw exception text or API responses.
+    if isinstance(exc, urllib.error.HTTPError):
+        return f'http_{exc.code}' if exc.code in (401, 403, 429) else 'request'
     if isinstance(exc, SnapshotError):
         for status in (401, 403, 429):
-            if f'HTTP {status}:' in str(exc):
+            if str(exc) == f'HTTP {status}':
                 return f'http_{status}'
         return 'request'
     if isinstance(exc, TimeoutError):
@@ -196,12 +198,21 @@ def read_gsc_inspection(token, *, full, verify=gsc.verify, call=inspection.reque
 
 def preview(kind, token):
     """No Telegram or GitHub issue calls, regardless of the read result."""
+    detail = ''
     if kind == 'ga4_privacy':
-        read_ga4_privacy(token)
+        settings = read_ga4_privacy(token)
+        keys = ('forms', 'search', 'outbound')
+        if not isinstance(settings, dict) or any(type(settings.get(key)) is not bool for key in keys):
+            raise MonitorError('invalid_response')
+        detail = ''.join('; ' + key + '=' + ('enabled' if settings[key] else 'disabled') for key in keys)
     elif kind == 'ga4_report':
         read_ga4_report(token)
     elif kind == 'gsc_monitor':
-        read_gsc_sitemap(token)
+        result = read_gsc_sitemap(token)
+        health = result.get('sitemap_health') if isinstance(result, dict) else None
+        if health not in ('healthy', 'missing', 'error', 'pending', 'unknown'):
+            raise MonitorError('invalid_response')
+        detail = '; sitemap_health=' + health
     elif kind == 'gsc_inspection':
         rows, _ = read_gsc_inspection(token, full=False)
         if len(rows) != 1:
@@ -210,7 +221,7 @@ def preview(kind, token):
         raise MonitorError('invalid_inputs')
     print('::notice title=Google WIF monitor preview::kind=' + kind
           + '; read_confirmed=true; google_writes=0; indexing_requests=0; '
-            'issue_writes=0; telegram_writes=0')
+            'issue_writes=0; telegram_writes=0' + detail)
 
 
 def privacy_schedule(token, repo, run_id, github_token, *, read=read_ga4_privacy,
