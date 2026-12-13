@@ -30,6 +30,9 @@ UNVERIFIED_LASTMOD = frozenset({
     # The former business plan is now a concept; its prior date and a merge
     # commit date do not establish a verified editorial revision date.
     'business-plan.html',
+    # Link-label changes do not establish a verified content revision date;
+    # omitting these dates also avoids synthetic PR merge timestamps.
+    'about.html', 'analytics.html', 'library.html', 'projects.html',
 })
 # These directives are checked locally; HTTP X-Robots-Tag and other agents require live inspection.
 ROBOTS_NAMES = {'robots', 'googlebot', 'googlebot-news', 'bingbot', 'yandex', 'yandexbot', 'slurp'}

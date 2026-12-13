@@ -91,7 +91,7 @@ class SitemapValidationTests(unittest.TestCase):
             git.assert_not_called()
         result = sitemap.subprocess.CompletedProcess(['git'], 0, stdout='2026-03-04\n')
         with patch.object(sitemap.subprocess, 'run', return_value=result):
-            self.assertEqual(sitemap.page_lastmod(self.root / 'about.html', self.root), '2026-03-04')
+            self.assertEqual(sitemap.page_lastmod(self.root / 'contact.html', self.root), '2026-03-04')
 
     def test_lastmod_falls_back_silently_when_git_is_absent(self):
         self.assertIsNone(sitemap.page_lastmod('/tmp', repo='/tmp/definitely-not-a-repo'))
