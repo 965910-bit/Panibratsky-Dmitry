@@ -308,13 +308,13 @@ class MainTests(unittest.TestCase):
         self.assertIn('ref: ${{ github.workflow_sha }}', workflow)
         self.assertIn('create_credentials_file: false', workflow)
         self.assertIn('export_environment_variables: false', workflow)
-        # The approved registration path is a separate, mutually exclusive
-        # job; the diagnostic job itself remains strictly read-only for GSC.
-        branch_job = workflow.split('  wif_branch_probe:', 1)[1].split('  # Explicitly dispatched registration', 1)[0]
-        self.assertIn('inputs.register_gsc_domain != true', branch_job)
-        self.assertNotIn('webmaster_google_wif_register.py', branch_job)
-        self.assertNotIn('https://www.googleapis.com/auth/siteverification', branch_job)
-        self.assertNotIn('https://www.googleapis.com/auth/webmasters\n', branch_job)
+        # The diagnostic workflow must not publish or authorize the separately
+        # considered registration path without explicit approval.
+        self.assertNotIn('register_gsc_domain:', workflow)
+        self.assertNotIn('gsc_register_branch:', workflow)
+        self.assertNotIn('webmaster_google_wif_register.py', workflow)
+        self.assertNotIn('https://www.googleapis.com/auth/siteverification', workflow)
+        self.assertNotIn('https://www.googleapis.com/auth/webmasters\n', workflow)
 
 
 if __name__ == '__main__':
