@@ -106,16 +106,22 @@ class ReportWorkflowActivationTests(unittest.TestCase):
                     network.assert_not_called()
 
     def test_provider_actions_keep_private_gates_and_enable_authorized_automation(self):
-        for filename in ('webmaster-after-pages.yml', 'yandex-recrawl.yml', 'yandex-permissions-audit.yml'):
+        # The owner explicitly enabled Yandex recrawl; a bound private recipient
+        # is still required. A nonempty opt-out continues to disable it.
+        for filename in ('webmaster-after-pages.yml', 'yandex-recrawl.yml'):
             with self.subTest(workflow=filename):
                 workflow = (WORKFLOWS / filename).read_text(encoding='utf-8')
+                self.assertIn("SCM_YANDEX_RECRAWL_AUTHORIZED: 'true'", workflow)
+                self.assertIn("vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED || 'true'", workflow)
                 self.assertIn('PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}', workflow)
-                self.assertIn('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}', workflow)
-                self.assertNotIn("vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED || 'true'", workflow)
+        audit = (WORKFLOWS / 'yandex-permissions-audit.yml').read_text(encoding='utf-8')
+        self.assertIn('PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}', audit)
+        self.assertIn('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}', audit)
+        self.assertNotIn("vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED || 'true'", audit)
         self.assertIn("SCM_WEBMASTER_AUTOMATION: '1'",
                       (WORKFLOWS / 'webmaster-after-pages.yml').read_text(encoding='utf-8'))
         self.assertIn("default: 'false'", (WORKFLOWS / 'yandex-recrawl.yml').read_text(encoding='utf-8'))
-        self.assertIn('default: false', (WORKFLOWS / 'yandex-permissions-audit.yml').read_text(encoding='utf-8'))
+        self.assertIn('default: false', audit)
 
     def test_report_consent_and_even_existing_writer_flag_do_not_alone_permit_writes(self):
         base = {'GITHUB_REPOSITORY_ID': '1102759388', 'GITHUB_REF': 'refs/heads/main',

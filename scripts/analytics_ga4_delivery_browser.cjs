@@ -1,15 +1,21 @@
 'use strict';
-// A single explicitly named synthetic non-key event; no real goal clicks or form data.
+// Explicitly named synthetic non-key events; no real goal clicks or form data.
 const {chromium}=require('playwright-core');
-function isTestEvent(request) {
+const MEASUREMENT='G-DM41FJYWX0';
+const EVENTS={ga4_delivery_test:'scm_delivery_test',ga4_standard_delivery_test:'scm_delivery_standard_test'};
+function isTestEvent(request,eventName=EVENTS.ga4_delivery_test) {
  const url=new URL(request.url());
- if(!(['www.google-analytics.com','region1.google-analytics.com','www.google.com','region1.google.com'].includes(url.hostname)) || url.pathname!=='/g/collect') return false;
+ if(!Object.values(EVENTS).includes(eventName) || url.searchParams.get('tid')!==MEASUREMENT ||
+    !(['www.google-analytics.com','region1.google-analytics.com','www.google.com','region1.google.com'].includes(url.hostname)) || url.pathname!=='/g/collect') return false;
  const payload=url.searchParams.toString()+'\n'+(request.postData()||'');
- return /(?:^|[&\n])en=scm_delivery_test(?:&|\n|$)/.test(payload);
+ return payload.split(/[&\n]/).some(field=>field==='en='+eventName);
 }
-module.exports={isTestEvent};
+module.exports={isTestEvent,EVENTS};
 if(require.main===module)(async()=>{
  if(process.env.GITHUB_EVENT_NAME!=='workflow_dispatch'||process.env.GITHUB_REF!=='refs/heads/main'||process.env.GITHUB_REPOSITORY_ID!=='1102759388')throw Error('blocked');
+ const operation=process.env.SCM_GA4_OPERATION||'ga4_delivery_test';
+ if(!Object.hasOwn(EVENTS,operation))throw Error('invalid operation');
+ const eventName=EVENTS[operation], debug=operation==='ga4_delivery_test';
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  let collect=false, testEventCollect=false;
  try{
@@ -24,16 +30,19 @@ if(require.main===module)(async()=>{
    const u=new URL(response.url());
    if ((['www.google-analytics.com','region1.google-analytics.com','www.google.com','region1.google.com'].includes(u.hostname)) && u.pathname==='/g/collect' && response.status()>=200 && response.status()<300){
     collect=true;
-    if(isTestEvent(response.request()))testEventCollect=true;
+    if(isTestEvent(response.request(),eventName))testEventCollect=true;
    }
   });
   await page.goto('https://scm-news.ru/',{waitUntil:'domcontentloaded',timeout:45000});
   await page.locator('[data-choice="yes"]').click();
   await page.waitForFunction(()=>typeof window.gtag==='function',{timeout:20000});
-  // Debug marker is fixed; the event is not configured as a GA key event.
-  await page.evaluate(()=>window.gtag('event','scm_delivery_test',{debug_mode:true}));
+  // Separate names make the debug and ordinary-path tests distinguishable.
+  await page.evaluate(({name,debugMode})=>{
+   if(debugMode) window.gtag('event',name,{debug_mode:true});
+   else window.gtag('event',name);
+  },{name:eventName,debugMode:debug});
   await page.waitForTimeout(12000);
-  console.log('::notice title=GA4 browser::test_queued=true; collect_http_success_observed='+collect+'; test_event_http_success_observed='+testEventCollect+'; yandex_blocked=true; no_goal_clicked');
+  console.log('::notice title=GA4 browser::test_queued=true; collect_http_success_observed='+collect+'; test_event_http_success_observed='+testEventCollect+'; expected_stream_only=true; debug_mode='+debug+'; yandex_blocked=true; no_goal_clicked');
   if(!testEventCollect) throw Error('synthetic event delivery not confirmed');
  } finally {await browser.close();}
 })().catch(()=>{console.error('::error title=GA4 browser::browser_test_failed_or_uncertain; do_not_retry_blindly');process.exitCode=1;});

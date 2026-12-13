@@ -2,6 +2,12 @@ name: Yandex sitemap reconciliation
 
 on:
   workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Submit only if the exact sitemap is absent (false = read-only)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -22,8 +28,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Verify production and add missing sitemap
+      - name: Verify production and reconcile or read the exact sitemap
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          YANDEX_SITEMAP_APPLY: ${{ inputs.apply }}
           SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
         run: python scripts/webmaster_yandex_sitemap_once.py

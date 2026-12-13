@@ -125,6 +125,25 @@ class Tests(unittest.TestCase):
             run.assert_not_called()
             self.assertNotIn('secret',str(output.call_args_list))
 
+    def test_explicit_yandex_authorization_still_requires_bound_private_preflight(self):
+        env={**self.private_env(), 'SCM_YANDEX_RECRAWL_AUTHORIZED':'true', 'SCM_WEBMASTER_GOOGLE_WIF':'true'}
+        with mock.patch.dict('os.environ',env,clear=True), \
+                mock.patch.object(w.telegram_report,'preflight_sensitive',side_effect=RuntimeError('secret')) as private, \
+                mock.patch.object(w.telegram_report,'preflight_existing_provider_action') as old, \
+                mock.patch.object(w,'run') as run, mock.patch('builtins.print') as output:
+            self.assertEqual(w.main(),1)
+            private.assert_called_once(); old.assert_not_called(); run.assert_not_called()
+            self.assertNotIn('secret',str(output.call_args_list))
+
+    def test_yandex_authorization_cannot_enable_legacy_google_writer(self):
+        env={**self.private_env(), 'SCM_YANDEX_RECRAWL_AUTHORIZED':'true'}
+        with mock.patch.dict('os.environ',env,clear=True), \
+                mock.patch.object(w.telegram_report,'preflight_sensitive') as private, \
+                mock.patch.object(w.telegram_report,'preflight_existing_provider_action',side_effect=RuntimeError()), \
+                mock.patch.object(w,'run') as run, mock.patch('builtins.print'):
+            self.assertEqual(w.main(),1)
+            private.assert_not_called(); run.assert_not_called()
+
     def test_provider_results_and_receipts_go_to_private_chat_not_log(self):
         task='c7fe80c0-36e3-11e6-8b2d-df96aa592c0a'
         result={'sources':{'google':{'status':'ok','result':{}},

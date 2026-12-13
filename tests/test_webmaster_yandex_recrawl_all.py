@@ -98,6 +98,15 @@ class PrivateWorkflowTests(unittest.TestCase):
             run.assert_not_called()
             self.assertNotIn('secret-token', err.getvalue())
 
+    def test_explicit_recrawl_authorization_keeps_private_preflight(self):
+        env={**self.ENV,'SCM_YANDEX_RECRAWL_AUTHORIZED':'true'}
+        with mock.patch.dict(os.environ,env,clear=True), \
+                mock.patch.object(r.telegram_report,'preflight_sensitive',side_effect=RuntimeError('secret')) as private, \
+                mock.patch.object(r.telegram_report,'preflight_existing_provider_action') as old, \
+                mock.patch.object(r,'run') as run, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(r.main(['--apply']),1)
+        private.assert_called_once(); old.assert_not_called(); run.assert_not_called()
+
     def test_fifty_url_report_is_split_and_delivered_only_to_fake_private_chat(self):
         token, chat = '12345:EXAMPLE_token', '123456789'
         sent = []
