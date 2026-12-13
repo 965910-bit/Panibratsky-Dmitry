@@ -18,29 +18,40 @@ import webmaster_google_wif_read as gsc
 from webmaster_readonly import DOMAIN_PROPERTY
 
 
+SCHEDULE_CRON = '0 0 * * 0'
+
+
 class DemandError(Exception):
     """A fixed failure without private content."""
 
 
 def check_context(env):
-    """Only a new, explicitly approved manual run on protected main is valid."""
+    """Only an explicit manual run or the selected weekly schedule is valid."""
     repo = env.get('GITHUB_REPOSITORY', '')
     if not isinstance(repo, str) or not wif.REPO_PATTERN.fullmatch(repo):
         raise DemandError('context_rejected')
     expected = {
         'GITHUB_ACTIONS': 'true',
-        'GITHUB_EVENT_NAME': 'workflow_dispatch',
         'GITHUB_REF': 'refs/heads/main',
         'GITHUB_REF_PROTECTED': 'true',
         'GITHUB_REPOSITORY_ID': wif.REPOSITORY_ID,
         'GITHUB_REPOSITORY_OWNER_ID': wif.OWNER_ID,
         'GITHUB_WORKFLOW_REF': repo + '/' + wif.MAIN_WORKFLOW + '@refs/heads/main',
         'GITHUB_RUN_ATTEMPT': '1',
-        'SCM_WIF_DEMAND_OPERATION': 'gsc_demand_report',
-        'SCM_WIF_DEMAND_APPLY': 'true',
         'SCM_WIF_DEMAND_EVENT_NAME': '',
     }
     if any(env.get(name) != value for name, value in expected.items()):
+        raise DemandError('context_rejected')
+    event = env.get('GITHUB_EVENT_NAME')
+    if event == 'workflow_dispatch':
+        if (env.get('SCM_WIF_DEMAND_OPERATION') != 'gsc_demand_report'
+                or env.get('SCM_WIF_DEMAND_APPLY') != 'true'):
+            raise DemandError('context_rejected')
+    elif event == 'schedule':
+        if (env.get('SCM_WIF_DEMAND_SCHEDULE_CRON') != SCHEDULE_CRON
+                or env.get('SCM_WIF_SCHEDULES_ENABLED') != 'true'):
+            raise DemandError('context_rejected')
+    else:
         raise DemandError('context_rejected')
     sha = env.get('GITHUB_SHA', '')
     if (not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha)

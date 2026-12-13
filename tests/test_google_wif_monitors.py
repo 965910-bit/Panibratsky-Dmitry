@@ -491,9 +491,9 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("- cron: '0 0 * * 0'", weekly)
         self.assertNotIn('gsc_demand_preview', weekly)
 
-    def test_four_scheduled_jobs_are_opt_in_scoped_and_run_preflight_first(self):
+    def test_existing_scheduled_jobs_are_opt_in_scoped_and_run_preflight_first(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text()
-        self.assertEqual(workflow.count('    - cron:'), 4)
+        self.assertEqual(workflow.count('    - cron:'), 5)
         entries = (('scheduled_ga4_privacy', '17 6 * * *', 'analytics.readonly'),
                    ('scheduled_ga4_report', '53 11 * * 1', 'analytics.readonly'),
                    ('scheduled_gsc_monitor', '29 10 * * *', 'webmasters.readonly'),
