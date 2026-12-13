@@ -37,8 +37,29 @@ test('five useful examples are real catalogue templates available in static HTML
     assert.equal(template, item.template);
   }
   assert.doesNotMatch(examples, /<script|<noscript|\bhidden\b/i);
+  assert.match(examples, /20 × 7 \+ 60 = 200/);
+  assert.match(examples, /это не размер заказа/);
   assert.match(html, /<noscript><p>Пять примеров выше доступны без JavaScript/);
   assert.match(html, /<link rel="canonical" href="https:\/\/scm-news\.ru\/prompts\.html">/);
+});
+test('reviewed examples contain specific inputs, checks and limits', () => {
+  const ids = [1, 2, 3, 4, 5, 47, 126, 154, 202, 319, 320, 337, 372, 661];
+  const reviewed = ids.map(id => prompts.find(item => item.id === id));
+  assert.ok(reviewed.every(Boolean), 'reviewed prompts must retain their stable IDs');
+  assert.equal(new Set(reviewed.map(item => item.template)).size, ids.length);
+  for (const item of reviewed) {
+    assert.doesNotMatch(item.name, /^Промпт_\d+_/);
+    assert.match(item.template, /\[[^\]]+\]/);
+    assert.match(item.template, /не выдумывай/i);
+    assert.match(item.template, /провер/i);
+    assert.match(item.data, /без персональных данных и коммерческой тайны/i);
+    assert.notEqual(item.example, 'Вход: описание ситуации → Выход: структурированный результат');
+  }
+  const byId = id => prompts.find(item => item.id === id);
+  assert.equal(byId(319).output_format, 'json');
+  assert.match(byId(320).template, /Уровень сервиса цикла не равен/);
+  assert.match(byId(372).template, /При нулевой сумме факта проценты не определены/);
+  assert.match(byId(661).template, /Порог не определяет размер заказа/);
 });
 test('load, filter, paginate and open a prompt', async () => {
   const { ctx, els } = environment(async () => ({ ok: true, json: async () => prompts }));
@@ -55,6 +76,10 @@ test('search finds generated names, categories, tasks and numeric IDs with norma
     ['ABC XYZ', 2],
     ['транспортная логистика', 3],
     ['провести аудит scm процессов', 1],
+    ['точка заказа и позиция запаса', 661],
+    ['страховой запас при постоянном сроке поставки', 320],
+    ['ротация партий по FIFO и FEFO', 319],
+    ['оценка прогноза спроса', 372],
     ['3035', 3035],
   ]) {
     els.promptSearch.value = query;
@@ -63,6 +88,16 @@ test('search finds generated names, categories, tasks and numeric IDs with norma
   }
   els.filterTier.value = 'L4'; els.promptSearch.value = prompts[0].name;
   await ctx.filterPrompts(); assert.equal(els.promptTbody.innerHTML, '');
+});
+test('reviewed reorder-point prompt opens with its safety caveat', async () => {
+  const { ctx, els } = environment(async () => ({ ok: true, json: async () => prompts }));
+  els.promptSearch.value = 'точка заказа и позиция запаса';
+  await ctx.filterPrompts();
+  assert.match(els.promptTbody.innerHTML, /id="prompt-661"/);
+  await ctx.openPrompt(661);
+  assert.match(els.promptModalContent.innerHTML, /Точка заказа и позиция запаса/);
+  assert.match(els.promptModalContent.innerHTML, /Порог не определяет размер заказа/);
+  assert.match(els.promptModalContent.innerHTML, /без персональных данных и коммерческой тайны/);
 });
 test('failed fetch retains preview, exposes retry, and successful retry clears error', async () => {
   let calls = 0;

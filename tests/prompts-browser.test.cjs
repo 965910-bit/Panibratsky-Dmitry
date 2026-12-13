@@ -54,6 +54,7 @@ test('Prompt Hub works without JavaScript and recovers a failed catalogue load',
           assert.ok((await example.locator('blockquote').innerText()).length > 100);
         }
         assert.equal(await page.locator('noscript').count(), 1);
+        assert.match(await page.locator('.prompt-examples-intro').first().innerText(), /20 × 7 \+ 60 = 200/);
         assert.equal(catalogueRequests, before, 'no catalogue request is needed for static examples');
         const size = await page.evaluate(() => ({page:document.documentElement.scrollWidth, viewport:document.documentElement.clientWidth}));
         assert.ok(size.page <= size.viewport + 1, `page overflows at ${width}px: ${JSON.stringify(size)}`);
@@ -87,6 +88,12 @@ test('Prompt Hub works without JavaScript and recovers a failed catalogue load',
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('#promptModal').getAttribute('aria-hidden'), 'true');
       assert.equal(await page.locator('#prompt-6 .prompt-open').evaluate(node => node === document.activeElement), true);
+      await search.fill('точка заказа и позиция запаса');
+      await page.locator('#prompt-661').waitFor();
+      await page.locator('#prompt-661 .prompt-open').click();
+      assert.match(await page.locator('#promptModalContent').innerText(), /Порог не определяет размер заказа/);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('#prompt-661 .prompt-open').evaluate(node => node === document.activeElement), true);
       await search.fill('3035');
       await page.locator('#prompt-3035').waitFor();
       await search.fill('ABC XYZ');
