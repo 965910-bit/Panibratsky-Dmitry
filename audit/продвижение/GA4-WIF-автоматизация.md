@@ -23,6 +23,8 @@ gh workflow run analytics-ga4-wif.yml --ref main -f operation=gsc_check -f apply
 
 `main` должна оставаться защищённой; изменения workflow и вызываемых им скриптов следует проверять в PR. `attributeCondition` проверенного provider уже сужено до защищённой `main`; это не меняет остальные IAM-назначения и наследуемые права. При будущих изменениях доверия перепроверяйте provider и результаты запуска. Подготовленный `scripts/bootstrap_ga4_wif.py` содержит также операции создания ресурсов, включения API и изменения IAM; **не запускайте его вслепую**. Старые расписания и OAuth workflows автоматически на WIF не переводятся.
 
+После отдельного согласованного изменения provider операция `bigary5k7hmamehiqkdl4aq000000000` завершилась без ошибки; предоставленный владельцем `providers.get` подтвердил `ACTIVE`, ожидаемые issuer/mapping и точное ограничение `workflow_dispatch` или `schedule` только для этого workflow в защищённой `main`. Повторные ручные read-only проверки [GA4](https://github.com/965910-bit/Panibratsky-Dmitry/actions/runs/49086891902) и [GSC](https://github.com/965910-bit/Panibratsky-Dmitry/actions/runs/49086891931) прошли без записей Google. Настоящий запуск по `schedule` и доставка ещё не проверялись. GET одного provider не исключает другие IAM-пути.
+
 ## Мониторинг и переключение расписаний
 
 Четыре ручные операции `ga4_privacy_preview`, `ga4_report_preview`, `gsc_monitor_preview` и `gsc_inspection_preview` с `apply=false` и пустым `event_name` проверены из защищённой `main`. Они читают фиксированный ресурс; preview инспекции ограничен одним URL. Отчёты в Telegram и изменения GitHub issues при preview не выполняются, Google и индексация не изменяются. Проверка карты не подтверждает индексацию, а preview не проверяют доставку.
