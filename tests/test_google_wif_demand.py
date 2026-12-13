@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -183,22 +184,44 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("steps.message.outcome == 'success'", google_doc)
         self.assertIn("(steps.yandex.outcome != 'success' || steps.yandex_document.outcome == 'success')", google_doc)
 
-    def test_weekly_schedules_have_complementary_gates_and_a_shared_lock(self):
+    def test_only_wif_is_scheduled_while_legacy_is_manual_and_uses_shared_lock(self):
         weekly = (ROOT / '.github/workflows/weekly-demand.yml').read_text(encoding='utf-8')
         wif = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text(encoding='utf-8')
         job = self.job(wif, 'gsc_demand_report')
-        for text in (weekly, wif):
-            self.assertIn("- cron: '0 0 * * 0'", text)
+        triggers = weekly.split('\non:\n', 1)[1].split('\npermissions:', 1)[0]
+        self.assertEqual(re.findall(r'^  ([a-z_]+):', triggers, flags=re.MULTILINE), ['workflow_dispatch'])
+        self.assertIn("github.event_name == 'workflow_dispatch'", weekly)
+        self.assertNotIn('SCM_WIF_SCHEDULES_ENABLED', weekly)
+        self.assertEqual(wif.count("    - cron: '0 0 * * 0'"), 1)
+        self.assertIn("github.event_name == 'schedule'", job)
+        self.assertIn("github.event.schedule == '0 0 * * 0'", job)
+        self.assertIn("vars.SCM_WIF_SCHEDULES_ENABLED == 'true'", job)
+        self.assertIn("github.event_name == 'workflow_dispatch'", job)
+        for text in (weekly, job):
             self.assertIn('group: weekly-demand', text)
             self.assertIn('cancel-in-progress: false', text)
-        self.assertIn("(github.event_name != 'schedule' || vars.SCM_WIF_SCHEDULES_ENABLED == '')", weekly)
-        self.assertIn("vars.SCM_WIF_SCHEDULES_ENABLED == 'true'", job)
-        self.assertIn('workflow_dispatch:', weekly)  # legacy manual recovery remains possible
-        self.assertIn('gsc_demand_report', wif)      # manual WIF remains possible
-        for value, old, new in (('', True, False), ('true', False, True),
-                                ('false', False, False), ('other', False, False)):
-            self.assertEqual((value == '', value == 'true'), (old, new))
-            self.assertFalse(old and new)
+
+    def test_other_wif_jobs_cannot_be_selected_by_weekly_schedule(self):
+        workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text(encoding='utf-8')
+        jobs = workflow.split('\njobs:\n', 1)[1]
+        names = re.findall(r'^  ([a-z][a-z0-9_]*):\n', jobs, flags=re.MULTILINE)
+        self.assertIn('gsc_demand_report', names)
+        self.assertGreater(len(names), 1)
+        for name in names:
+            if name == 'gsc_demand_report':
+                continue
+            with self.subTest(job=name):
+                job = self.job(workflow, name)
+                condition = job.split('    if: >-\n', 1)[1]
+                condition = re.split(r'\n    [a-z_-]+:', condition, maxsplit=1)[0]
+                if "github.event_name == 'schedule'" in condition:
+                    match = re.search(r"github\.event_name == 'schedule' &&\s*"
+                                      r"github\.event\.schedule == '([^']+)'", condition)
+                    self.assertIsNotNone(match)
+                    self.assertNotEqual(match.group(1), demand.SCHEDULE_CRON)
+                    self.assertEqual(condition.count('github.event.schedule'), 1)
+                else:
+                    self.assertIn("github.event_name == 'workflow_dispatch' &&", condition)
 
 
 if __name__ == '__main__':
