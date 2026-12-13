@@ -48,6 +48,8 @@ jobs:
           PYLOG
             exit "$result"
           fi
+      - name: Prompt Hub browser and no-JavaScript regression
+        run: CHROME_PATH="$(command -v google-chrome)" node --test tests/prompts-browser.test.cjs
       - run: cmp node_modules/chart.js/dist/chart.umd.js js/vendor/chart.umd-4.6.1.js && cmp node_modules/chart.js/LICENSE.md js/vendor/chartjs-LICENSE.md
       - run: cmp node_modules/leaflet/dist/leaflet.js js/vendor/leaflet-1.9.4/leaflet.js && cmp node_modules/leaflet/dist/leaflet.js.map js/vendor/leaflet-1.9.4/leaflet.js.map && cmp node_modules/leaflet/dist/leaflet.css js/vendor/leaflet-1.9.4/leaflet.css && cmp node_modules/leaflet/LICENSE js/vendor/leaflet-1.9.4/LICENSE && diff -rq node_modules/leaflet/dist/images js/vendor/leaflet-1.9.4/images
       - run: python -m pip install --require-hashes -r telegram-review/requirements-visuals.lock -r requirements/news.lock

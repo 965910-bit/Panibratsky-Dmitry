@@ -26,5 +26,40 @@ class LiveHTTPDiagnosticTests(unittest.TestCase):
         self.assertEqual(http.safe_location('https://external.example/path'), 'other origin')
         self.assertEqual(http.safe_location('/somewhere'), '/somewhere')
 
+    def test_fixed_get_and_head_googlebot_user_agent_inspect_only_safe_flags(self):
+        calls = []
+        def fetch(url, *, method, googlebot):
+            calls.append((url, method, googlebot))
+            if url.startswith('http:'):
+                return 301, {'Location':'https://scm-news.ru/business-plan.html'}
+            return 200, {'X-Robots-Tag':'googlebot: noindex',
+                         'Link':'<https://private.example/secret>; rel="canonical"',
+                         'Set-Cookie':'do-not-output'}
+        result = http.page_probe(fetch)
+        self.assertEqual(len(calls), len(http.PAGE_URLS) * 2)
+        self.assertEqual({u for u, _, _ in calls}, set(http.PAGE_URLS.values()))
+        self.assertEqual({method for _, method, _ in calls}, {'GET', 'HEAD'})
+        self.assertTrue(all(googlebot for _, _, googlebot in calls))
+        self.assertEqual(result['http_business_plan_get']['location'], 'https://scm-news.ru/business-plan.html')
+        self.assertTrue(result['https_prompts_get']['x_robots_noindex'])
+        self.assertTrue(result['https_prompts_head']['http_canonical_present'])
+        self.assertNotIn('private', str(result))
+        self.assertNotIn('do-not-output', str(result))
+
+    def test_page_probe_masks_errors_and_supports_repeated_headers(self):
+        from email.message import Message
+        headers = Message()
+        headers.add_header('X-Robots-Tag', 'index')
+        headers.add_header('X-Robots-Tag', 'googlebot: noindex')
+        headers.add_header('Link', '<https://scm-news.ru/>; rel="alternate"')
+        def fetch(url, *, method, googlebot):
+            if method == 'HEAD': raise urllib.error.URLError('private details')
+            return 200, headers
+        result = http.page_probe(fetch)
+        self.assertTrue(result['https_prompts_get']['x_robots_noindex'])
+        self.assertFalse(result['https_prompts_get']['http_canonical_present'])
+        self.assertEqual(result['https_prompts_head'], {'error':'network'})
+        self.assertNotIn('private details', str(result))
+
 
 if __name__ == '__main__': unittest.main()
