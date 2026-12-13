@@ -61,6 +61,22 @@ class LiveHTTPDiagnosticTests(unittest.TestCase):
             self.assertEqual(request.get_header('User-agent'), http.GOOGLEBOT_UA)
         with self.assertRaises(ValueError): http.fetch(http.PAGE_URLS['https_prompts'], method='POST')
 
+    def test_main_keeps_all_page_results_within_actions_annotation_limit(self):
+        import contextlib
+        import io
+        import json
+        base = {label: {'status': 200} for label in http.URLS}
+        pages = {label + '_' + method: {'status': 200} for label in http.PAGE_URLS for method in ('get', 'head')}
+        output = io.StringIO()
+        with mock.patch.object(http, 'probe', return_value=base), mock.patch.object(http, 'page_probe', return_value=pages), contextlib.redirect_stdout(output):
+            self.assertEqual(http.main(), 0)
+        notices = [line for line in output.getvalue().splitlines() if line.startswith('::notice')]
+        self.assertLessEqual(len(notices), 10)
+        combined = [line for line in notices if line.startswith('::notice title=HTTP pages with simulated Googlebot::')]
+        self.assertEqual(len(combined), 1)
+        self.assertEqual(json.loads(combined[0].split('::', 2)[2]), pages)
+        self.assertIn('not verified Googlebot', output.getvalue())
+
     def test_page_probe_masks_errors_and_supports_repeated_headers(self):
         from email.message import Message
         headers = Message()

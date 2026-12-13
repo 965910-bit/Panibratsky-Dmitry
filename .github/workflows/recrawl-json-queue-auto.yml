@@ -25,7 +25,13 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Honor the deployment notification policy
+        id: deployment_policy
+        env:
+          DEPLOYED_SHA: ${{ github.sha }}
+        run: python scripts/deployment_notification_policy.py
       - name: Enqueue changed HTML pages
+        if: steps.deployment_policy.outputs.notify == 'true'
         run: |
           python - <<'PY'
           import subprocess, sys
@@ -47,6 +53,7 @@ jobs:
           print(f'Enqueued {len(urls)} URL(s) at {rev[:7]}')
           PY
       - name: Commit updated queue
+        if: steps.deployment_policy.outputs.notify == 'true'
         run: |
           if [ -n "$(git status --porcelain audit/продвижение/recrawl-queue.json)" ]; then
             git config user.name "github-actions[bot]"

@@ -118,8 +118,10 @@ def main():
     for label, row in result.items():
         # Fixed labels, status, host-only redirects and response headers; no cookies.
         print('::notice title=HTTP ' + label + '::' + json.dumps(row, ensure_ascii=True).replace('%', '%25'))
-    for label, row in page_probe().items():
-        print('::notice title=HTTP page ' + label + '::' + json.dumps(row, ensure_ascii=True).replace('%', '%25'))
+    # Actions retains at most ten annotations per step. Keep all ten page
+    # results together so the final three fixed URLs are not silently dropped.
+    pages = json.dumps(page_probe(), ensure_ascii=True).replace('%', '%25')
+    print('::notice title=HTTP pages with simulated Googlebot::' + pages)
     print('Read-only fixed URLs only; simulated Googlebot UA is not verified Googlebot or live URL Inspection.')
     return 0
 
