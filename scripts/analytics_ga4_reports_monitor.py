@@ -3,7 +3,7 @@
 import os
 import sys
 import telegram_report
-from analytics_ga4_reports_diagnostic import GOALS, inspect, private_summary
+from analytics_ga4_reports_diagnostic import REPORT_GOALS, inspect, private_summary
 
 FAILURE = ('Не удалось проверить отчёты GA4. Причина не установлена; '
            'данные отсутствуют или недоступны. Настройки GA4 не изменялись.')
@@ -13,7 +13,7 @@ def monitor(admin, report, *, read=inspect):
     try:
         result = read(admin, report)
         if (not isinstance(result, dict) or not isinstance(result.get('observed'), list)
-                or any(name not in GOALS for name in result['observed'])
+                or any(name not in REPORT_GOALS for name in result['observed'])
                 or any(type(result.get(key)) is not bool for key in ('page_view_observed', 'thresholded', 'sampled'))):
             raise ValueError('invalid report')
         return 'success', result

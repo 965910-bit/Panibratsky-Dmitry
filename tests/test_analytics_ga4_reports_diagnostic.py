@@ -23,6 +23,36 @@ class Tests(unittest.TestCase):
     def test_absence_is_not_zero(self):
         res=r.inspect(('a','b','c'),('d','e','f'),identify=self.find,refresh=lambda *a:'t',fetch=lambda *a:{})
         self.assertEqual(res['observed'],[])
+    def test_summary_does_not_claim_zero_rows_were_missing(self):
+        zero_rows=[{'dimensionValues':[{'value':'presentation_download'}],'metricValues':[{'value':'0'}]},
+                   {'dimensionValues':[{'value':'page_view'}],'metricValues':[{'value':'0'}]}]
+        for rows in ([], zero_rows):
+            with self.subTest(rows=rows):
+                res=r.inspect_with_token('properties/123','t',fetch=lambda *a:{'rows':rows})
+                text=r.private_summary(res)
+                self.assertIn('События в ответе: ненулевых значений не обнаружено',text)
+                self.assertIn('page_view: ненулевое значение не обнаружено',text)
+                self.assertNotIn('строк нет в ответе',text)
+                self.assertNotIn('строка не возвращена',text)
+                self.assertNotIn('presentation_download',text)
+        res=r.inspect_with_token('properties/123','t',fetch=lambda *a:{'rows':[{
+            'dimensionValues':[{'value':'page_view'}],'metricValues':[{'value':'3'}]}]})
+        self.assertIn('page_view: есть ненулевое значение',r.private_summary(res))
+    def test_report_only_site_events_are_requested_without_expanding_admin_goals(self):
+        extra=('interest_problems','interest_architecture')
+        self.assertEqual(tuple(n for n in r.REPORT_GOALS if n not in r.GOALS),extra)
+        self.assertEqual(len(r.GOALS),30)
+        self.assertEqual(len(r.REPORT_GOALS),len(set(r.REPORT_GOALS)))
+        requested=[]
+        def fetch(prop,token,method,body):
+            requested.extend(body['dimensionFilter']['filter']['inListFilter']['values'])
+            return {'rows':[{'dimensionValues':[{'value':name}],'metricValues':[{'value':'1'}]} for name in extra]}
+        res=r.inspect_with_token('properties/123','t',fetch=fetch)
+        self.assertEqual(requested,list(r.REPORT_GOALS)+['page_view'])
+        self.assertEqual(res['observed'],list(extra))
+        summary=r.private_summary(res)
+        for name in extra:self.assertIn(name,summary)
+        self.assertIn('двух дополнительных',summary)
     def test_unknown_names_or_invalid_metric_fail(self):
         for name,value in [('private','2'),('presentation_download','-1')]:
             with self.assertRaises(r.ReportError):r.inspect(('a','b','c'),('d','e','f'),identify=self.find,refresh=lambda *a:'t',fetch=lambda *a:{'rows':[{'dimensionValues':[{'value':name}],'metricValues':[{'value':value}]}]})
