@@ -145,6 +145,10 @@ class WorkflowTests(unittest.TestCase):
                      'SCM_DEMAND_REPORTS_OWNER_CONFIRMED', "QUERIES_WINDOW_DAYS: '7'",
                      'name: Remove temporary private report files\n        if: always()'):
             self.assertIn(text, job)
+        # The runner context is unavailable in job-level env: GitHub rejects
+        # the entire workflow before any job can start. demand_paths instead
+        # resolves the built-in RUNNER_TEMP environment variable at runtime.
+        self.assertNotIn('runner.', job.split('    steps:\n', 1)[0])
         self.assertLess(job.index('--check-config'), job.index('--check-demand-approval'))
         self.assertLess(job.index('--check-demand-approval'), job.index('scripts/yandex_queries.py'))
         self.assertLess(job.index('--check-demand-approval'), job.index('id: auth'))
