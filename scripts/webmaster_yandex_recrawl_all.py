@@ -11,7 +11,9 @@ import os
 import sys
 
 import telegram_report
-from webmaster_actions import ActionError, MAX_URLS, TASK_ID, yandex_action
+import indexnow_submit as ix
+from webmaster_google_wif_sitemap import current_pages
+from webmaster_actions import ActionError, MAX_URLS, TASK_ID, allowed_urls, yandex_action
 from generate_sitemap import BASE, PAGES
 
 
@@ -70,6 +72,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--limit', type=int, default=os.environ.get('YANDEX_RECRAWL_LIMIT', '5'))
     parser.add_argument('--apply', action='store_true', default=os.environ.get('YANDEX_RECRAWL_APPLY') == 'true')
+    parser.add_argument('--url', default=os.environ.get('YANDEX_RECRAWL_URL', ''))
     args = parser.parse_args(argv)
     if (os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch'
             or os.environ.get('GITHUB_REF') != 'refs/heads/main'
@@ -85,7 +88,24 @@ def main(argv=None):
         return 1
     try:
         token = os.environ.pop('SCM_WM_YANDEX_ACCESS_TOKEN', '')
-        answer = run(token, limit=args.limit, apply=args.apply)
+        if args.url:
+            allowed_urls([args.url])
+            if args.apply:
+                repo = os.environ.get('GITHUB_REPOSITORY', '')
+                gh_token = os.environ.get('GITHUB_TOKEN', '')
+                sha = os.environ.get('GITHUB_SHA', '')
+                current_pages(repo, gh_token, sha)
+                ix.validate_live([args.url])
+                current_pages(repo, gh_token, sha)
+            answer = run(token, limit=1, apply=args.apply, urls=[args.url])
+        else:
+            answer = run(token, limit=args.limit, apply=args.apply)
+        tally = answer['tally']
+        print('::notice title=Yandex recrawl result::applied=' + str(args.apply).lower() +
+              '; accepted=' + str(tally.get('accepted', 0)) +
+              '; already_added=' + str(tally.get('already_added', 0)) +
+              '; quota_exhausted=' + str(tally.get('quota_exhausted', 0)) +
+              '; unknown=' + str(tally.get('unknown', 0)))
         text = ('Переобход Яндекса: принятые задачи не гарантируют обход или индексацию. '
                 'При неизвестном исходе проверьте кабинет перед повтором.\n' +
                 json.dumps(answer, ensure_ascii=False, indent=2))

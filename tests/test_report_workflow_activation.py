@@ -105,14 +105,14 @@ class ReportWorkflowActivationTests(unittest.TestCase):
                     bundle.assert_not_called()
                     network.assert_not_called()
 
-    def test_provider_action_workflows_keep_original_explicit_gates(self):
+    def test_provider_actions_keep_private_gates_and_enable_authorized_automation(self):
         for filename in ('webmaster-after-pages.yml', 'yandex-recrawl.yml', 'yandex-permissions-audit.yml'):
             with self.subTest(workflow=filename):
                 workflow = (WORKFLOWS / filename).read_text(encoding='utf-8')
                 self.assertIn('PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}', workflow)
                 self.assertIn('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}', workflow)
                 self.assertNotIn("vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED || 'true'", workflow)
-        self.assertIn('SCM_WEBMASTER_AUTOMATION: ${{ vars.SCM_WEBMASTER_AUTOMATION }}',
+        self.assertIn("SCM_WEBMASTER_AUTOMATION: '1'",
                       (WORKFLOWS / 'webmaster-after-pages.yml').read_text(encoding='utf-8'))
         self.assertIn("default: 'false'", (WORKFLOWS / 'yandex-recrawl.yml').read_text(encoding='utf-8'))
         self.assertIn('default: false', (WORKFLOWS / 'yandex-permissions-audit.yml').read_text(encoding='utf-8'))

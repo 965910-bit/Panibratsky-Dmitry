@@ -104,6 +104,9 @@ jobs:
       - name: Inspect fixed production HTTP responses without changes
         if: always()
         run: python scripts/live_http_diagnostic.py
+      - name: Classify DNS and HTTPS certificates without changes
+        if: always()
+        run: python scripts/live_dns_tls_diagnostic.py
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'

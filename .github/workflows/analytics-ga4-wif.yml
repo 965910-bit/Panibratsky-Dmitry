@@ -20,6 +20,8 @@ on:
         options:
           - check
           - gsc_check
+          - gsc_sitemap
+          - ga4_delivery_test
           - ga4_privacy_preview
           - ga4_report_preview
           - gsc_monitor_preview
@@ -153,6 +155,116 @@ jobs:
         env:
           GSC_WIF_ACCESS_TOKEN: ${{ steps.gsc_auth.outputs.access_token }}
         run: python3 scripts/webmaster_google_wif_read.py --main-check
+
+  # Manual sitemap reconciliation and an isolated synthetic GA4 delivery check.
+  # The cloud provider trusts this exact protected workflow; no long-lived OAuth.
+  gsc_sitemap:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161' && inputs.operation == 'gsc_sitemap'
+    concurrency:
+      group: google-sitemap-wif
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      SCM_GA4_OPERATION: ${{ inputs.operation }}
+      SCM_GA4_APPLY: ${{ inputs.apply }}
+      SCM_GA4_EVENT_NAME: ${{ inputs.event_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate context before requesting a token
+        run: python3 -c "import os,sys;sys.path.insert(0,'scripts');import webmaster_google_wif_sitemap as s;s.check_context(os.environ)"
+      - name: Obtain read-only token for a plan
+        if: inputs.apply != true
+        id: gsc_read
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Obtain write token for explicit reconciliation
+        if: inputs.apply == true
+        id: gsc_write
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/webmasters
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Reconcile only the verified public sitemap
+        env:
+          GSC_WIF_ACCESS_TOKEN: ${{ steps.gsc_write.outputs.access_token || steps.gsc_read.outputs.access_token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/webmaster_google_wif_sitemap.py
+
+  ga4_delivery_test:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161' && inputs.operation == 'ga4_delivery_test' &&
+      inputs.apply == true
+    concurrency:
+      group: analytics-ga4-delivery-test
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      SCM_GA4_OPERATION: ${{ inputs.operation }}
+      SCM_GA4_APPLY: ${{ inputs.apply }}
+      SCM_GA4_EVENT_NAME: ${{ inputs.event_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate context before requesting a token
+        run: python3 -c "import os,sys;sys.path.insert(0,'scripts');import analytics_ga4_wif_delivery as d;d.check_context(os.environ)"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Obtain a GA4 report-read token
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/analytics.readonly
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Confirm the test is not a key event and absent from realtime
+        env:
+          GA4_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: python3 scripts/analytics_ga4_wif_delivery.py before
+      - name: Send one labelled synthetic event with a fresh visitor choice
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: node scripts/analytics_ga4_delivery_browser.cjs
+      - name: Check the named event in the GA4 realtime report
+        env:
+          GA4_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: python3 scripts/analytics_ga4_wif_delivery.py after
 
   # This manual diagnostic only reads the rollout variable; no Google token,
   # Telegram secret, issue permission, repository checkout, or external call.

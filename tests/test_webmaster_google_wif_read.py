@@ -352,7 +352,7 @@ class MainTests(unittest.TestCase):
     def test_production_gsc_job_is_manual_isolated_and_read_only(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text(encoding='utf-8')
         ga4, tail = workflow.split('\n  gsc:\n', 1)
-        gsc = tail.split('\n  # Previews', 1)[0]
+        gsc = tail.split('\n  # Manual sitemap', 1)[0]
         self.assertIn('  workflow_dispatch:', workflow)
         self.assertIn('  schedule:', workflow)
         self.assertNotIn('  push:', workflow)
@@ -383,7 +383,7 @@ class MainTests(unittest.TestCase):
         self.assertNotIn('gsc_register_branch:', workflow)
         self.assertNotIn('webmaster_google_wif_register.py', workflow)
         self.assertNotIn('https://www.googleapis.com/auth/siteverification', workflow)
-        self.assertNotIn('https://www.googleapis.com/auth/webmasters\n', workflow)
+        self.assertNotIn('https://www.googleapis.com/auth/webmasters\n', gsc)
 
     def test_main_gsc_guard_fails_closed_before_token_for_unrelated_inputs(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text(encoding='utf-8')

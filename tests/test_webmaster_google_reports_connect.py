@@ -251,7 +251,7 @@ class OwnerFlowTests(unittest.TestCase):
             self.assertEqual(call.kwargs['input'], value.encode())
             self.assertNotIn('shell', call.kwargs)
 
-    def test_normal_report_and_provider_workflows_are_not_yet_switched(self):
+    def test_report_credentials_remain_isolated_and_provider_uses_wif(self):
         workflows = ROOT / '.github/workflows'
         for path in workflows.glob('*.yml'):
             if path.name == 'automation-readiness.yml':
@@ -261,7 +261,8 @@ class OwnerFlowTests(unittest.TestCase):
                 for name in c.REPORT_SECRET_NAMES:
                     self.assertNotIn(name, text)
         provider = (workflows / 'webmaster-after-pages.yml').read_text(encoding='utf-8')
-        self.assertIn('secrets.SCM_WM_GOOGLE_REFRESH_TOKEN', provider)
+        self.assertNotIn('secrets.SCM_WM_GOOGLE_REFRESH_TOKEN', provider)
+        self.assertIn("inputs[operation]=gsc_sitemap", provider)
         self.assertIn('secrets.PRIVATE_REPORT_APPROVED_CHAT_ID', provider)
 
 

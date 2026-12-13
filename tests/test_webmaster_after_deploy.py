@@ -162,3 +162,23 @@ class Tests(unittest.TestCase):
         self.assertNotIn('tee ',workflow)
 
 if __name__=='__main__':unittest.main()
+
+class ReenabledProviderTests(unittest.TestCase):
+    def test_live_workflow_enables_yandex_and_delegates_google_without_stale_oauth(self):
+        workflow=(Path(__file__).resolve().parents[1]/'.github/workflows/webmaster-after-pages.yml').read_text()
+        self.assertIn("SCM_WEBMASTER_AUTOMATION: '1'", workflow)
+        self.assertIn("SCM_WEBMASTER_GOOGLE_WIF: 'true'", workflow)
+        self.assertNotIn('SCM_WM_GOOGLE_REFRESH_TOKEN:', workflow)
+
+    def test_automatic_yandex_recrawl_does_not_repeat_unknown_sitemap_write(self):
+        with mock.patch.object(w, 'yandex_action', return_value={'sitemap':'not_checked','recrawl':[]}) as action:
+            self.assertEqual(w.yandex_recrawl_only('t', [], True), {'sitemap':'not_checked','recrawl':[]})
+            action.assert_not_called()
+            w.yandex_recrawl_only('t', [actions.BASE+'wiki.html'], True)
+            action.assert_called_once_with('t', [actions.BASE+'wiki.html'], True, manage_sitemap=False)
+
+    def test_batch_accepts_recrawl_only_result(self):
+        url=actions.BASE+'wiki.html'; plan={'urls':[url], 'sha':SHA, 'github_api':'https://api.github.com/repos/org/repo'}
+        result=w.run_yandex_batch(plan,'gh','token',Fake(),
+            lambda t, urls, apply:{'sitemap':'not_checked','recrawl':[{'url':urls[0],'status':'already_added'}]})
+        self.assertEqual(result['status'],'ok')

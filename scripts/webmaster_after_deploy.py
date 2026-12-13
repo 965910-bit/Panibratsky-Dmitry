@@ -94,7 +94,7 @@ def run_yandex_batch(plan, github_token, token, fetch, yandex_call):
             response = yandex_call(token, [url] if url is not None else [], True)
             sm = response.get('sitemap')
             entries = response.get('recrawl')
-            if sm not in ('already_present','submitted') or not isinstance(entries, list):
+            if sm not in ('already_present', 'submitted', 'not_checked') or not isinstance(entries, list):
                 raise ActionError('invalid provider result')
             if url is None:
                 if entries:
@@ -152,6 +152,14 @@ def run(event, repo, github_token, google, yandex_token, *, fetch=ix.request,
     return result
 
 
+def yandex_recrawl_only(token, urls, apply):
+    # A prior sitemap PUT returned an ambiguous 504. Do not repeat that write
+    # on every deployment; recrawl of new pages remains independent and live.
+    if not urls:
+        return {'sitemap': 'not_checked', 'recrawl': []}
+    return yandex_action(token, urls, apply, manage_sitemap=False)
+
+
 def main():
     if os.environ.get('SCM_WEBMASTER_AUTOMATION') != '1':
         print('Автоматизация кабинетов не включена; запросы не выполнялись.')
@@ -169,23 +177,29 @@ def main():
     except Exception:
         print('::error title=Webmaster actions::private_preflight_failed; writes=0', file=sys.stderr)
         return 1
+    delegated_google = os.environ.get('SCM_WEBMASTER_GOOGLE_WIF') == 'true'
     google = {'id': os.environ.pop('SCM_WM_GOOGLE_CLIENT_ID', ''),
               'secret': os.environ.pop('SCM_WM_GOOGLE_CLIENT_SECRET', ''),
               'refresh': os.environ.pop('SCM_WM_GOOGLE_REFRESH_TOKEN', '')}
     yandex = os.environ.pop('SCM_WM_YANDEX_ACCESS_TOKEN', '')
+    if delegated_google:
+        google = {}  # separate WIF run owns Google sitemap reconciliation
     if not any(google.values()) and not yandex:
         print('Доступы к вебмастерам не настроены; запросы не выполнялись.', file=sys.stderr)
         return 1
     try:
         with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:
             event = json.load(f)
-        result = run(event, os.environ['GITHUB_REPOSITORY'], os.environ['GITHUB_TOKEN'], google, yandex)
+        result = run(event, os.environ['GITHUB_REPOSITORY'], os.environ['GITHUB_TOKEN'], google, yandex,
+                     yandex_call=yandex_recrawl_only)
+        if delegated_google:
+            result['sources']['google'] = {'status': 'delegated', 'message': 'Отдельный запуск WIF; его результат проверяется отдельно.'}
         text = ('Действия вебмастеров после публикации. Принятие заявки не гарантирует '
                 'обход или индексацию. Неизвестный исход сверяйте в кабинетах перед повтором.\n' +
                 json.dumps(result, ensure_ascii=False, indent=2))
         if len(text) > 32_000:
             raise ActionError('report too large')
-        incomplete = any(item['status'] != 'ok' or item.get('deferred_urls') or
+        incomplete = any(item['status'] not in ('ok', 'delegated') or item.get('deferred_urls') or
                          any(r.get('status') == 'quota_exhausted' for r in item.get('result', {}).get('recrawl', []))
                          for item in result['sources'].values())
     except Exception:

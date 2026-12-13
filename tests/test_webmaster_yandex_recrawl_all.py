@@ -143,3 +143,29 @@ class PrivateWorkflowTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class TargetedRecrawlTests(unittest.TestCase):
+    def test_one_explicit_canonical_page_is_validated_and_sent_once(self):
+        env={**PrivateWorkflowTests.ENV, 'GITHUB_REPOSITORY':'owner/repo', 'GITHUB_TOKEN':'gh', 'GITHUB_SHA':'a'*40}
+        answer={'complete':True, 'tally':{'accepted':1}, 'results':[], 'deferred_urls':[], 'applied':True, 'requested':1}
+        with mock.patch.dict(os.environ,env,clear=True), \
+             mock.patch.object(r.telegram_report,'preflight_existing_provider_action',return_value=('bot','chat')), \
+             mock.patch.object(r.telegram_report,'send_sensitive_text') as send, \
+             mock.patch.object(r,'current_pages') as pages, mock.patch.object(r.ix,'validate_live') as live, \
+             mock.patch.object(r,'run',return_value=answer) as run, \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(r.main(['--apply','--url','https://scm-news.ru/prompts.html']),0)
+        self.assertEqual(pages.call_count,2)
+        live.assert_called_once_with(['https://scm-news.ru/prompts.html'])
+        run.assert_called_once_with('secret-token',limit=1,apply=True,urls=['https://scm-news.ru/prompts.html'])
+        send.assert_called_once()
+        self.assertIn('accepted=1',out.getvalue())
+        self.assertNotIn('prompts.html',out.getvalue())
+
+    def test_noncanonical_target_never_reaches_provider(self):
+        with mock.patch.dict(os.environ,PrivateWorkflowTests.ENV,clear=True), \
+             mock.patch.object(r.telegram_report,'preflight_existing_provider_action',return_value=('bot','chat')), \
+             mock.patch.object(r.telegram_report,'send_sensitive_text'), mock.patch.object(r,'run') as run, \
+             contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(r.main(['--apply','--url','https://evil.test/']),1)
+        run.assert_not_called()

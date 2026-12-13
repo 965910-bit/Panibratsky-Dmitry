@@ -68,6 +68,91 @@ test('consent, events and withdrawal in real Chromium with mocked analytics vend
   await page.locator('.analytics-settings').click();
   await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:45000}), page.locator('[data-choice="no"]').dispatchEvent('click')]);
   assert.equal(await page.evaluate(()=>typeof window.ym),'undefined');
-  assert.equal(await page.evaluate(()=>localStorage.getItem('scm_analytics_choice_v1')),'no');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('scm_analytics_choice_v2')),'no');
  } finally {await browser.close();}
+});
+
+test('expanded GA scope requires a fresh choice and a cross-tab refusal does not erase unsaved work', {timeout:180000}, async()=>{
+ const browser=await chromium.launch({executablePath:chrome,headless:true,args});
+ const ctx=await browser.newContext({serviceWorkers:'block'}); const vendors=[];
+ try {
+  await ctx.route('**/*',async route=>{
+   const u=new URL(route.request().url());
+   if (u.hostname==='mc.yandex.ru' || u.hostname==='www.googletagmanager.com') {vendors.push(u.hostname);return route.fulfill({status:200,contentType:'application/javascript',body:'/* vendor stub */'});}
+   if (u.hostname!=='scm-news.ru') return route.abort();
+   const file=path.resolve(root,'.'+(u.pathname==='/'?'/index.html':u.pathname));
+   if (!file.startsWith(root+path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return route.fulfill({status:404,body:''});
+   return route.fulfill({status:200,contentType:file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':'application/octet-stream',body:fs.readFileSync(file)});
+  });
+  const a=await ctx.newPage(), b=await ctx.newPage();
+  await a.goto('https://scm-news.ru/projects.html');
+  await a.evaluate(()=>localStorage.setItem('scm_analytics_choice_v1','yes'));
+  await a.reload();
+  assert.equal(vendors.length,0,'v1 yes must not enable the expanded scope');
+  assert.equal(await a.locator('.analytics-choice').isVisible(),true);
+  await a.locator('[data-choice="yes"]').click();
+  await a.waitForFunction(()=>Array.isArray(window.dataLayer));
+  assert.ok(await a.evaluate(()=>window.dataLayer.some(x=>x[0]==='config' && x[1]==='G-DM41FJYWX0')));
+  await b.goto('https://scm-news.ru/scm-diagnostic.html');
+  await b.waitForFunction(()=>Array.isArray(window.dataLayer));
+  await b.evaluate(()=>{const x=document.createElement('input');x.id='unsaved-test';x.value='draft';document.body.append(x);});
+  await a.locator('.analytics-settings').click();
+  await Promise.all([a.waitForNavigation({waitUntil:'domcontentloaded'}),a.locator('[data-choice="no"]').click()]);
+  await b.waitForFunction(()=>window['ga-disable-G-DM41FJYWX0']===true);
+  assert.equal(await b.locator('#unsaved-test').inputValue(),'draft');
+  assert.equal(await b.evaluate(()=>typeof window.gtag),'undefined');
+  assert.match(await b.locator('.analytics-choice [role="status"]').innerText(),/обновите вкладку/i);
+  await b.reload();
+  assert.equal(await b.evaluate(()=>typeof window.gtag),'undefined');
+ } finally {await ctx.close();await browser.close();}
+});
+
+test('an inaccessible storage never starts analytics or silently reuses old consent', {timeout:60000}, async()=>{
+ const browser=await chromium.launch({executablePath:chrome,headless:true,args});
+ const ctx=await browser.newContext({serviceWorkers:'block'}); const vendors=[];
+ try {
+  await ctx.addInitScript(()=>{for(const key of ['getItem','setItem','removeItem']) Storage.prototype[key]=function(){throw Error('blocked');};});
+  await ctx.route('**/*',async route=>{
+   const u=new URL(route.request().url());
+   if (u.hostname==='mc.yandex.ru'||u.hostname==='www.googletagmanager.com') {vendors.push(u.hostname);return route.abort();}
+   if (u.hostname!=='scm-news.ru') return route.abort();
+   const file=path.resolve(root,'.'+(u.pathname==='/'?'/index.html':u.pathname));
+   if (!file.startsWith(root+path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return route.fulfill({status:404,body:''});
+   return route.fulfill({status:200,contentType:file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':'application/octet-stream',body:fs.readFileSync(file)});
+  });
+  const page=await ctx.newPage(); await page.goto('https://scm-news.ru/projects.html');
+  await page.locator('[data-choice="yes"]').click();
+  assert.match(await page.locator('[role="status"]').innerText(),/не удалось сохранить выбор/i);
+  assert.deepEqual(vendors,[]);assert.equal(await page.evaluate(()=>typeof window.gtag),'undefined');
+ } finally {await ctx.close();await browser.close();}
+});
+
+test('failed withdrawal storage stops this tab and a session refusal survives reload', {timeout:60000}, async()=>{
+ const browser=await chromium.launch({executablePath:chrome,headless:true,args});
+ const ctx=await browser.newContext({serviceWorkers:'block'}); const vendors=[];
+ try {
+  await ctx.addInitScript(()=>{
+   const orig=Storage.prototype.setItem;
+   Storage.prototype.setItem=function(k,v){
+    if (this===localStorage && k==='scm_analytics_choice_v2' && v==='no') throw Error('write blocked');
+    return orig.call(this,k,v);
+   };
+  });
+  await ctx.route('**/*',async route=>{
+   const u=new URL(route.request().url());
+   if (u.hostname==='mc.yandex.ru'||u.hostname==='www.googletagmanager.com') {vendors.push(u.hostname);return route.fulfill({status:200,contentType:'application/javascript',body:'/* vendor stub */'});}
+   if (u.hostname!=='scm-news.ru') return route.abort();
+   const file=path.resolve(root,'.'+(u.pathname==='/'?'/index.html':u.pathname));
+   if (!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()) return route.fulfill({status:404,body:''});
+   return route.fulfill({status:200,contentType:file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':'application/octet-stream',body:fs.readFileSync(file)});
+  });
+  const page=await ctx.newPage();await page.goto('https://scm-news.ru/projects.html');
+  await page.locator('[data-choice="yes"]').click();await page.waitForFunction(()=>typeof window.gtag==='function');
+  await page.locator('.analytics-settings').click();await page.locator('[data-choice="no"]').click();
+  assert.equal(await page.evaluate(()=>typeof window.gtag),'undefined');
+  assert.equal(await page.evaluate(()=>window['ga-disable-G-DM41FJYWX0']),true);
+  assert.match(await page.locator('.analytics-choice [role="status"]').innerText(),/не удалось сохранить отказ/i);
+  const count=vendors.length;await page.reload();
+  assert.equal(await page.evaluate(()=>typeof window.gtag),'undefined');assert.equal(vendors.length,count);
+ } finally {await ctx.close();await browser.close();}
 });
