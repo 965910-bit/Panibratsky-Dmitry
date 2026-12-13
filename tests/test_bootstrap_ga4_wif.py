@@ -107,6 +107,20 @@ class TestCondition(unittest.TestCase):
         self.assertIn('attribute.repository_id', bootstrap.MAPPING)
         self.assertEqual(bootstrap.MAPPING['attribute.workflow_sha'], 'assertion.workflow_sha')
 
+    def test_opt_in_schedule_condition_keeps_main_and_repository_restrictions(self):
+        original = bootstrap.condition()
+        cond = bootstrap.scheduled_condition()
+        self.assertEqual(cond.replace("(assertion.event_name=='workflow_dispatch' || assertion.event_name=='schedule')",
+                                      "assertion.event_name=='workflow_dispatch'"), original)
+        self.assertIn("assertion.ref_protected=='true'", cond)
+        self.assertIn(bootstrap.MAIN_WORKFLOW, cond)
+        self.assertNotIn(bootstrap.BRANCH_WORKFLOW, cond)
+        self.assertNotIn(bootstrap.BRANCH_PREFIX, cond)
+        # Generating the condition must not run gcloud or update a provider.
+        with mock.patch.object(bootstrap, '_run') as run:
+            bootstrap.scheduled_condition()
+            run.assert_not_called()
+
     def test_temporary_branch_requires_exact_workflow_and_immutable_sha(self):
         cond = bootstrap.condition(SHA, BRANCH_REF)
         self.assertIn(BRANCH_REF, cond)

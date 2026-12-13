@@ -46,6 +46,16 @@ def inspect(admin_creds,report_creds,*,identify=inventory,refresh=refresh_google
     info=identify(*admin_creds,include_private=True)
     if not info.get('domain_matches') or not PROPERTY.fullmatch(info.get('property','')):raise ReportError('identity_mismatch')
     prop=info['property'];token=refresh(*report_creds)
+    return inspect_with_token(prop,token,fetch=fetch)
+
+def inspect_with_token(prop,token,*,fetch=request):
+    """Read the existing bounded report using an already obtained access token.
+
+    The caller must verify the property's identity before passing it here.
+    This function does not authenticate or send the private summary.
+    """
+    if not isinstance(prop,str) or not PROPERTY.fullmatch(prop):raise ReportError('invalid_request')
+    if not isinstance(token,str) or not token or '\n' in token or '\r' in token:raise ReportError('invalid_token')
     body={'dateRanges':[{'startDate':'28daysAgo','endDate':'yesterday'}],
           'dimensions':[{'name':'eventName'}],'metrics':[{'name':'eventCount'}],
           'dimensionFilter':{'filter':{'fieldName':'eventName','inListFilter':{'values':list(GOALS)+['page_view']}}},'limit':'100'}

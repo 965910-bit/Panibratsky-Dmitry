@@ -1,11 +1,15 @@
 name: GA4 and Search Console WIF automation
 
-# The identifiers below are public metadata, NOT credentials. The provider
-# must enforce the repository/owner IDs, main ref, workflow_dispatch event and
-# this exact workflow_ref; see scripts/bootstrap_ga4_wif.py. Main must remain
-# protected. The workflow cannot inspect Cloud trust or grant GA4 permissions.
-# No service-account key, long-lived Google token or Google user secret is used.
+# The provider must enforce the immutable repository/owner IDs, protected main,
+# this exact workflow_ref and the approved event types. Scheduled jobs remain
+# disabled until Cloud trust is verified and the separate opt-in variable is set.
+# The workflow cannot inspect Cloud trust or grant GA4 permissions.
 on:
+  schedule:
+    - cron: '17 6 * * *'
+    - cron: '53 11 * * 1'
+    - cron: '29 10 * * *'
+    - cron: '13 9 * * 2'
   workflow_dispatch:
     inputs:
       operation:
@@ -16,6 +20,10 @@ on:
         options:
           - check
           - gsc_check
+          - ga4_privacy_preview
+          - ga4_report_preview
+          - gsc_monitor_preview
+          - gsc_inspection_preview
           - key_event
           - disable_forms
           - disable_search_outbound
@@ -32,11 +40,6 @@ on:
 permissions:
   contents: read
 
-# Share the lock with the existing GA4 key-event configuration workflows.
-concurrency:
-  group: analytics-ga4-configuration
-  cancel-in-progress: false
-
 jobs:
   ga4:
     if: >-
@@ -44,7 +47,12 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.repository_id == '1102759388' &&
       github.repository_owner_id == '243865161' &&
-      inputs.operation != 'gsc_check'
+      (inputs.operation == 'check' || inputs.operation == 'key_event' ||
+       inputs.operation == 'disable_forms' || inputs.operation == 'disable_search_outbound')
+    # Keep the existing lock for operations that may modify GA4.
+    concurrency:
+      group: analytics-ga4-configuration
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -144,3 +152,279 @@ jobs:
         env:
           GSC_WIF_ACCESS_TOKEN: ${{ steps.gsc_auth.outputs.access_token }}
         run: python3 scripts/webmaster_google_wif_read.py --main-check
+
+  # Previews collect no reports for delivery and have no issue-write permission.
+  ga4_monitor_preview:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161' &&
+      (inputs.operation == 'ga4_privacy_preview' || inputs.operation == 'ga4_report_preview')
+    concurrency:
+      group: analytics-ga4-configuration
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SCM_WIF_MONITOR: ${{ inputs.operation }}
+      SCM_WIF_APPLY: ${{ inputs.apply }}
+      SCM_WIF_EVENT_NAME: ${{ inputs.event_name }}
+      SCM_WIF_WORKFLOW_SHA: ${{ github.workflow_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate preview before requesting a token
+        run: python3 scripts/google_wif_monitors.py --check-config
+      - name: Obtain a GA4 read-only token
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/analytics.readonly
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Preview the GA4 monitor without delivery
+        env:
+          MONITOR_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: python3 scripts/google_wif_monitors.py
+
+  gsc_monitor_preview:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161' &&
+      (inputs.operation == 'gsc_monitor_preview' || inputs.operation == 'gsc_inspection_preview')
+    concurrency:
+      group: gsc-wif-monitor-preview
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SCM_WIF_MONITOR: ${{ inputs.operation }}
+      SCM_WIF_APPLY: ${{ inputs.apply }}
+      SCM_WIF_EVENT_NAME: ${{ inputs.event_name }}
+      SCM_WIF_WORKFLOW_SHA: ${{ github.workflow_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate preview before requesting a token
+        run: python3 scripts/google_wif_monitors.py --check-config
+      - name: Obtain a Search Console read-only token
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Preview the Search Console monitor without delivery
+        env:
+          MONITOR_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: python3 scripts/google_wif_monitors.py
+
+  # Preparation only: a hard false guard disables every scheduled job even if
+  # the variable already exists. Remove it in a separate reviewed rollout only
+  # after all previews and Cloud trust have been independently verified.
+  scheduled_ga4_privacy:
+    if: >-
+      github.event_name == 'schedule' && github.event.schedule == '17 6 * * *' &&
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' && false
+    concurrency:
+      group: analytics-ga4-configuration
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SCM_WIF_MONITOR: ga4_privacy
+      SCM_WIF_SCHEDULE_CRON: ${{ github.event.schedule }}
+      SCM_WIF_SCHEDULES_ENABLED: ${{ vars.SCM_WIF_SCHEDULES_ENABLED }}
+      SCM_WIF_WORKFLOW_SHA: ${{ github.workflow_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate schedule before requesting a token
+        id: guard
+        run: python3 scripts/google_wif_monitors.py --check-config
+      - name: Obtain a GA4 read-only token
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/analytics.readonly
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Read settings and reconcile only the two existing alerts
+        if: ${{ always() && !cancelled() && steps.guard.outcome == 'success' }}
+        env:
+          MONITOR_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          MONITOR_GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/google_wif_monitors.py
+
+  scheduled_ga4_report:
+    if: >-
+      github.event_name == 'schedule' && github.event.schedule == '53 11 * * 1' &&
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' && false &&
+      (vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true')
+    concurrency:
+      group: analytics-ga4-reports-monitor
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SCM_WIF_MONITOR: ga4_report
+      SCM_WIF_SCHEDULE_CRON: ${{ github.event.schedule }}
+      SCM_WIF_SCHEDULES_ENABLED: ${{ vars.SCM_WIF_SCHEDULES_ENABLED }}
+      SCM_WIF_WORKFLOW_SHA: ${{ github.workflow_sha }}
+      SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate schedule before requesting a token
+        id: guard
+        run: python3 scripts/google_wif_monitors.py --check-config
+      - name: Obtain a GA4 read-only token
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/analytics.readonly
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Deliver the report only to the approved private chat
+        if: ${{ always() && !cancelled() && steps.guard.outcome == 'success' }}
+        env:
+          MONITOR_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: python3 scripts/google_wif_monitors.py
+
+  scheduled_gsc_monitor:
+    if: >-
+      github.event_name == 'schedule' && github.event.schedule == '29 10 * * *' &&
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' && false &&
+      (vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true')
+    concurrency:
+      group: daily-google-webmaster-monitor
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SCM_WIF_MONITOR: gsc_monitor
+      SCM_WIF_SCHEDULE_CRON: ${{ github.event.schedule }}
+      SCM_WIF_SCHEDULES_ENABLED: ${{ vars.SCM_WIF_SCHEDULES_ENABLED }}
+      SCM_WIF_WORKFLOW_SHA: ${{ github.workflow_sha }}
+      SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate schedule before requesting a token
+        id: guard
+        run: python3 scripts/google_wif_monitors.py --check-config
+      - name: Obtain a Search Console read-only token
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Deliver the report only to the approved private chat
+        if: ${{ always() && !cancelled() && steps.guard.outcome == 'success' }}
+        env:
+          MONITOR_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: python3 scripts/google_wif_monitors.py
+
+  scheduled_gsc_inspection:
+    if: >-
+      github.event_name == 'schedule' && github.event.schedule == '13 9 * * 2' &&
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' && false &&
+      (vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true')
+    concurrency:
+      group: google-full-url-inspection
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SCM_WIF_MONITOR: gsc_inspection
+      SCM_WIF_SCHEDULE_CRON: ${{ github.event.schedule }}
+      SCM_WIF_SCHEDULES_ENABLED: ${{ vars.SCM_WIF_SCHEDULES_ENABLED }}
+      SCM_WIF_WORKFLOW_SHA: ${{ github.workflow_sha }}
+      SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate schedule before requesting a token
+        id: guard
+        run: python3 scripts/google_wif_monitors.py --check-config
+      - name: Obtain a Search Console read-only token
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly
+          access_token_lifetime: 1500s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Inspect fixed URLs and deliver only to the approved private chat
+        if: ${{ always() && !cancelled() && steps.guard.outcome == 'success' }}
+        env:
+          MONITOR_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: python3 scripts/google_wif_monitors.py

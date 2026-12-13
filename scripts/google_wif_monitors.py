@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""Bounded GA4 and Search Console monitors using the dedicated WIF identity.
+
+Manual previews only read and never send reports or change GitHub issues.
+Scheduled delivery is separately gated by the protected workflow, a repository
+variable, the exact schedule, and Cloud's OIDC condition. Google requests are
+read-only, including GA4 runReport and Search Console URL Inspection POSTs.
+"""
+from collections import Counter
+import os
+import re
+import sys
+import time
+from urllib.parse import quote, urlsplit
+
+import analytics_ga4_form_privacy_monitor as form_monitor
+import analytics_ga4_reports_diagnostic as ga4_reports
+import analytics_ga4_reports_monitor as weekly_monitor
+import analytics_ga4_search_outbound_monitor as search_monitor
+import analytics_ga4_privacy_inventory as privacy
+import analytics_ga4_wif_read as ga4
+import telegram_report
+import webmaster_google_diagnostic as gsc_diagnostic
+import webmaster_google_full_inspection as inspection
+import webmaster_google_monitor as daily_monitor
+import webmaster_google_wif_read as gsc
+from webmaster_actions import MAP
+from webmaster_readonly import DOMAIN_PROPERTY, GOOGLE_API, SITE, request_json
+
+PREVIEWS = {
+    'ga4_privacy_preview': 'ga4_privacy',
+    'ga4_report_preview': 'ga4_report',
+    'gsc_monitor_preview': 'gsc_monitor',
+    'gsc_inspection_preview': 'gsc_inspection',
+}
+SCHEDULES = {
+    '17 6 * * *': 'ga4_privacy',
+    '53 11 * * 1': 'ga4_report',
+    '29 10 * * *': 'gsc_monitor',
+    '13 9 * * 2': 'gsc_inspection',
+}
+MAX_INSPECTION_URLS = 100
+INSPECTION_MAX_SECONDS = 900
+MAX_SITEMAPS = 5000
+SITEMAPS_URL = GOOGLE_API + '/sites/' + quote(DOMAIN_PROPERTY, safe='') + '/sitemaps'
+
+
+class MonitorError(Exception):
+    """A fixed, non-sensitive failure category."""
+
+
+def check_context(env):
+    """Reject unexpected refs, workflows, inputs and schedule attempts before auth."""
+    repo = env.get('GITHUB_REPOSITORY', '')
+    if not isinstance(repo, str) or not ga4.REPO_PATTERN.fullmatch(repo):
+        raise MonitorError('context_rejected')
+    expected = {
+        'GITHUB_REF': 'refs/heads/main',
+        'GITHUB_REF_PROTECTED': 'true',
+        'GITHUB_REPOSITORY_ID': ga4.REPOSITORY_ID,
+        'GITHUB_REPOSITORY_OWNER_ID': ga4.OWNER_ID,
+        'GITHUB_WORKFLOW_REF': repo + '/' + ga4.MAIN_WORKFLOW + '@refs/heads/main',
+        'GITHUB_RUN_ATTEMPT': '1',
+    }
+    if any(env.get(name) != value for name, value in expected.items()):
+        raise MonitorError('context_rejected')
+    sha = env.get('GITHUB_SHA', '')
+    if (not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha)
+            or env.get('SCM_WIF_WORKFLOW_SHA') != sha):
+        raise MonitorError('context_rejected')
+    kind = env.get('SCM_WIF_MONITOR', '')
+    event = env.get('GITHUB_EVENT_NAME')
+    if event == 'workflow_dispatch':
+        if (kind not in PREVIEWS or env.get('SCM_WIF_APPLY') != 'false'
+                or env.get('SCM_WIF_EVENT_NAME', '') != ''):
+            raise MonitorError('invalid_inputs')
+        return 'preview', PREVIEWS[kind]
+    if event == 'schedule':
+        cron = env.get('SCM_WIF_SCHEDULE_CRON', '')
+        if (env.get('SCM_WIF_SCHEDULES_ENABLED') != 'true'
+                or cron not in SCHEDULES or kind != SCHEDULES[cron]):
+            raise MonitorError('schedule_rejected')
+        if (kind != 'ga4_privacy'
+                and env.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED', '') not in ('', 'true')):
+            raise MonitorError('schedule_rejected')
+        return 'scheduled', kind
+    raise MonitorError('context_rejected')
+
+
+def _token(token):
+    if not isinstance(token, str) or not ga4.TOKEN.fullmatch(token):
+        raise MonitorError('invalid_token')
+
+
+def read_ga4_privacy(token, *, verify=ga4.verify, get=privacy.get):
+    """Read only the three settings monitored by the existing alert jobs."""
+    _token(token)
+    stream = verify(token, include_stream=True)
+    if not isinstance(stream, str) or not ga4.STREAM_NAME.fullmatch(stream):
+        raise MonitorError('identity_unconfirmed')
+    data = get('v1alpha/' + stream + '/enhancedMeasurementSettings', token)
+    if not isinstance(data, dict) or data.get('name') != stream + '/enhancedMeasurementSettings':
+        raise MonitorError('identity_unconfirmed')
+    result = {}
+    for name, field in (('forms', 'formInteractionsEnabled'),
+                        ('search', 'siteSearchEnabled'),
+                        ('outbound', 'outboundClicksEnabled')):
+        value = data.get(field, False)  # Omitted protobuf booleans mean false.
+        if type(value) is not bool:
+            raise MonitorError('invalid_response')
+        result[name] = value
+    return result
+
+
+def read_ga4_report(token, *, verify=ga4.verify, read=ga4_reports.inspect_with_token):
+    _token(token)
+    if verify(token) is not True:
+        raise MonitorError('identity_unconfirmed')
+    return read(ga4.PROPERTY, token)
+
+
+def read_gsc_sitemap(token, *, verify=gsc.verify, request=request_json):
+    """Read the fixed domain and its sitemap list; never submit a sitemap."""
+    _token(token)
+    if verify(token) != 'siteOwner':
+        raise MonitorError('identity_unconfirmed')
+    response = request(SITEMAPS_URL, token, 'Bearer')
+    items = response.get('sitemap', []) if isinstance(response, dict) else None
+    if (not isinstance(items, list) or len(items) > MAX_SITEMAPS
+            or any(not isinstance(item, dict) or not isinstance(item.get('path'), str)
+                   or len(item['path']) > 2048 for item in items)):
+        raise MonitorError('invalid_response')
+    matched = [item for item in items if item['path'] == MAP]
+    if len(matched) > 1:
+        raise MonitorError('invalid_response')
+    return {'status': 'connected', 'property_type': 'domain', 'permission': 'siteOwner',
+            'sitemap': 'present' if matched else 'not_listed',
+            'sitemap_health': gsc_diagnostic.sitemap_health(matched[0]) if matched else 'missing'}
+
+
+def _inspection_urls():
+    urls = inspection.URLS
+    if (not isinstance(urls, tuple) or not 1 <= len(urls) <= MAX_INSPECTION_URLS
+            or len(set(urls)) != len(urls)):
+        raise MonitorError('invalid_url_set')
+    for url in urls:
+        if not isinstance(url, str) or not url.startswith(SITE) or len(url) > 2048:
+            raise MonitorError('invalid_url_set')
+        parsed = urlsplit(url)
+        if (parsed.scheme != 'https' or parsed.netloc != 'scm-news.ru'
+                or parsed.query or parsed.fragment or '\\' in parsed.path
+                or any(part in ('.', '..') for part in parsed.path.split('/'))
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in url)):
+            raise MonitorError('invalid_url_set')
+    return urls
+
+
+def read_gsc_inspection(token, *, full, verify=gsc.verify, call=inspection.request, clock=time.monotonic):
+    """Inspect one fixed URL for a preview, or the bounded sitemap on schedule."""
+    _token(token)
+    if type(full) is not bool or verify(token) != 'siteOwner':
+        raise MonitorError('identity_unconfirmed')
+    urls = _inspection_urls()
+    results = []
+    # Leave time to deliver a partial report before the job or token expires.
+    deadline = clock() + INSPECTION_MAX_SECONDS
+    for url in urls if full else urls[:1]:
+        if clock() >= deadline:
+            break
+        try:
+            results.append(inspection.classify(url, call(token, url, DOMAIN_PROPERTY)))
+        except Exception:
+            # A partial scheduled result stays partial; no automatic retry.
+            if full:
+                break
+            raise MonitorError('source_unavailable') from None
+    return results, len(urls)
+
+
+def preview(kind, token):
+    """No Telegram or GitHub issue calls, regardless of the read result."""
+    if kind == 'ga4_privacy':
+        read_ga4_privacy(token)
+    elif kind == 'ga4_report':
+        read_ga4_report(token)
+    elif kind == 'gsc_monitor':
+        read_gsc_sitemap(token)
+    elif kind == 'gsc_inspection':
+        rows, _ = read_gsc_inspection(token, full=False)
+        if len(rows) != 1:
+            raise MonitorError('source_unavailable')
+    else:
+        raise MonitorError('invalid_inputs')
+    print('::notice title=Google WIF monitor preview::kind=' + kind
+          + '; read_confirmed=true; google_writes=0; indexing_requests=0; '
+            'issue_writes=0; telegram_writes=0')
+
+
+def privacy_schedule(token, repo, run_id, github_token, *, read=read_ga4_privacy,
+                     forms=form_monitor.monitor, search=search_monitor.monitor):
+    """Keep existing issue semantics and never close an alert on an unknown read."""
+    try:
+        data = read(token)
+        if not isinstance(data, dict) or any(type(data.get(k)) is not bool
+                                             for k in ('forms', 'search', 'outbound')):
+            raise MonitorError('invalid_response')
+    except Exception:
+        data = None
+
+    def cached(_creds):
+        if data is None:
+            raise MonitorError('source_unavailable')
+        return data
+
+    results = []
+    for monitor in (forms, search):
+        try:
+            status, alert = monitor(None, repo, run_id, github_token, read=cached)
+            if status not in ('success', 'failure') or alert not in ('created', 'closed', 'already_open', 'clear'):
+                raise MonitorError('invalid_alert_result')
+            results.append((status, alert))
+        except Exception:
+            results.append(('failure', 'unconfirmed'))
+    print('::notice title=GA4 WIF privacy monitor::forms=' + results[0][0]
+          + '; forms_alert=' + results[0][1] + '; search_outbound=' + results[1][0]
+          + '; search_alert=' + results[1][1] + '; google_writes=0')
+    return 0 if all(status == 'success' and alert != 'unconfirmed' for status, alert in results) else 1
+
+
+def report_schedule(token, *, read=read_ga4_report, preflight=telegram_report.preflight_sensitive,
+                    send=telegram_report.send_sensitive_text):
+    bot, chat = preflight()  # Check the approved recipient before collecting report data.
+    status, result = weekly_monitor.monitor(None, None, read=lambda _admin, _report: read(token))
+    send(ga4_reports.private_summary(result) if result is not None else weekly_monitor.FAILURE, bot, chat)
+    if status != 'success':
+        print('::error title=GA4 WIF weekly report::source_unavailable; private_notice_confirmed; ga4_writes=0', file=sys.stderr)
+        return 1
+    print('::notice title=GA4 WIF weekly report::private_delivery_confirmed; ga4_writes=0')
+    return 0
+
+
+def gsc_monitor_schedule(token, *, read=read_gsc_sitemap, preflight=telegram_report.preflight_sensitive,
+                         send=telegram_report.send_sensitive_text):
+    bot, chat = preflight()
+    connection, health = daily_monitor.monitor((), read=lambda: read(token))
+    descriptions = {
+        'healthy': 'по доступным данным обработана без ошибок',
+        'missing': 'целевая карта не найдена в списке доменного ресурса',
+        'error': 'API сообщает об ошибках обработки',
+        'pending': 'обработка ожидается',
+        'unknown': 'состояние неизвестно',
+    }
+    text = ('Google Search Console: чтение ' + ('выполнено' if connection == 'success' else 'не удалось')
+            + '; sitemap: ' + descriptions[health] + '. Сведения могут запаздывать; '
+              'эта проверка не подтверждает индексацию и не изменяет Google.')
+    send(text, bot, chat)
+    if connection != 'success':
+        print('::error title=GSC WIF monitor::source_unavailable; private_notice_confirmed; google_writes=0', file=sys.stderr)
+        return 1
+    print('::notice title=GSC WIF monitor::private_delivery_confirmed; google_writes=0')
+    return 0
+
+
+def inspection_schedule(token, *, read=read_gsc_inspection, preflight=telegram_report.preflight_sensitive,
+                        send=telegram_report.send_sensitive_text):
+    bot, chat = preflight()
+    rows, total = read(token, full=True)
+    counts = Counter(row['coverage'] for row in rows)
+    summary = ', '.join(f'{key}: {value}' for key, value in sorted(counts.items())) or 'нет данных'
+    formatted = ['; '.join(f'{key}={value}' for key, value in row.items()) for row in rows]
+    text = (f'Google: проверка индексированной версии, не live-тест; проверено {len(rows)} из {total}.\n'
+            f'Состояния: {summary}. Непроверенные адреса неизвестны. Индексация не запрашивалась.\n'
+            + '\n'.join(formatted))
+    send(text, bot, chat)
+    if len(rows) != total:
+        print('::error title=GSC WIF inspection::partial_private_report; indexing_requests=0', file=sys.stderr)
+        return 1
+    print('::notice title=GSC WIF inspection::private_delivery_confirmed; indexing_requests=0')
+    return 0
+
+
+def main(argv=None, env=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    environ = os.environ if env is None else env
+    token = environ.pop('MONITOR_WIF_ACCESS_TOKEN', '')
+    github_token = environ.pop('MONITOR_GITHUB_TOKEN', '')
+    try:
+        if args not in ([], ['--check-config']):
+            raise MonitorError('invalid_inputs')
+        mode, kind = check_context(environ)
+        if args == ['--check-config']:
+            print('::notice title=Google WIF monitor configuration::context_ok; google_requests=0')
+            return 0
+        if mode == 'preview':
+            preview(kind, token)
+            return 0
+        if kind == 'ga4_privacy':
+            return privacy_schedule(token, environ.get('GITHUB_REPOSITORY', ''),
+                                    environ.get('GITHUB_RUN_ID', ''), github_token)
+        if kind == 'ga4_report':
+            return report_schedule(token)
+        if kind == 'gsc_monitor':
+            return gsc_monitor_schedule(token)
+        if kind == 'gsc_inspection':
+            return inspection_schedule(token)
+        raise MonitorError('invalid_inputs')
+    except Exception:
+        # Do not print exception text, provider responses, credentials, or report rows.
+        print('::error title=Google WIF monitor::read_or_delivery_unconfirmed; '
+              'google_writes=0; indexing_requests=0', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

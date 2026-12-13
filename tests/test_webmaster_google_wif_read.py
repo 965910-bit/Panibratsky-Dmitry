@@ -351,11 +351,14 @@ class MainTests(unittest.TestCase):
 
     def test_production_gsc_job_is_manual_isolated_and_read_only(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text(encoding='utf-8')
-        ga4, gsc = workflow.split('\n  gsc:\n', 1)
+        ga4, tail = workflow.split('\n  gsc:\n', 1)
+        gsc = tail.split('\n  # Previews', 1)[0]
         self.assertIn('  workflow_dispatch:', workflow)
-        self.assertNotIn('  schedule:', workflow)
+        self.assertIn('  schedule:', workflow)
         self.assertNotIn('  push:', workflow)
-        self.assertIn("inputs.operation != 'gsc_check'", ga4)
+        self.assertIn("inputs.operation == 'check'", ga4)
+        self.assertIn("github.event_name == 'workflow_dispatch'", ga4)
+        self.assertIn("github.event_name == 'workflow_dispatch'", gsc)
         self.assertIn("inputs.operation == 'gsc_check'", gsc)
         self.assertIn("github.ref == 'refs/heads/main'", gsc)
         self.assertIn("github.repository_id == '1102759388'", gsc)
@@ -375,7 +378,7 @@ class MainTests(unittest.TestCase):
         self.assertIn('GSC_WIF_ACCESS_TOKEN: ${{ steps.gsc_auth.outputs.access_token }}', gsc)
         self.assertLess(gsc.index('--check-config'), gsc.index('id: gsc_auth'))
         self.assertLess(gsc.index('invalid_inputs; google_requests=0'), gsc.index('id: gsc_auth'))
-        self.assertNotIn('${{ secrets.', workflow)
+        self.assertNotIn('${{ secrets.', ga4 + gsc)
         self.assertNotIn('register_gsc_domain:', workflow)
         self.assertNotIn('gsc_register_branch:', workflow)
         self.assertNotIn('webmaster_google_wif_register.py', workflow)
