@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {isTestEvent,EVENTS}=require('../scripts/analytics_ga4_delivery_browser.cjs');
+const {isTestEvent,hasHeadlessSignal,EVENTS}=require('../scripts/analytics_ga4_delivery_browser.cjs');
 const req=(url,body='')=>({url:()=>url,postData:()=>body});
 const base='https://www.google-analytics.com/g/collect?tid=G-DM41FJYWX0';
 test('matches the exact test event and the expected GA4 stream only',()=>{
@@ -13,5 +13,11 @@ test('matches the exact test event and the expected GA4 stream only',()=>{
  assert.equal(isTestEvent(req('https://www.google-analytics.com/g/collect?tid=G-WRONG&en=scm_delivery_test')),false);
  assert.equal(isTestEvent(req(base+'&en='+EVENTS.ga4_standard_delivery_test),EVENTS.ga4_standard_delivery_test),true);
  assert.equal(isTestEvent(req(base+'&en='+EVENTS.ga4_standard_delivery_test)),false);
+ assert.equal(isTestEvent(req(base+'&en='+EVENTS.ga4_headed_delivery_test),EVENTS.ga4_headed_delivery_test),true);
  assert.equal(isTestEvent(req(base+'&en=arbitrary_goal'),'arbitrary_goal'),false);
+});
+test('the headed diagnostic refuses headless-identifying browser signals',()=>{
+ assert.equal(hasHeadlessSignal('Mozilla Chrome/123',['Chromium','Google Chrome']),false);
+ assert.equal(hasHeadlessSignal('Mozilla HeadlessChrome/123',['Chromium']),true);
+ assert.equal(hasHeadlessSignal('Mozilla Chrome/123',['HeadlessChrome']),true);
 });

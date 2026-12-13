@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+# The optional real recrawl must not overlap the durable or manual sender.
+concurrency:
+  group: yandex-recrawl
+  cancel-in-progress: false
+
 jobs:
   audit:
     if: github.ref == 'refs/heads/main' && vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true'

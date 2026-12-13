@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""JSON-backed recrawl queue in the repository (replaces Cloudflare D1).
+"""Historical JSON recrawl snapshot and migration helpers.
 
-Concurrency in GitHub Actions guarantees a single runner at a time, and
-git commit + push provides atomic state persistence.
+The live queue uses the separately verified D1 database. A local JSON file and
+an attempted push to protected main do not provide reliable runner persistence.
 """
 import json
 import os

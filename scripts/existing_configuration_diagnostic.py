@@ -99,7 +99,8 @@ def app_permissions(env, *, sign=app_jwt, fetch=_installation):
     key = env.get('SCM_PUBLICATION_APP_PRIVATE_KEY', '')
     if not app_id or not key:
         return {'app': 'not_available', 'secrets_permission': 'unavailable',
-                'variables_permission': 'unavailable'}
+                'variables_permission': 'unavailable', 'pages_permission': 'unavailable',
+                'administration_permission': 'unavailable'}
     try:
         repository = env.get('GITHUB_REPOSITORY', '')
         _installation_url(repository)  # Validate before handling the app key or making a request.
@@ -118,10 +119,13 @@ def app_permissions(env, *, sign=app_jwt, fetch=_installation):
             return value if value in ('read', 'write') else 'unrecognized'
 
         return {'app': 'confirmed', 'secrets_permission': classify('secrets'),
-                'variables_permission': classify('actions_variables')}
+                'variables_permission': classify('actions_variables'),
+                'pages_permission': classify('pages'),
+                'administration_permission': classify('administration')}
     except Exception:
         return {'app': 'unconfirmed', 'secrets_permission': 'unavailable',
-                'variables_permission': 'unavailable'}
+                'variables_permission': 'unavailable', 'pages_permission': 'unavailable',
+                'administration_permission': 'unavailable'}
 
 
 def main():

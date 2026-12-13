@@ -71,14 +71,18 @@ class ExistingConfigurationTests(unittest.TestCase):
 
     def test_actual_installation_grants_are_classified_not_modified(self):
         sign = mock.Mock(return_value='signed-jwt')
-        fetch = mock.Mock(return_value=installation({'secrets': 'write', 'actions_variables': 'read'}))
+        fetch = mock.Mock(return_value=installation({'secrets': 'write', 'actions_variables': 'read',
+                                                     'pages': 'write', 'administration': 'read'}))
         self.assertEqual(diagnostic.app_permissions(env(), sign=sign, fetch=fetch),
-                         {'app': 'confirmed', 'secrets_permission': 'write', 'variables_permission': 'read'})
+                         {'app': 'confirmed', 'secrets_permission': 'write', 'variables_permission': 'read',
+                          'pages_permission': 'write', 'administration_permission': 'read'})
         sign.assert_called_once_with(APP_ID, KEY)
         fetch.assert_called_once_with('signed-jwt', REPOSITORY)
         result = diagnostic.app_permissions(env(), sign=sign, fetch=lambda *_: installation({}))
         self.assertEqual(result['secrets_permission'], 'not_listed')
         self.assertEqual(result['variables_permission'], 'not_listed')
+        self.assertEqual(result['pages_permission'], 'not_listed')
+        self.assertEqual(result['administration_permission'], 'not_listed')
 
     def test_app_errors_and_mismatched_identities_fail_closed_without_details(self):
         for response in [installation({'secrets': 'admin'}),

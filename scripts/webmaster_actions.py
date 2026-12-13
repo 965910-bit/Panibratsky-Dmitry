@@ -21,11 +21,6 @@ MAP = SITE + 'sitemap.xml'
 MAX_URLS = 5
 TASK_ID = re.compile(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z')
 MAX_RESPONSE = 2 * 1024 * 1024
-# The provider reported its Sitemap tool as read-only on an owner screenshot, so
-# writes were paused. Yandex now reports sitemap=already_open and re-submitting a
-# map it already has returns SITEMAP_ALREADY_ADDED (handled as success), so the
-# pause protected nothing and only blocked legitimate writes.
-SITEMAP_WRITES_PAUSED = False
 
 
 class ActionError(Exception):
@@ -172,8 +167,6 @@ def yandex_action(token, urls, apply, request=api, *, manage_sitemap=True):
             raise ActionError('sitemap list incomplete; no write')
         sitemap = 'already_present' if present else 'would_submit'
         if not present and apply:
-            if SITEMAP_WRITES_PAUSED:
-                raise ActionError('Yandex sitemap writes paused; no submission attempted')
             try:
                 response = request(base + '/user-added-sitemaps', token, 'OAuth', method='POST', body={'url': MAP})
                 if not isinstance(response, dict) or not isinstance(response.get('sitemap_id'), str) or not response['sitemap_id']:

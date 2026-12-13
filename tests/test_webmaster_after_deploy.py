@@ -175,19 +175,22 @@ class Tests(unittest.TestCase):
 
     def test_workflow_has_no_public_results_or_summary(self):
         workflow=(Path(__file__).resolve().parents[1]/'.github/workflows/webmaster-after-pages.yml').read_text(encoding='utf-8')
-        self.assertIn('PRIVATE_REPORT_APPROVED_CHAT_ID',workflow)
-        self.assertIn('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED',workflow)
+        self.assertIn('inputs[operation]=gsc_sitemap',workflow)
+        self.assertNotIn('SCM_WM_YANDEX_ACCESS_TOKEN',workflow)
         self.assertNotIn('GITHUB_STEP_SUMMARY',workflow)
         self.assertNotIn('tee ',workflow)
 
 if __name__=='__main__':unittest.main()
 
 class ReenabledProviderTests(unittest.TestCase):
-    def test_live_workflow_enables_yandex_and_delegates_google_without_stale_oauth(self):
-        workflow=(Path(__file__).resolve().parents[1]/'.github/workflows/webmaster-after-pages.yml').read_text()
-        self.assertIn("SCM_WEBMASTER_AUTOMATION: '1'", workflow)
-        self.assertIn("SCM_WEBMASTER_GOOGLE_WIF: 'true'", workflow)
+    def test_live_workflow_separates_durable_yandex_and_google_without_stale_oauth(self):
+        workflows=Path(__file__).resolve().parents[1]/'.github/workflows'
+        workflow=(workflows/'webmaster-after-pages.yml').read_text()
+        self.assertIn('inputs[operation]=gsc_sitemap', workflow)
         self.assertNotIn('SCM_WM_GOOGLE_REFRESH_TOKEN:', workflow)
+        queue=(workflows/'recrawl-json-queue-auto.yml').read_text()
+        self.assertIn('python scripts/webmaster_d1_queue_live.py', queue)
+        self.assertNotIn('git push', queue)
 
     def test_automatic_yandex_recrawl_does_not_repeat_unknown_sitemap_write(self):
         with mock.patch.object(w, 'yandex_action', return_value={'sitemap':'not_checked','recrawl':[]}) as action:
