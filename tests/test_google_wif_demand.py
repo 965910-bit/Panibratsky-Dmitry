@@ -50,6 +50,24 @@ class ContextTests(unittest.TestCase):
                 demand.check_context({**valid_env(), key: value})
         demand.check_context({**valid_env(), 'SCM_DEMAND_REPORTS_OWNER_CONFIRMED': 'true'})
 
+    def test_weekly_schedule_requires_exact_cron_and_wif_switch(self):
+        scheduled = {**valid_env(), 'GITHUB_EVENT_NAME': 'schedule',
+                     'SCM_WIF_DEMAND_OPERATION': '', 'SCM_WIF_DEMAND_APPLY': '',
+                     'SCM_WIF_DEMAND_SCHEDULE_CRON': '0 0 * * 0',
+                     'SCM_WIF_SCHEDULES_ENABLED': 'true'}
+        demand.check_context(scheduled)
+        for key, value in (
+            ('SCM_WIF_DEMAND_SCHEDULE_CRON', '0 1 * * 0'),
+            ('SCM_WIF_DEMAND_SCHEDULE_CRON', ''),
+            ('SCM_WIF_SCHEDULES_ENABLED', ''),
+            ('SCM_WIF_SCHEDULES_ENABLED', 'false'),
+            ('SCM_WIF_SCHEDULES_ENABLED', 'TRUE'),
+            ('GITHUB_RUN_ATTEMPT', '2'), ('GITHUB_REF_PROTECTED', 'false'),
+            ('SCM_DEMAND_REPORTS_OWNER_CONFIRMED', 'false'),
+        ):
+            with self.subTest(key=key, value=value), self.assertRaises(demand.DemandError):
+                demand.check_context({**scheduled, key: value})
+
     def test_config_preflight_has_no_google_read_or_delivery(self):
         env = {**valid_env(), 'GSC_DEMAND_WIF_ACCESS_TOKEN': TOKEN}
         out = io.StringIO()
@@ -131,7 +149,7 @@ class WorkflowTests(unittest.TestCase):
         section = text.split('\n  ' + name + ':\n', 1)[1]
         return re.split(r'\n  [a-z][a-z0-9_]*:\n', section, maxsplit=1)[0]
 
-    def test_one_off_job_is_explicit_bounded_and_private(self):
+    def test_manual_and_scheduled_job_is_explicit_bounded_and_private(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text(encoding='utf-8')
         self.assertIn('          - gsc_demand_report', workflow)
         job = self.job(workflow, 'gsc_demand_report')
@@ -139,6 +157,8 @@ class WorkflowTests(unittest.TestCase):
                      "github.ref == 'refs/heads/main'", "github.repository_id == '1102759388'",
                      "github.repository_owner_id == '243865161'", "inputs.operation == 'gsc_demand_report'",
                      'inputs.apply == true', "inputs.event_name == ''", 'group: weekly-demand',
+                     "github.event_name == 'schedule'", "github.event.schedule == '0 0 * * 0'",
+                     "vars.SCM_WIF_SCHEDULES_ENABLED == 'true'", 'SCM_WIF_DEMAND_SCHEDULE_CRON',
                      'access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly',
                      'create_credentials_file: false', 'export_environment_variables: false',
                      'persist-credentials: false', '--require-demand-approval',
@@ -163,11 +183,22 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("steps.message.outcome == 'success'", google_doc)
         self.assertIn("(steps.yandex.outcome != 'success' || steps.yandex_document.outcome == 'success')", google_doc)
 
-    def test_existing_weekly_schedule_is_not_switched_by_manual_test(self):
+    def test_weekly_schedules_have_complementary_gates_and_a_shared_lock(self):
         weekly = (ROOT / '.github/workflows/weekly-demand.yml').read_text(encoding='utf-8')
-        self.assertIn("- cron: '0 0 * * 0'", weekly)
-        self.assertNotIn('gsc_demand_report', weekly)
-        self.assertNotIn('SCM_WIF_SCHEDULES_ENABLED', weekly)
+        wif = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text(encoding='utf-8')
+        job = self.job(wif, 'gsc_demand_report')
+        for text in (weekly, wif):
+            self.assertIn("- cron: '0 0 * * 0'", text)
+            self.assertIn('group: weekly-demand', text)
+            self.assertIn('cancel-in-progress: false', text)
+        self.assertIn("(github.event_name != 'schedule' || vars.SCM_WIF_SCHEDULES_ENABLED == '')", weekly)
+        self.assertIn("vars.SCM_WIF_SCHEDULES_ENABLED == 'true'", job)
+        self.assertIn('workflow_dispatch:', weekly)  # legacy manual recovery remains possible
+        self.assertIn('gsc_demand_report', wif)      # manual WIF remains possible
+        for value, old, new in (('', True, False), ('true', False, True),
+                                ('false', False, False), ('other', False, False)):
+            self.assertEqual((value == '', value == 'true'), (old, new))
+            self.assertFalse(old and new)
 
 
 if __name__ == '__main__':
