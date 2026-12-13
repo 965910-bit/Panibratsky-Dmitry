@@ -43,12 +43,10 @@ class Tests(unittest.TestCase):
                 return sites if url.endswith('/sites') else maps
             with self.assertRaises(w.ActionError):w.google_action('secret',True,req)
             self.assertNotIn('PUT',calls)
-    @mock.patch.object(w, "SITEMAP_WRITES_PAUSED", False)
     def test_yandex_write_and_quota(self):
         f=Fake(quota=0);r=w.yandex_action('x',[PAGE],True,f)
         self.assertEqual(r['sitemap'],'submitted');self.assertEqual(r['recrawl'][0]['status'],'quota_exhausted')
         self.assertFalse(any(u.endswith('/recrawl/queue') for u,_,_ in f.calls))
-    @mock.patch.object(w, "SITEMAP_WRITES_PAUSED", False)
     def test_yandex_sitemap_missing_id_is_unknown_not_success(self):
         f=Fake()
         def req(url,*a,**kw):
@@ -57,10 +55,9 @@ class Tests(unittest.TestCase):
             return f(url,*a,**kw)
         with self.assertRaises(w.ActionError): w.yandex_action('x',[],True,req)
 
-    def test_recrawl_mode_avoids_sitemap_even_if_paused(self):
+    def test_recrawl_mode_does_not_send_sitemap(self):
         f=Fake(sitemap=False,quota=2)
-        with mock.patch.object(w,'SITEMAP_WRITES_PAUSED',True):
-            result=w.yandex_action('x',[PAGE],True,f,manage_sitemap=False)
+        result=w.yandex_action('x',[PAGE],True,f,manage_sitemap=False)
         self.assertEqual(result['sitemap'],'not_checked')
         self.assertEqual(result['recrawl'][0]['status'],'accepted')
         self.assertFalse(any('user-added-sitemaps' in url for url,_,_ in f.calls))
@@ -83,11 +80,11 @@ class Tests(unittest.TestCase):
         with self.assertRaises(w.ActionError):w.yandex_action('x',['https://evil.test/'],True,f,manage_sitemap=False)
         self.assertEqual(f.calls,[])
         with self.assertRaises(w.ActionError):w.yandex_action('x',[],True,f,manage_sitemap='false')
-    def test_sitemap_provider_read_only_stops_before_any_post(self):
+    def test_explicit_apply_submits_missing_sitemap_without_artificial_pause(self):
         f=Fake()
-        with mock.patch.object(w,'SITEMAP_WRITES_PAUSED',True):
-            with self.assertRaises(w.ActionError): w.yandex_action('x',[PAGE],True,f)
-        self.assertTrue(all(method=='GET' for _,method,_ in f.calls))
+        result=w.yandex_action('x',[],True,f)
+        self.assertEqual(result['sitemap'],'submitted')
+        self.assertEqual(sum(method=='POST' for _,method,_ in f.calls),1)
     def test_already_added_and_quota_errors(self):
         for code,status,expected in [('URL_ALREADY_ADDED',409,'already_added'),('QUOTA_EXCEEDED',429,'quota_exhausted')]:
             f=Fake(sitemap=True,recrawl_error=w.ApiError(status,code));r=w.yandex_action('x',[PAGE],True,f)

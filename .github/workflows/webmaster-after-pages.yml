@@ -15,38 +15,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  update:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - name: Honor the deployment notification policy
-        id: deployment_policy
-        env:
-          DEPLOYED_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: python scripts/deployment_notification_policy.py
-      - name: Verify deployment and apply configured webmaster actions
-        if: steps.deployment_policy.outputs.notify == 'true'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          SCM_WEBMASTER_AUTOMATION: '1'
-          SCM_WEBMASTER_GOOGLE_WIF: 'true'
-          SCM_YANDEX_RECRAWL_AUTHORIZED: 'true'
-          SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED || 'true' }}
-          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
-          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
-          PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}
-          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
-        run: python scripts/webmaster_after_deploy.py
-
   google_sitemap:
     # WIF is trusted only from analytics-ga4-wif.yml. Dispatch its narrowly
     # scoped reconciliation after the exact current Pages build succeeds.

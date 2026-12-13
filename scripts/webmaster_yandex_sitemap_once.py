@@ -6,7 +6,6 @@ import re
 import sys
 import indexnow_submit as ix
 from webmaster_actions import ActionError, ApiError, api, yandex_action
-import webmaster_actions
 
 
 def run(repo, gh_token, token, *, apply, git=ix.git, fetch=ix.request, validate=ix.validate_live, action=yandex_action, emit=lambda stage: None):
@@ -66,10 +65,6 @@ def main():
     if apply_text not in ('true', 'false'):
         print('::error title=Yandex sitemap::invalid_mode; writes=0', file=sys.stderr);return 1
     apply = apply_text == 'true'
-    if apply and webmaster_actions.SITEMAP_WRITES_PAUSED:
-        print('::notice title=Yandex sitemap::paused_provider_read_only')
-        print('Сервис сообщает о режиме чтения. Добавление карты приостановлено; запросов не отправлено.')
-        return 0
     token=os.environ.pop('SCM_WM_YANDEX_ACCESS_TOKEN','')
     try:
         emit=lambda stage: print('::notice title=Yandex sitemap stage::'+stage,flush=True)

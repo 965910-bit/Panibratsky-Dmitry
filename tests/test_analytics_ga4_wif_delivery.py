@@ -43,7 +43,9 @@ class DeliveryTests(unittest.TestCase):
         with patch.object(d.identity,'check_config'):
             d.check_context({**base,'SCM_GA4_OPERATION':'ga4_delivery_check','SCM_GA4_APPLY':'false'})
             d.check_context({**base,'SCM_GA4_OPERATION':'ga4_standard_delivery_test','SCM_GA4_APPLY':'true'})
-            for operation,apply in [('ga4_delivery_check','true'),('ga4_standard_delivery_test','false'),('other','true')]:
+            d.check_context({**base,'SCM_GA4_OPERATION':'ga4_headed_delivery_test','SCM_GA4_APPLY':'true'})
+            for operation,apply in [('ga4_delivery_check','true'),('ga4_standard_delivery_test','false'),
+                                    ('ga4_headed_delivery_test','false'),('other','true')]:
                 with self.subTest(operation=operation), self.assertRaises(d.DeliveryError):
                     d.check_context({**base,'SCM_GA4_OPERATION':operation,'SCM_GA4_APPLY':apply})
 
@@ -53,12 +55,30 @@ class DeliveryTests(unittest.TestCase):
         env={'SCM_GA4_OPERATION':'ga4_delivery_check','SCM_GA4_APPLY':'false','GA4_WIF_ACCESS_TOKEN':'secret'}
         output=io.StringIO()
         with patch.dict(os.environ,env,clear=True), patch.object(d,'check_context'), \
-             patch.object(d,'status',side_effect=[True,False]) as status, \
+             patch.object(d,'status',side_effect=[True,False,True]) as status, \
+             patch.object(d,'historical_status',side_effect=[(False,False,False),(True,False,False),(False,False,False)]) as history, \
              patch.object(sys,'argv',['script','read']), contextlib.redirect_stdout(output):
             self.assertEqual(d.main(),0)
-        self.assertEqual([c.kwargs['event'] for c in status.call_args_list],[d.EVENT,d.STANDARD_EVENT])
-        self.assertIn('debug_in_realtime=true; standard_in_realtime=false; no_event_sent',output.getvalue())
+        self.assertEqual([c.kwargs['event'] for c in status.call_args_list],[d.EVENT,d.STANDARD_EVENT,d.HEADED_EVENT])
+        self.assertEqual([c.kwargs['event'] for c in history.call_args_list],[d.EVENT,d.STANDARD_EVENT,d.HEADED_EVENT])
+        self.assertIn('debug_in_realtime=true; standard_in_realtime=false; headed_in_realtime=true; no_event_sent',output.getvalue())
+        self.assertIn('debug_observed=false; standard_observed=true; headed_observed=false',output.getvalue())
         self.assertNotIn('secret',output.getvalue())
+
+    def test_history_queries_only_fixed_event_and_rejects_malformed_rows(self):
+        calls=[]
+        def fetch(prop, token, method, body):
+            calls.append((method,body))
+            return {'rows':[{'dimensionValues':[{'value':d.STANDARD_EVENT}],
+                             'metricValues':[{'value':'1'}]}], 'metadata':{'subjectToThresholding':False}}
+        self.assertEqual(d.historical_status('t',event=d.STANDARD_EVENT,verify=lambda _:True,fetch=fetch),
+                         (True,False,False))
+        self.assertEqual(calls[0][0],'runReport')
+        self.assertEqual(calls[0][1]['dateRanges'],[{'startDate':'yesterday','endDate':'today'}])
+        for event,result in [('goal',{}),(d.EVENT,{'rows':[{'dimensionValues':[{'value':'wrong'}],
+                                                            'metricValues':[{'value':'1'}]}]})]:
+            with self.assertRaises(d.DeliveryError):
+                d.historical_status('t',event=event,verify=lambda _:True,fetch=lambda *_:result)
 
     def test_context_requires_apply_and_first_attempt(self):
         from unittest.mock import patch

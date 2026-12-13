@@ -1,64 +1,60 @@
-name: Auto-enqueue changed HTML to JSON recrawl queue
+name: Durable Yandex recrawl queue
 
+# The cursor catches up on every successful Pages deployment and on schedule.
+# D1 stores each claim before a provider request; no runner filesystem is used
+# as durable storage and no workflow pushes queue commits to protected main.
 on:
-  push:
+  workflow_run:
+    workflows: ['pages-build-deployment']
+    types: [completed]
     branches: [main]
-    paths:
-      - '*.html'
+  schedule:
+    - cron: '17 3,9,15,21 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Run the durable queue, or only inspect its state'
+        type: choice
+        options: ['run', 'inspect']
+        default: 'run'
+        required: true
 
 permissions:
-  contents: write
+  contents: read
+  actions: read
 
+# Shared with the targeted manual recrawl workflow, so no two senders overlap.
 concurrency:
-  group: recrawl-json-queue
+  group: yandex-recrawl
   cancel-in-progress: false
 
 jobs:
-  enqueue:
+  queue:
+    if: >-
+      github.repository_id == '1102759388' &&
+      ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.run_attempt == 1) ||
+       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
-    continue-on-error: true
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Honor the deployment notification policy
-        id: deployment_policy
+      - name: Reconcile the durable queue and submit eligible pages
         env:
-          DEPLOYED_SHA: ${{ github.sha }}
-        run: python scripts/deployment_notification_policy.py
-      - name: Enqueue changed HTML pages
-        if: steps.deployment_policy.outputs.notify == 'true'
-        run: |
-          python - <<'PY'
-          import subprocess, sys
-          sys.path.insert(0, 'scripts')
-          import recrawl_json_queue as q
-
-          changed = subprocess.check_output(
-              ['git', 'diff', '--name-only', 'HEAD~1', 'HEAD', '--', '*.html'],
-              text=True,
-          ).splitlines()
-          urls = [f'https://scm-news.ru/{f}' for f in changed if f.strip() and '/' not in f]
-          if not urls:
-              print('No root HTML changes to enqueue.')
-              sys.exit(0)
-          rev = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
-          state = q.load_queue()
-          q.enqueue(state, urls, rev)
-          q.save_queue(q.DEFAULT_QUEUE_PATH, state)
-          print(f'Enqueued {len(urls)} URL(s) at {rev[:7]}')
-          PY
-      - name: Commit updated queue
-        if: steps.deployment_policy.outputs.notify == 'true'
-        run: |
-          if [ -n "$(git status --porcelain audit/продвижение/recrawl-queue.json)" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add audit/продвижение/recrawl-queue.json
-            git commit -m "chore: auto-enqueue changed HTML to recrawl queue"
-            git push
-          fi
+          GITHUB_TOKEN: ${{ github.token }}
+          QUEUE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'run' }}
+          SCM_YANDEX_RECRAWL_AUTHORIZED: 'true'
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
+          SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED || 'true' }}
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: python scripts/webmaster_d1_queue_live.py

@@ -14,7 +14,9 @@ import analytics_ga4_wif_read as identity
 
 EVENT = 'scm_delivery_test'
 STANDARD_EVENT = 'scm_delivery_standard_test'
-EVENTS = {'ga4_delivery_test': EVENT, 'ga4_standard_delivery_test': STANDARD_EVENT}
+HEADED_EVENT = 'scm_delivery_headed_test'
+EVENTS = {'ga4_delivery_test': EVENT, 'ga4_standard_delivery_test': STANDARD_EVENT,
+          'ga4_headed_delivery_test': HEADED_EVENT}
 
 
 class DeliveryError(Exception):
@@ -63,6 +65,39 @@ def status(token, *, event=EVENT, verify=identity.verify, list_pages=admin.pages
     return int(value) > 0
 
 
+def historical_status(token, *, event, verify=identity.verify, fetch=reports.request):
+    """Read one named non-key test over the last two days; never send an event."""
+    if event not in EVENTS.values() or verify(token) is not True:
+        raise DeliveryError('identity_or_event')
+    body = {'dateRanges': [{'startDate': 'yesterday', 'endDate': 'today'}],
+            'dimensions': [{'name': 'eventName'}], 'metrics': [{'name': 'eventCount'}],
+            'dimensionFilter': {'filter': {'fieldName': 'eventName',
+                'stringFilter': {'matchType': 'EXACT', 'value': event}}}, 'limit': '2'}
+    result = fetch(identity.PROPERTY, token, 'runReport', body)
+    if not isinstance(result, dict):
+        raise DeliveryError('invalid_report')
+    rows, metadata = result.get('rows', []), result.get('metadata', {})
+    if not isinstance(rows, list) or len(rows) > 1 or not isinstance(metadata, dict):
+        raise DeliveryError('invalid_report')
+    threshold, sampling = metadata.get('subjectToThresholding', False), metadata.get('samplingMetadatas', [])
+    if type(threshold) is not bool or not isinstance(sampling, list):
+        raise DeliveryError('invalid_report')
+    if not rows:
+        return False, threshold, bool(sampling)
+    row = rows[0]
+    if not isinstance(row, dict):
+        raise DeliveryError('invalid_report')
+    dims, vals = row.get('dimensionValues'), row.get('metricValues')
+    if (not isinstance(dims, list) or len(dims) != 1 or not isinstance(dims[0], dict)
+            or dims[0].get('value') != event or not isinstance(vals, list) or len(vals) != 1
+            or not isinstance(vals[0], dict)):
+        raise DeliveryError('invalid_report')
+    value = vals[0].get('value')
+    if not isinstance(value, str) or not value.isascii() or not value.isdigit() or len(value) > 20:
+        raise DeliveryError('invalid_report')
+    return int(value) > 0, threshold, bool(sampling)
+
+
 def main():
     token = os.environ.pop('GA4_WIF_ACCESS_TOKEN', '')
     try:
@@ -71,9 +106,19 @@ def main():
         if operation == 'ga4_delivery_check' and sys.argv[1:] == ['read']:
             debug_seen = status(token, event=EVENT)
             standard_seen = status(token, event=STANDARD_EVENT)
+            headed_seen = status(token, event=HEADED_EVENT)
             print('::notice title=GA4 delivery readback::debug_in_realtime=' + str(debug_seen).lower()
                   + '; standard_in_realtime=' + str(standard_seen).lower()
+                  + '; headed_in_realtime=' + str(headed_seen).lower()
                   + '; no_event_sent; missing_is_inconclusive')
+            debug_history, dt, ds = historical_status(token, event=EVENT)
+            standard_history, st, ss = historical_status(token, event=STANDARD_EVENT)
+            headed_history, ht, hs = historical_status(token, event=HEADED_EVENT)
+            print('::notice title=GA4 delivery history::debug_observed=' + str(debug_history).lower()
+                  + '; standard_observed=' + str(standard_history).lower()
+                  + '; headed_observed=' + str(headed_history).lower()
+                  + '; thresholded=' + str(dt or st or ht).lower() + '; sampled=' + str(ds or ss or hs).lower()
+                  + '; today_incomplete; missing_is_inconclusive; no_event_sent')
             return 0
         if operation not in EVENTS:
             raise DeliveryError('invalid_mode')

@@ -263,7 +263,9 @@ class OwnerFlowTests(unittest.TestCase):
         provider = (workflows / 'webmaster-after-pages.yml').read_text(encoding='utf-8')
         self.assertNotIn('secrets.SCM_WM_GOOGLE_REFRESH_TOKEN', provider)
         self.assertIn("inputs[operation]=gsc_sitemap", provider)
-        self.assertIn('secrets.PRIVATE_REPORT_APPROVED_CHAT_ID', provider)
+        self.assertNotIn('secrets.SCM_WM_YANDEX_ACCESS_TOKEN', provider)
+        durable = (workflows / 'recrawl-json-queue-auto.yml').read_text(encoding='utf-8')
+        self.assertIn('secrets.SCM_WM_YANDEX_ACCESS_TOKEN', durable)
 
 
 if __name__ == '__main__':

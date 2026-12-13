@@ -1,5 +1,6 @@
 import contextlib
 import io
+import inspect
 import os
 from pathlib import Path
 import subprocess
@@ -81,20 +82,18 @@ class DeploymentNotificationPolicyTests(unittest.TestCase):
 
     def test_all_automatic_write_steps_require_the_policy(self):
         workflows = ROOT / '.github' / 'workflows'
-        for filename, steps in {
-            'indexnow.yml':['Verify deployed pages and notify IndexNow'],
-            'webmaster-after-pages.yml':['Verify deployment and apply configured webmaster actions'],
-            'recrawl-json-queue-auto.yml':['Enqueue changed HTML pages', 'Commit updated queue'],
-        }.items():
-            text = (workflows / filename).read_text(encoding='utf-8')
-            self.assertIn('id: deployment_policy', text, filename)
-            self.assertIn('python scripts/deployment_notification_policy.py', text, filename)
-            for name in steps:
-                self.assertIn(f'- name: {name}\n        if: steps.deployment_policy.outputs.notify == \'true\'', text, filename)
-            if filename == 'recrawl-json-queue-auto.yml':
-                self.assertIn('DEPLOYED_SHA: ${{ github.sha }}', text)
-            else:
-                self.assertIn('DEPLOYED_SHA: ${{ github.event.workflow_run.head_sha }}', text)
+        indexnow = (workflows / 'indexnow.yml').read_text(encoding='utf-8')
+        self.assertIn('id: deployment_policy', indexnow)
+        self.assertIn('python scripts/deployment_notification_policy.py', indexnow)
+        self.assertIn("- name: Verify deployed pages and notify IndexNow\n        if: steps.deployment_policy.outputs.notify == 'true'", indexnow)
+        self.assertIn('DEPLOYED_SHA: ${{ github.event.workflow_run.head_sha }}', indexnow)
+        google = (workflows / 'webmaster-after-pages.yml').read_text(encoding='utf-8')
+        self.assertIn("steps.policy.outputs.notify == 'true'", google)
+        queue = (workflows / 'recrawl-json-queue-auto.yml').read_text(encoding='utf-8')
+        self.assertIn('python scripts/webmaster_d1_queue_live.py', queue)
+        import webmaster_d1_queue_live as durable
+        self.assertIsNotNone(durable.MARKER)
+        self.assertIn("if not marker:", inspect.getsource(durable.deployment_changes))
         ci = (workflows / 'site-tests.yml').read_text(encoding='utf-8')
         self.assertIn('- name: Check deployment notification policy without provider requests', ci)
         self.assertIn('DEPLOYED_SHA: ${{ github.sha }}', ci)
