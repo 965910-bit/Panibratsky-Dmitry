@@ -1,0 +1,62 @@
+name: GitHub Pages owner-approved health check
+
+# Read-only settings inspection. GitHub requires an installation token with
+# Pages and Administration write permission for GET /pages/health. The code's
+# HTTP allowlist excludes settings writes. GitHub may schedule a DNS health check.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scm-owner-pages-health
+  cancel-in-progress: false
+
+env:
+  SCM_PAGES_WORKFLOW_SHA: ${{ github.workflow_sha }}
+  NODE_DEBUG: ''
+  NODE_OPTIONS: ''
+  NODE_USE_ENV_PROXY: '0'
+
+jobs:
+  guard:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.repository_id == '1102759388' && github.repository_owner_id == '243865161' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Verify the protected owner-review environment
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/pages_owner_health.cjs guard
+
+  inspect:
+    needs: guard
+    if: >-
+      needs.guard.result == 'success' && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161' && github.run_attempt == '1'
+    # Only the owner can approve exposing the powerful App key to this job.
+    environment: scm-owner-control
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Inspect Pages health and revoke the short-lived installation token
+        env:
+          SCM_OWNER_CONTROL_PRIVATE_KEY: ${{ secrets.SCM_OWNER_CONTROL_PRIVATE_KEY }}
+        run: node scripts/pages_owner_health.cjs inspect
