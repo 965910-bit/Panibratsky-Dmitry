@@ -7,7 +7,6 @@ variable, the exact schedule, and Cloud's OIDC condition. Google requests are
 read-only, including GA4 runReport and Search Console URL Inspection POSTs.
 """
 from collections import Counter
-from datetime import datetime, timezone
 import os
 import re
 import sys
@@ -41,17 +40,6 @@ SCHEDULES = {
     '29 10 * * *': 'gsc_monitor',
     '13 9 * * 2': 'gsc_inspection',
 }
-# Owner-approved, one-day live verification. This exercises the same monitor
-# functions and destinations as the schedules, but the OIDC event is manual.
-VERIFY_NOW = {
-    'ga4_privacy_test_now': 'ga4_privacy',
-    'ga4_report_test_now': 'ga4_report',
-    'gsc_monitor_test_now': 'gsc_monitor',
-    'gsc_inspection_test_now': 'gsc_inspection',
-}
-VERIFY_NOW_DATE_UTC = '2026-12-13'
-# Temporary, read-only probe of a genuine GitHub schedule OIDC event.
-ONE_OFF_SCHEDULE_PROBE = '24 9 13 12 *'
 MAX_INSPECTION_URLS = 100
 INSPECTION_MAX_SECONDS = 900
 MAX_SITEMAPS = 5000
@@ -64,7 +52,7 @@ class MonitorError(Exception):
     """A fixed, non-sensitive failure category."""
 
 
-def check_context(env, *, today=None):
+def check_context(env):
     """Reject unexpected refs, workflows, inputs and schedule attempts before auth."""
     repo = env.get('GITHUB_REPOSITORY', '')
     if not isinstance(repo, str) or not ga4.REPO_PATTERN.fullmatch(repo):
@@ -86,30 +74,12 @@ def check_context(env, *, today=None):
     kind = env.get('SCM_WIF_MONITOR', '')
     event = env.get('GITHUB_EVENT_NAME')
     if event == 'workflow_dispatch':
-        if (kind in PREVIEWS and env.get('SCM_WIF_APPLY') == 'false'
-                and env.get('SCM_WIF_EVENT_NAME', '') == ''):
-            return 'preview', PREVIEWS[kind]
-        # The owner explicitly approved real private deliveries and issue
-        # reconciliation for this one-day test; Google scopes remain read-only.
-        day = today if today is not None else datetime.now(timezone.utc).date().isoformat()
-        operation = env.get('SCM_WIF_REQUESTED_OPERATION', '')
-        if (day != VERIFY_NOW_DATE_UTC or operation not in VERIFY_NOW or VERIFY_NOW[operation] != kind
-                or env.get('SCM_WIF_APPLY') != 'true'
-                or env.get('SCM_WIF_EVENT_NAME', '') != ''
-                or env.get('SCM_WIF_SCHEDULE_CRON', '') != ''
-                or env.get('SCM_WIF_SCHEDULES_ENABLED') != 'true'
-                or (kind != 'ga4_privacy'
-                    and env.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED', '') not in ('', 'true'))):
+        if (kind not in PREVIEWS or env.get('SCM_WIF_APPLY') != 'false'
+                or env.get('SCM_WIF_EVENT_NAME', '') != ''):
             raise MonitorError('invalid_inputs')
-        return 'verify_now', kind
+        return 'preview', PREVIEWS[kind]
     if event == 'schedule':
         cron = env.get('SCM_WIF_SCHEDULE_CRON', '')
-        if cron == ONE_OFF_SCHEDULE_PROBE:
-            day = today if today is not None else datetime.now(timezone.utc).date().isoformat()
-            if (day != VERIFY_NOW_DATE_UTC or kind != 'schedule_oidc_probe'
-                    or env.get('SCM_WIF_SCHEDULES_ENABLED') != 'true'):
-                raise MonitorError('schedule_rejected')
-            return 'schedule_probe', 'schedule_oidc_probe'
         if (env.get('SCM_WIF_SCHEDULES_ENABLED') != 'true'
                 or cron not in SCHEDULES or kind != SCHEDULES[cron]):
             raise MonitorError('schedule_rejected')
