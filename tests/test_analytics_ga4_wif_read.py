@@ -386,10 +386,12 @@ class TestWifProbe(unittest.TestCase):
 
 
 class TestWorkflowSafety(unittest.TestCase):
-    def test_workflow_is_manual_and_uses_the_editor_scope_without_user_management(self):
+    def test_manual_ga4_job_uses_editor_scope_without_user_management(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text(encoding='utf-8')
+        ga4_job = workflow.split('\n  gsc:\n', 1)[0]
         self.assertIn('  workflow_dispatch:', workflow)
-        self.assertNotIn('  schedule:', workflow)
+        self.assertIn('  schedule:', workflow)
+        self.assertIn("github.event_name == 'workflow_dispatch'", ga4_job)
         self.assertNotIn('  pull_request:', workflow)
         self.assertNotIn('  push:', workflow)
         self.assertIn('id-token: write', workflow)
@@ -401,14 +403,14 @@ class TestWorkflowSafety(unittest.TestCase):
         self.assertIn('export_environment_variables: false', workflow)
         self.assertIn('workload_identity_provider: ' + probe.PROVIDER, workflow)
         self.assertIn('service_account: ' + probe.SERVICE_ACCOUNT, workflow)
-        self.assertNotIn('${{ secrets.', workflow)
+        self.assertNotIn('${{ secrets.', ga4_job)
         self.assertIn('default: check', workflow)
         self.assertIn('default: false', workflow)
         self.assertIn('cancel-in-progress: false', workflow)
         self.assertIn('google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093', workflow)
         self.assertIn('github.repository_id == \'1102759388\'', workflow)
         self.assertIn('github.repository_owner_id == \'243865161\'', workflow)
-        self.assertNotIn('TELEGRAM', workflow)
+        self.assertNotIn('TELEGRAM', ga4_job)
         self.assertIn('ref: ${{ github.workflow_sha }}', workflow)
 
     def test_legacy_privacy_writers_share_the_configuration_lock(self):

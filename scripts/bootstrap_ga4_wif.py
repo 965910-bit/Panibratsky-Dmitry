@@ -81,6 +81,21 @@ def condition(branch_sha=None, branch_ref=None):
             + "' && assertion.event_name=='workflow_dispatch' && (" + branches + ')')
 
 
+def scheduled_condition():
+    """Build, but never apply, the separately approved main-only schedule policy.
+
+    The existing setup and promotion commands continue to require the original
+    dispatch-only condition; they reject an already changed provider rather than
+    silently changing it. No temporary branch is included in this policy.
+    """
+    original = "assertion.event_name=='workflow_dispatch'"
+    replacement = "(assertion.event_name=='workflow_dispatch' || assertion.event_name=='schedule')"
+    current = condition()
+    if current.count(original) != 1:
+        raise SetupError('arguments', 'unexpected_condition')
+    return current.replace(original, replacement, 1)
+
+
 def _run(stage, *args, json_output=False):
     command = ['gcloud', *args, '--project=' + PROJECT, '--quiet']
     if json_output:

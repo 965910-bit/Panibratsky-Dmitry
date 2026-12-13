@@ -1,0 +1,431 @@
+"""Offline security and regression tests for opt-in WIF monitoring."""
+import contextlib
+import io
+import sys
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import analytics_ga4_wif_read as ga4
+import analytics_ga4_reports_diagnostic as reports
+import google_wif_monitors as monitors
+
+TOKEN = 'ya29.Test_token-123456789'
+SHA = 'a' * 40
+REPO = 'example/repository'
+STREAM = ga4.PROPERTY + '/dataStreams/12345'
+
+
+def base_env():
+    return {
+        'GITHUB_REPOSITORY': REPO,
+        'GITHUB_REPOSITORY_ID': ga4.REPOSITORY_ID,
+        'GITHUB_REPOSITORY_OWNER_ID': ga4.OWNER_ID,
+        'GITHUB_REF': 'refs/heads/main',
+        'GITHUB_REF_PROTECTED': 'true',
+        'GITHUB_WORKFLOW_REF': REPO + '/' + ga4.MAIN_WORKFLOW + '@refs/heads/main',
+        'GITHUB_SHA': SHA,
+        'SCM_WIF_WORKFLOW_SHA': SHA,
+        'GITHUB_RUN_ATTEMPT': '1',
+        'GITHUB_RUN_ID': '1234',
+    }
+
+
+def preview_env(operation='ga4_privacy_preview'):
+    return {**base_env(), 'GITHUB_EVENT_NAME': 'workflow_dispatch',
+            'SCM_WIF_MONITOR': operation, 'SCM_WIF_APPLY': 'false',
+            'SCM_WIF_EVENT_NAME': ''}
+
+
+def schedule_env(cron='17 6 * * *'):
+    return {**base_env(), 'GITHUB_EVENT_NAME': 'schedule',
+            'SCM_WIF_MONITOR': monitors.SCHEDULES[cron], 'SCM_WIF_SCHEDULE_CRON': cron,
+            'SCM_WIF_SCHEDULES_ENABLED': 'true', 'SCM_PRIVATE_REPORTS_OWNER_CONFIRMED': 'true'}
+
+
+def inspection_payload():
+    return {'inspectionResult': {'indexStatusResult': {
+        'coverageState': 'Submitted and indexed', 'verdict': 'PASS',
+        'robotsTxtState': 'ALLOWED', 'indexingState': 'INDEXING_ALLOWED',
+        'pageFetchState': 'SUCCESSFUL'}}}
+
+
+class TestContext(unittest.TestCase):
+    def test_each_preview_and_schedule_is_exactly_allowlisted(self):
+        for operation, kind in monitors.PREVIEWS.items():
+            with self.subTest(operation=operation):
+                self.assertEqual(monitors.check_context(preview_env(operation)), ('preview', kind))
+        for cron, kind in monitors.SCHEDULES.items():
+            with self.subTest(cron=cron):
+                self.assertEqual(monitors.check_context(schedule_env(cron)), ('scheduled', kind))
+
+    def test_untrusted_context_is_rejected(self):
+        bad_values = {
+            'GITHUB_REPOSITORY': '../bad', 'GITHUB_REPOSITORY_ID': '0',
+            'GITHUB_REPOSITORY_OWNER_ID': '0', 'GITHUB_REF': 'refs/heads/feature',
+            'GITHUB_REF_PROTECTED': 'false', 'GITHUB_WORKFLOW_REF': 'wrong',
+            'GITHUB_SHA': 'f' * 40, 'SCM_WIF_WORKFLOW_SHA': 'not-a-sha',
+            'GITHUB_RUN_ATTEMPT': '2', 'GITHUB_EVENT_NAME': 'push',
+            'SCM_WIF_APPLY': 'true', 'SCM_WIF_EVENT_NAME': 'unrelated',
+            'SCM_WIF_MONITOR': 'key_event',
+        }
+        for key, value in bad_values.items():
+            values = preview_env(); values[key] = value
+            with self.subTest(key=key), self.assertRaises(monitors.MonitorError):
+                monitors.check_context(values)
+
+    def test_schedule_requires_opt_in_matching_cron_and_recipient_consent(self):
+        for key, value in (('SCM_WIF_SCHEDULES_ENABLED', ''),
+                           ('SCM_WIF_SCHEDULES_ENABLED', 'false'),
+                           ('SCM_WIF_SCHEDULE_CRON', '* * * * *'),
+                           ('SCM_WIF_MONITOR', 'gsc_inspection'),
+                           ('GITHUB_RUN_ATTEMPT', '2')):
+            values = schedule_env(); values[key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(monitors.MonitorError):
+                monitors.check_context(values)
+        values = schedule_env('53 11 * * 1')
+        values['SCM_PRIVATE_REPORTS_OWNER_CONFIRMED'] = 'false'
+        with self.assertRaises(monitors.MonitorError):
+            monitors.check_context(values)
+        values['SCM_PRIVATE_REPORTS_OWNER_CONFIRMED'] = ''
+        self.assertEqual(monitors.check_context(values), ('scheduled', 'ga4_report'))
+
+    def test_preflight_makes_no_read_or_delivery_and_consumes_environment_token(self):
+        values = preview_env(); values['MONITOR_WIF_ACCESS_TOKEN'] = TOKEN
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), mock.patch.object(monitors, 'preview') as run:
+            self.assertEqual(monitors.main(['--check-config'], values), 0)
+        run.assert_not_called()
+        self.assertNotIn('MONITOR_WIF_ACCESS_TOKEN', values)
+        self.assertNotIn(TOKEN, output.getvalue())
+        self.assertIn('google_requests=0', output.getvalue())
+
+    def test_bad_preview_cannot_run_any_read_or_scheduled_action(self):
+        for key, bad in (('SCM_WIF_APPLY', 'true'), ('SCM_WIF_EVENT_NAME', 'unexpected'),
+                         ('GITHUB_REF_PROTECTED', 'false'), ('GITHUB_RUN_ATTEMPT', '2')):
+            values = preview_env(); values[key] = bad; values['MONITOR_WIF_ACCESS_TOKEN'] = TOKEN
+            out = io.StringIO()
+            with self.subTest(key=key), contextlib.redirect_stderr(out), \
+                    mock.patch.object(monitors, 'preview') as preview, \
+                    mock.patch.object(monitors, 'privacy_schedule') as privacy:
+                self.assertEqual(monitors.main([], values), 1)
+            preview.assert_not_called(); privacy.assert_not_called()
+            self.assertNotIn(TOKEN, out.getvalue())
+
+    def test_scheduled_kind_cannot_be_used_as_a_manual_preview(self):
+        values = preview_env('ga4_privacy')
+        with self.assertRaises(monitors.MonitorError):
+            monitors.check_context(values)
+
+
+class TestReadOnlySources(unittest.TestCase):
+    def test_privacy_reads_only_verified_exact_stream_and_validates_flags(self):
+        verify = mock.Mock(return_value=STREAM)
+        get = mock.Mock(return_value={'name': STREAM + '/enhancedMeasurementSettings',
+                                      'formInteractionsEnabled': True,
+                                      'siteSearchEnabled': False})
+        result = monitors.read_ga4_privacy(TOKEN, verify=verify, get=get)
+        self.assertEqual(result, {'forms': True, 'search': False, 'outbound': False})
+        verify.assert_called_once_with(TOKEN, include_stream=True)
+        get.assert_called_once_with('v1alpha/' + STREAM + '/enhancedMeasurementSettings', TOKEN)
+        for payload in ({'name': 'wrong'},
+                        {'name': STREAM + '/enhancedMeasurementSettings', 'outboundClicksEnabled': 'false'}):
+            with self.subTest(payload=payload), self.assertRaises(monitors.MonitorError):
+                monitors.read_ga4_privacy(TOKEN, verify=verify, get=lambda *_: payload)
+        get.reset_mock()
+        with self.assertRaises(monitors.MonitorError):
+            monitors.read_ga4_privacy(TOKEN, verify=lambda *_a, **_k: 'properties/999/dataStreams/1', get=get)
+        get.assert_not_called()
+
+    def test_report_requires_verified_identity_and_exact_property(self):
+        read = mock.Mock(return_value={'observed': []})
+        self.assertEqual(monitors.read_ga4_report(TOKEN, verify=lambda _t: True, read=read), {'observed': []})
+        read.assert_called_once_with(ga4.PROPERTY, TOKEN)
+        read.reset_mock()
+        with self.assertRaises(monitors.MonitorError):
+            monitors.read_ga4_report(TOKEN, verify=lambda _t: False, read=read)
+        read.assert_not_called()
+
+    def test_report_helper_reads_only_the_preexisting_bounded_query(self):
+        fetch = mock.Mock(return_value={'rows': []})
+        result = reports.inspect_with_token(ga4.PROPERTY, TOKEN, fetch=fetch)
+        self.assertEqual(result['observed'], [])
+        prop, token, method, body = fetch.call_args.args
+        self.assertEqual((prop, token, method), (ga4.PROPERTY, TOKEN, 'runReport'))
+        self.assertEqual(body['limit'], '100')
+        self.assertEqual(body['dateRanges'], [{'startDate': '28daysAgo', 'endDate': 'yesterday'}])
+        with self.assertRaises(reports.ReportError):
+            reports.inspect_with_token('https://other', TOKEN, fetch=fetch)
+
+    def test_gsc_sitemap_requires_fixed_owner_and_only_fixed_get(self):
+        request = mock.Mock(return_value={'sitemap': [{'path': monitors.MAP, 'errors': '2'}]})
+        result = monitors.read_gsc_sitemap(TOKEN, verify=lambda _t: 'siteOwner', request=request)
+        self.assertEqual(result['sitemap_health'], 'error')
+        request.assert_called_once_with(monitors.SITEMAPS_URL, TOKEN, 'Bearer')
+        self.assertIn('sc-domain%3Ascm-news.ru', monitors.SITEMAPS_URL)
+        request.reset_mock()
+        with self.assertRaises(monitors.MonitorError):
+            monitors.read_gsc_sitemap(TOKEN, verify=lambda _t: 'siteFullUser', request=request)
+        request.assert_not_called()
+        for payload in ({'sitemap': 'bad'}, {'sitemap': [{'path': monitors.MAP}, {'path': monitors.MAP}]},
+                        {'sitemap': [{}]}):
+            with self.subTest(payload=payload), self.assertRaises(monitors.MonitorError):
+                monitors.read_gsc_sitemap(TOKEN, verify=lambda _t: 'siteOwner', request=lambda *_: payload)
+        self.assertEqual(monitors.read_gsc_sitemap(TOKEN, verify=lambda _t: 'siteOwner',
+                                                   request=lambda *_: {})['sitemap_health'], 'missing')
+
+    def test_inspection_preview_checks_one_fixed_url_and_partial_full_run_stops(self):
+        urls = ('https://scm-news.ru/', 'https://scm-news.ru/about.html', 'https://scm-news.ru/career.html')
+        call = mock.Mock(return_value=inspection_payload())
+        with mock.patch.object(monitors.inspection, 'URLS', urls):
+            rows, total = monitors.read_gsc_inspection(TOKEN, full=False, verify=lambda _t: 'siteOwner', call=call)
+            self.assertEqual((len(rows), total), (1, 3))
+            call.assert_called_once_with(TOKEN, urls[0], monitors.DOMAIN_PROPERTY)
+            call.reset_mock(side_effect=True)
+            call.side_effect = [inspection_payload(), RuntimeError('private response')]
+            rows, total = monitors.read_gsc_inspection(TOKEN, full=True, verify=lambda _t: 'siteOwner', call=call)
+            self.assertEqual((len(rows), total, call.call_count), (1, 3, 2))
+            self.assertEqual(rows[0]['coverage'], 'submitted_indexed')
+
+    def test_inspection_preview_classifies_errors_without_exposing_details(self):
+        failures = (
+            (urllib.error.HTTPError('https://sensitive', 401, 'private', {}, None), 'inspection_http_401'),
+            (urllib.error.HTTPError('https://sensitive', 403, 'private', {}, None), 'inspection_http_403'),
+            (urllib.error.HTTPError('https://sensitive', 429, 'private', {}, None), 'inspection_http_429'),
+            (urllib.error.HTTPError('https://sensitive', 500, 'private', {}, None), 'inspection_request'),
+            (monitors.SnapshotError('HTTP 403'), 'inspection_http_403'),
+            (monitors.SnapshotError('HTTP 403: sensitive body'), 'inspection_request'),
+            (urllib.error.URLError('sensitive body'), 'inspection_network'),
+            (TimeoutError('sensitive body'), 'inspection_timeout'),
+            (RuntimeError('sensitive body'), 'inspection_unexpected'),
+        )
+        for error, category in failures:
+            call = mock.Mock(side_effect=error)
+            with self.subTest(category=category), self.assertRaises(monitors.MonitorError) as caught:
+                monitors.read_gsc_inspection(TOKEN, full=False, verify=lambda _t: 'siteOwner', call=call)
+            self.assertEqual(str(caught.exception), category)
+            self.assertNotIn('sensitive', str(caught.exception))
+            call.assert_called_once()
+
+    def test_cli_logs_only_allowlisted_inspection_error_categories(self):
+        for message, expected in (('inspection_http_403', 'inspection_http_403'),
+                                  ('arbitrary sensitive text', 'read_or_delivery_unconfirmed')):
+            env = preview_env('gsc_inspection_preview')
+            env['MONITOR_WIF_ACCESS_TOKEN'] = TOKEN
+            output = io.StringIO()
+            with self.subTest(message=message), contextlib.redirect_stderr(output), \
+                    mock.patch.object(monitors, 'preview', side_effect=monitors.MonitorError(message)):
+                self.assertEqual(monitors.main([], env), 1)
+            self.assertIn(expected, output.getvalue())
+            self.assertNotIn('sensitive', output.getvalue())
+            self.assertNotIn(TOKEN, output.getvalue())
+
+    def test_inspection_reserves_time_for_partial_delivery(self):
+        urls = ('https://scm-news.ru/', 'https://scm-news.ru/about.html')
+        clock = iter((0, 1, monitors.INSPECTION_MAX_SECONDS + 1))
+        call = mock.Mock(return_value=inspection_payload())
+        with mock.patch.object(monitors.inspection, 'URLS', urls):
+            rows, total = monitors.read_gsc_inspection(TOKEN, full=True, verify=lambda _t: 'siteOwner',
+                                                        call=call, clock=lambda: next(clock))
+        self.assertEqual((len(rows), total, call.call_count), (1, 2, 1))
+
+    def test_inspection_rejects_untrusted_url_sets_and_permission(self):
+        for urls in ((), ('https://example.org/',), ('https://scm-news.ru/?q=x',),
+                     ('https://scm-news.ru/a', 'https://scm-news.ru/a')):
+            with self.subTest(urls=urls), mock.patch.object(monitors.inspection, 'URLS', urls), \
+                    self.assertRaises(monitors.MonitorError):
+                monitors.read_gsc_inspection(TOKEN, full=False, verify=lambda _t: 'siteOwner', call=mock.Mock())
+        call = mock.Mock()
+        with self.assertRaises(monitors.MonitorError):
+            monitors.read_gsc_inspection(TOKEN, full=True, verify=lambda _t: 'siteFullUser', call=call)
+        call.assert_not_called()
+
+    def test_preview_never_sends_or_updates_issues_and_logs_no_data(self):
+        cases = (('ga4_privacy', 'read_ga4_privacy', {'forms': True, 'search': False, 'outbound': False}),
+                 ('ga4_report', 'read_ga4_report', {'observed': ['private-event']}),
+                 ('gsc_monitor', 'read_gsc_sitemap', {'sitemap_health': 'healthy'}),
+                 ('gsc_inspection', 'read_gsc_inspection', ([{'url': 'private-url'}], 51)))
+        for kind, func, result in cases:
+            out = io.StringIO()
+            with self.subTest(kind=kind), contextlib.redirect_stdout(out), \
+                    mock.patch.object(monitors, func, return_value=result), \
+                    mock.patch.object(monitors, 'privacy_schedule') as issues, \
+                    mock.patch.object(monitors.telegram_report, 'send_sensitive_text') as send:
+                monitors.preview(kind, TOKEN)
+            issues.assert_not_called(); send.assert_not_called()
+            self.assertIn('google_writes=0; indexing_requests=0', out.getvalue())
+            self.assertIn('issue_writes=0; telegram_writes=0', out.getvalue())
+            self.assertNotIn('private-', out.getvalue()); self.assertNotIn(TOKEN, out.getvalue())
+            if kind == 'ga4_privacy':
+                self.assertIn('forms=enabled; search=disabled; outbound=disabled', out.getvalue())
+            if kind == 'gsc_monitor':
+                self.assertIn('sitemap_health=healthy', out.getvalue())
+
+    def test_preview_refuses_unexpected_output_instead_of_logging_it(self):
+        for kind, method, value in (
+                ('ga4_privacy', 'read_ga4_privacy', {'forms': 'sensitive', 'search': True, 'outbound': False}),
+                ('gsc_monitor', 'read_gsc_sitemap', {'sitemap_health': 'sensitive'})):
+            out = io.StringIO()
+            with self.subTest(kind=kind), contextlib.redirect_stdout(out), \
+                    mock.patch.object(monitors, method, return_value=value), \
+                    self.assertRaises(monitors.MonitorError):
+                monitors.preview(kind, TOKEN)
+            self.assertNotIn('sensitive', out.getvalue())
+
+
+class TestScheduledDelivery(unittest.TestCase):
+    def test_privacy_reads_once_and_unknown_never_closes_an_issue(self):
+        calls = []
+        def monitor(_creds, _repo, _run, _token, *, read):
+            try:
+                data = read(None)
+                status = 'failure' if data['forms'] else 'success'
+            except Exception:
+                status = 'failure'
+            calls.append(status)
+            return status, 'already_open' if status == 'failure' else 'closed'
+        reader = mock.Mock(return_value={'forms': False, 'search': False, 'outbound': False})
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(monitors.privacy_schedule(TOKEN, REPO, '1234', 'gh-token',
+                                                        read=reader, forms=monitor, search=monitor), 0)
+        reader.assert_called_once_with(TOKEN); self.assertEqual(calls, ['success', 'success'])
+        calls.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(monitors.privacy_schedule(TOKEN, REPO, '1234', 'gh-token',
+                                                        read=mock.Mock(side_effect=ValueError('private')),
+                                                        forms=monitor, search=monitor), 1)
+        self.assertEqual(calls, ['failure', 'failure'])
+
+    def test_one_issue_failure_does_not_suppress_the_other_alert(self):
+        second = mock.Mock(return_value=('success', 'clear'))
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = monitors.privacy_schedule(TOKEN, REPO, '1234', 'gh-token',
+                read=lambda _: {'forms': False, 'search': False, 'outbound': False},
+                forms=mock.Mock(side_effect=ValueError('private')), search=second)
+        self.assertEqual(result, 1); second.assert_called_once()
+
+    def test_weekly_preflights_before_read_and_sends_once_without_logging_report(self):
+        order = []
+        report = {'observed': [reports.GOALS[0]], 'page_view_observed': False,
+                  'thresholded': False, 'sampled': False}
+        def preflight(): order.append('preflight'); return 'bot', 'chat'
+        def read(_token): order.append('read'); return report
+        def send(text, bot, chat): order.append('send'); self.assertEqual((bot, chat), ('bot', 'chat')); self.assertIn(reports.GOALS[0], text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(monitors.report_schedule(TOKEN, read=read, preflight=preflight, send=send), 0)
+        self.assertEqual(order, ['preflight', 'read', 'send'])
+        self.assertNotIn(reports.GOALS[0], out.getvalue()); self.assertNotIn(TOKEN, out.getvalue())
+
+    def test_failed_preflight_never_collects_or_delivers(self):
+        read = mock.Mock(); send = mock.Mock()
+        with self.assertRaises(ValueError):
+            monitors.report_schedule(TOKEN, read=read, preflight=mock.Mock(side_effect=ValueError()), send=send)
+        read.assert_not_called(); send.assert_not_called()
+
+    def test_unavailable_report_delivers_one_generic_failure_without_private_error(self):
+        send = mock.Mock(); out = io.StringIO()
+        with contextlib.redirect_stderr(out):
+            status = monitors.report_schedule(TOKEN, read=mock.Mock(side_effect=ValueError('PRIVATE')),
+                                               preflight=lambda: ('bot', 'chat'), send=send)
+        self.assertEqual(status, 1); send.assert_called_once()
+        self.assertNotIn('PRIVATE', send.call_args.args[0] + out.getvalue())
+        self.assertIn('private_notice_confirmed', out.getvalue())
+
+    def test_gsc_monitor_preflights_then_sends_only_domain_sitemap_status(self):
+        order = []
+        def preflight(): order.append('preflight'); return 'bot', 'chat'
+        def read(_token): order.append('read'); return {'status': 'connected', 'sitemap_health': 'missing'}
+        def send(text, _bot, _chat): order.append('send'); self.assertIn('доменного ресурса', text)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(monitors.gsc_monitor_schedule(TOKEN, read=read, preflight=preflight, send=send), 0)
+        self.assertEqual(order, ['preflight', 'read', 'send'])
+
+    def test_inspection_partial_is_reported_as_partial_and_never_retried(self):
+        row = {'url': 'https://scm-news.ru/', 'coverage': 'submitted_indexed'}
+        read = mock.Mock(return_value=([row], 2)); send = mock.Mock(); out = io.StringIO()
+        with contextlib.redirect_stderr(out):
+            status = monitors.inspection_schedule(TOKEN, read=read, preflight=lambda: ('bot', 'chat'), send=send)
+        self.assertEqual(status, 1); read.assert_called_once_with(TOKEN, full=True); send.assert_called_once()
+        self.assertIn('проверено 1 из 2', send.call_args.args[0])
+        self.assertIn('partial_private_report; indexing_requests=0', out.getvalue())
+
+    def test_main_masks_errors_and_never_retries_a_delivery(self):
+        values = schedule_env('53 11 * * 1')
+        values['MONITOR_WIF_ACCESS_TOKEN'] = TOKEN
+        delivery = mock.Mock(side_effect=RuntimeError('PRIVATE ' + TOKEN)); out = io.StringIO()
+        with mock.patch.object(monitors, 'report_schedule', delivery), contextlib.redirect_stderr(out):
+            self.assertEqual(monitors.main([], values), 1)
+        delivery.assert_called_once_with(TOKEN)
+        self.assertNotIn('PRIVATE', out.getvalue()); self.assertNotIn(TOKEN, out.getvalue())
+        self.assertNotIn('MONITOR_WIF_ACCESS_TOKEN', values)
+
+
+class TestWorkflow(unittest.TestCase):
+    @staticmethod
+    def job(workflow, name):
+        marker = '\n  ' + name + ':\n'
+        section = workflow.split(marker, 1)[1]
+        import re
+        return re.split(r'\n  [a-z][a-z0-9_]*:\n', section, maxsplit=1)[0]
+
+    def test_preview_jobs_are_manual_read_only_and_have_no_delivery_secrets(self):
+        workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text()
+        for name, scope in (('ga4_monitor_preview', 'analytics.readonly'),
+                            ('gsc_monitor_preview', 'webmasters.readonly')):
+            job = self.job(workflow, name)
+            with self.subTest(job=name):
+                self.assertIn("github.event_name == 'workflow_dispatch'", job)
+                self.assertIn('access_token_scopes: https://www.googleapis.com/auth/' + scope, job)
+                self.assertNotIn('analytics.edit', job); self.assertNotIn('issues: write', job)
+                self.assertNotIn('${{ secrets.', job); self.assertNotIn('TELEGRAM', job)
+                self.assertLess(job.index('--check-config'), job.index('id: auth'))
+                self.assertIn('persist-credentials: false', job)
+                self.assertIn('create_credentials_file: false', job)
+
+    def test_four_scheduled_jobs_are_opt_in_scoped_and_run_preflight_first(self):
+        workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text()
+        self.assertEqual(workflow.count('    - cron:'), 4)
+        entries = (('scheduled_ga4_privacy', '17 6 * * *', 'analytics.readonly'),
+                   ('scheduled_ga4_report', '53 11 * * 1', 'analytics.readonly'),
+                   ('scheduled_gsc_monitor', '29 10 * * *', 'webmasters.readonly'),
+                   ('scheduled_gsc_inspection', '13 9 * * 2', 'webmasters.readonly'))
+        for name, cron, scope in entries:
+            job = self.job(workflow, name)
+            with self.subTest(job=name):
+                self.assertIn("github.event_name == 'schedule'", job)
+                self.assertIn("github.event.schedule == '" + cron + "'", job)
+                self.assertIn("vars.SCM_WIF_SCHEDULES_ENABLED == 'true' && false", job)
+                self.assertIn("github.ref == 'refs/heads/main'", job)
+                self.assertIn("github.repository_id == '1102759388'", job)
+                self.assertIn("github.repository_owner_id == '243865161'", job)
+                self.assertIn('access_token_scopes: https://www.googleapis.com/auth/' + scope, job)
+                self.assertNotIn('analytics.edit', job)
+                self.assertLess(job.index('--check-config'), job.index('id: auth'))
+                self.assertIn("steps.guard.outcome == 'success'", job)
+                self.assertIn('persist-credentials: false', job)
+                self.assertIn('create_credentials_file: false', job)
+                self.assertIn('export_environment_variables: false', job)
+                if name == 'scheduled_ga4_privacy':
+                    self.assertIn('issues: write', job); self.assertNotIn('TELEGRAM', job)
+                else:
+                    self.assertNotIn('issues: write', job)
+                    self.assertIn('TELEGRAM_REPORT_BOT_TOKEN', job)
+                    self.assertIn('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED', job)
+        self.assertIn('access_token_lifetime: 1500s', self.job(workflow, 'scheduled_gsc_inspection'))
+
+    def test_legacy_schedules_remain_unchanged_during_preparation(self):
+        for file in ('analytics-ga4-form-privacy-monitor.yml', 'analytics-ga4-reports-monitor.yml',
+                     'webmaster-google-monitor.yml', 'webmaster-google-full-inspection.yml'):
+            text = (ROOT / '.github/workflows' / file).read_text()
+            with self.subTest(file=file):
+                self.assertNotIn('SCM_WIF_SCHEDULES_ENABLED', text)
+                self.assertIn('workflow_dispatch:', text)
+                self.assertIn('schedule:', text)
+
+
+if __name__ == '__main__':
+    unittest.main()
