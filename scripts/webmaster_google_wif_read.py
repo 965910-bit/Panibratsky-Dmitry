@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Check one Search Console property via the pinned, branch-only WIF probe.
+"""Check one Search Console property via a restricted GitHub WIF workflow.
 
 The caller supplies a short-lived token in memory. This diagnostic reads the
 fixed domain property; after a 403/404 it also classifies a bounded sites.list
 and the fixed URL-prefix property. It never registers a property, modifies
 owners or sitemaps, sends a report, or prints provider responses or credentials.
-Cloud-side OIDC and service-account restrictions remain mandatory.
+The main workflow requires a protected ref; a separate legacy branch mode must
+also be pinned in Cloud. OIDC and service-account restrictions remain mandatory.
 """
 import os
 import re
@@ -126,9 +127,9 @@ def main(argv=None, env=None):
     # Remove the token even if context validation fails; never print its value.
     token = environ.pop('GSC_WIF_ACCESS_TOKEN', '')
     try:
-        if args != ['--branch-check']:
+        if args not in (['--branch-check'], ['--main-check']):
             raise GscProbeError('context_rejected')
-        check_config(environ, branch_probe=True)
+        check_config(environ, branch_probe=(args == ['--branch-check']))
         permission = verify(token)
         if not isinstance(permission, str) or permission not in PERMISSIONS:
             raise GscProbeError('invalid_permission')

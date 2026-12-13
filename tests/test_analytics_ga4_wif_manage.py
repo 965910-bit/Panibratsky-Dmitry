@@ -208,6 +208,60 @@ class TestPrivacy(unittest.TestCase):
         writer.assert_called_once()
 
 
+class TestPreflight(unittest.TestCase):
+    def test_valid_preflight_checks_no_google_and_does_not_print_inputs(self):
+        for values in (env(), env('key_event', 'false', EVENT),
+                       env('disable_forms', 'true'), env('disable_search_outbound', 'false')):
+            output = io.StringIO()
+            with self.subTest(operation=values['SCM_GA4_OPERATION']), contextlib.redirect_stdout(output), \
+                    mock.patch.object(manager, '_identify') as identify, \
+                    mock.patch.object(manager, 'key_event') as write:
+                self.assertEqual(manager.check_inputs(values), 0)
+            identify.assert_not_called()
+            write.assert_not_called()
+            self.assertIn('inputs_ok; google_requests=0', output.getvalue())
+            self.assertNotIn(TOKEN, output.getvalue())
+            self.assertNotIn(EVENT, output.getvalue())
+
+    def test_preflight_rejects_invalid_context_input_and_reruns_before_auth(self):
+        wrong_branch = env()
+        wrong_branch['GITHUB_REF'] = identity.BRANCH_PREFIX + 'sample-repo'
+        wrong_protection = env()
+        wrong_protection['GITHUB_REF_PROTECTED'] = 'false'
+        rerun = env('disable_forms', 'true')
+        rerun['GITHUB_RUN_ATTEMPT'] = '2'
+        cases = (wrong_branch, wrong_protection, rerun, env('unknown'), env('check', 'true'),
+                 env('key_event', 'true', 'not_allowlisted'), env('key_event', 'false', ''),
+                 env('disable_forms', 'false', EVENT))
+        for values in cases:
+            errors = io.StringIO()
+            with self.subTest(operation=values['SCM_GA4_OPERATION']), contextlib.redirect_stderr(errors), \
+                    mock.patch.object(manager, '_identify') as identify, \
+                    mock.patch.object(manager, 'privacy_operation') as write:
+                self.assertEqual(manager.check_inputs(values), 1)
+            identify.assert_not_called()
+            write.assert_not_called()
+            self.assertIn('invalid_context_or_inputs; google_requests=0', errors.getvalue())
+            self.assertNotIn(TOKEN, errors.getvalue())
+
+    def test_production_workflow_scopes_checks_and_plans_separately_from_apply(self):
+        workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text(encoding='utf-8')
+        ga4 = workflow.split('\n  gsc:\n', 1)[0]
+        read = ga4.split('- name: Obtain a short-lived GA4 token for a check or plan', 1)[1]
+        read = read.split('- name: Obtain a short-lived GA4 token for an explicit apply', 1)[0]
+        apply = ga4.split('- name: Obtain a short-lived GA4 token for an explicit apply', 1)[1]
+        apply = apply.split('- name: Check or run the selected operation', 1)[0]
+        self.assertLess(ga4.index('--check-inputs'), ga4.index('id: ga4_read_auth'))
+        self.assertLess(ga4.index('--check-inputs'), ga4.index('id: ga4_apply_auth'))
+        self.assertIn('if: inputs.apply != true', read)
+        self.assertIn('access_token_scopes: https://www.googleapis.com/auth/analytics.readonly', read)
+        self.assertNotIn('https://www.googleapis.com/auth/analytics.edit', read)
+        self.assertIn('if: inputs.apply == true', apply)
+        self.assertIn('https://www.googleapis.com/auth/analytics.edit', apply)
+        self.assertIn('steps.ga4_apply_auth.outputs.access_token || steps.ga4_read_auth.outputs.access_token', ga4)
+        self.assertNotIn('analytics.manage.users', ga4)
+
+
 class TestMain(unittest.TestCase):
     def test_check_reads_report_but_logs_no_rows_or_token(self):
         values = env()

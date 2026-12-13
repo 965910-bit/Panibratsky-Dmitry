@@ -421,31 +421,15 @@ class TestWorkflowSafety(unittest.TestCase):
                 self.assertIn('group: analytics-ga4-configuration', workflow)
                 self.assertIn('cancel-in-progress: false', workflow)
 
-    def test_temporary_branch_probe_checks_out_workflow_revision(self):
+    def test_legacy_user_probe_does_not_publish_temporary_branch_jobs(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-users-probe.yml').read_text(encoding='utf-8')
-        self.assertIn('wif_branch_probe:', workflow)
-        self.assertIn('ref: ${{ github.workflow_sha }}', workflow)
-        self.assertIn('--check-branch-config', workflow)
-        self.assertIn('analytics_ga4_wif_manage.py --branch-check', workflow)
-        oidc_step = workflow.split('Verify GitHub OIDC claim compatibility', 1)[1].split(
-            '- name: Obtain a short-lived Google token', 1)[0]
-        self.assertIn('actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd', oidc_step)
-        self.assertIn('core.getIDToken(audience)', oidc_step)
-        self.assertIn('sha_equal: claims.sha === claims.workflow_sha', oidc_step)
-        self.assertNotIn('core.setOutput', oidc_step)
-        self.assertNotIn('console.log', oidc_step)
-        self.assertIn('test_google:', workflow)
-        self.assertIn('default: false', workflow)
-        self.assertEqual(workflow.count('if: inputs.test_google == true'), 2)
-        # Account-binding inspection is separately opted in and may only use
-        # the read-only scope; never grant write-capable user management here.
-        management_scope_lines = [line.strip() for line in workflow.splitlines()
-                                  if 'https://www.googleapis.com/auth/analytics.manage.users' in line]
-        self.assertEqual(management_scope_lines,
-                         ['https://www.googleapis.com/auth/analytics.manage.users.readonly'])
-        property_steps = workflow.split('- name: Obtain a short-lived Google token', 1)[1].split(
-            '- name: Obtain a short-lived token for Search Console verification', 1)[0]
-        self.assertNotIn('analytics.manage.users', property_steps)
+        self.assertIn("if: github.ref == 'refs/heads/main'", workflow)
+        self.assertIn('python3 scripts/analytics_ga4_users_probe.py', workflow)
+        self.assertNotIn('wif_branch_probe:', workflow)
+        self.assertNotIn('existing_oauth_branch_probe:', workflow)
+        self.assertNotIn('gsc_register_branch:', workflow)
+        self.assertNotIn('id-token: write', workflow)
+        self.assertNotIn('webmaster_google_wif_register.py', workflow)
 
 
 if __name__ == '__main__':

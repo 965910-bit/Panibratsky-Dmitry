@@ -4,7 +4,9 @@
 No configuration write is performed by the default check or by a plan.  An
 apply run only changes the requested, allowlisted item, without automatic
 write retries.  Private report rows, tokens and API response bodies are never
-printed.  Cloud-side OIDC restrictions and the GA4 Editor grant are required.
+printed. Cloud-side OIDC restrictions are required; applying an operation
+also requires sufficient GA4 editing permissions. This script does not change
+or determine the service account's Administrator role.
 """
 import os
 import sys
@@ -176,22 +178,46 @@ def _safe_read_failure(error):
     return None
 
 
+def validate_request(env, *, branch_probe=False):
+    """Reject invalid context and input before requesting an OAuth token."""
+    identity.check_config(env, branch_probe=branch_probe)
+    operation = env.get('SCM_GA4_OPERATION', 'check')
+    apply_value = env.get('SCM_GA4_APPLY', 'false')
+    name = env.get('SCM_GA4_EVENT_NAME', '')
+    if operation not in OPERATIONS or apply_value not in ('true', 'false'):
+        raise OperationError('invalid_request')
+    apply = apply_value == 'true'
+    if (operation == 'check' and (apply or name)) or (operation != 'key_event' and name):
+        raise OperationError('invalid_request')
+    if operation == 'key_event' and name not in diagnostic.GOALS:
+        raise OperationError('invalid_request')
+    if branch_probe and operation != 'check':
+        raise OperationError('invalid_request')
+    if apply and (operation not in WRITE_OPERATIONS or env.get('GITHUB_RUN_ATTEMPT') != '1'):
+        raise OperationError('apply_rejected')
+    return operation, apply, name
+
+
+def check_inputs(env=None):
+    """Validate production dispatch inputs without contacting Google."""
+    env = os.environ if env is None else env
+    try:
+        validate_request(env)
+    except Exception:
+        # Inputs and exception text can be untrusted; never echo them.
+        print('::error title=GA4 WIF configuration::invalid_context_or_inputs; google_requests=0',
+              file=sys.stderr)
+        return 1
+    print('::notice title=GA4 WIF configuration::inputs_ok; google_requests=0')
+    return 0
+
+
 def main(env=None, *, branch_probe=False):
     env = os.environ if env is None else env
     operation = env.get('SCM_GA4_OPERATION', 'check')
     apply_value = env.get('SCM_GA4_APPLY', 'false')
-    name = env.get('SCM_GA4_EVENT_NAME', '')
     try:
-        identity.check_config(env, branch_probe=branch_probe)
-        if operation not in OPERATIONS or apply_value not in ('true', 'false'):
-            raise OperationError('invalid_request')
-        apply = apply_value == 'true'
-        if (operation == 'check' and (apply or name)) or (operation != 'key_event' and name):
-            raise OperationError('invalid_request')
-        if branch_probe and operation != 'check':
-            raise OperationError('invalid_request')
-        if apply and (operation not in WRITE_OPERATIONS or env.get('GITHUB_RUN_ATTEMPT') != '1'):
-            raise OperationError('apply_rejected')
+        operation, apply, name = validate_request(env, branch_probe=branch_probe)
         token = env.pop('GA4_WIF_ACCESS_TOKEN', '')
         if operation == 'check':
             _identify(token)
@@ -218,7 +244,10 @@ def main(env=None, *, branch_probe=False):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] not in ([], ['--branch-check']):
+    args = sys.argv[1:]
+    if args == ['--check-inputs']:
+        sys.exit(check_inputs())
+    if args not in ([], ['--branch-check']):
         print('::error title=GA4 WIF automation::invalid_arguments; ga4_writes=0', file=sys.stderr)
         sys.exit(1)
-    sys.exit(main(branch_probe=sys.argv[1:] == ['--branch-check']))
+    sys.exit(main(branch_probe=args == ['--branch-check']))

@@ -1,8 +1,11 @@
-"""Offline tests for the branch-only Search Console WIF readiness check."""
+"""Offline tests for branch and protected-main Search Console WIF checks."""
 import contextlib
 import io
 import json
+import os
+import subprocess
 import sys
+import textwrap
 import unittest
 import urllib.error
 import urllib.parse
@@ -31,6 +34,19 @@ def branch_env():
         'GITHUB_WORKFLOW_REF': REPOSITORY + '/' + identity.BRANCH_WORKFLOW + '@' + BRANCH_REF,
         'GITHUB_WORKFLOW_SHA': SHA,
         'GITHUB_SHA': SHA,
+        'GSC_WIF_ACCESS_TOKEN': TOKEN,
+    }
+
+
+def main_env():
+    return {
+        'GITHUB_EVENT_NAME': 'workflow_dispatch',
+        'GITHUB_REF': 'refs/heads/main',
+        'GITHUB_REF_PROTECTED': 'true',
+        'GITHUB_REPOSITORY': REPOSITORY,
+        'GITHUB_REPOSITORY_ID': identity.REPOSITORY_ID,
+        'GITHUB_REPOSITORY_OWNER_ID': identity.OWNER_ID,
+        'GITHUB_WORKFLOW_REF': REPOSITORY + '/' + identity.MAIN_WORKFLOW + '@refs/heads/main',
         'GSC_WIF_ACCESS_TOKEN': TOKEN,
     }
 
@@ -221,6 +237,44 @@ class MainTests(unittest.TestCase):
         self.assertEqual(errors.getvalue(), '')
         self.assertNotIn(TOKEN, output.getvalue())
 
+    def test_protected_main_reads_the_fixed_property_with_one_get(self):
+        calls = []
+        def open_request(req, timeout):
+            calls.append(req)
+            return Response(json.dumps(payload()).encode())
+        env, output = main_env(), io.StringIO()
+        with contextlib.redirect_stdout(output), \
+                mock.patch.object(webmaster_readonly.urllib.request, 'build_opener',
+                                  return_value=mock.Mock(open=open_request)):
+            self.assertEqual(probe.main(['--main-check'], env), 0)
+        self.assertEqual([req.get_method() for req in calls], ['GET'])
+        self.assertEqual(calls[0].full_url, probe.URL)
+        self.assertIsNone(calls[0].data)
+        self.assertNotIn('GSC_WIF_ACCESS_TOKEN', env)
+        self.assertIn('permission=siteOwner; google_writes=0', output.getvalue())
+        self.assertNotIn(TOKEN, output.getvalue())
+
+    def test_main_rejects_unprotected_or_wrong_context_before_reading(self):
+        cases = [('GITHUB_EVENT_NAME', 'pull_request'), ('GITHUB_REF', BRANCH_REF),
+                 ('GITHUB_REF_PROTECTED', 'false'), ('GITHUB_REPOSITORY_ID', '1'),
+                 ('GITHUB_REPOSITORY_OWNER_ID', '2'), ('GITHUB_WORKFLOW_REF', 'other')]
+        for key, value in cases:
+            env, errors = main_env(), io.StringIO()
+            env[key] = value
+            with self.subTest(key=key), contextlib.redirect_stderr(errors), \
+                    mock.patch.object(probe, 'verify') as verify:
+                self.assertEqual(probe.main(['--main-check'], env), 1)
+            verify.assert_not_called()
+            self.assertNotIn('GSC_WIF_ACCESS_TOKEN', env)
+            self.assertIn('context_rejected', errors.getvalue())
+            self.assertNotIn(TOKEN, errors.getvalue())
+        for args, env in ((['--main-check'], branch_env()), (['--branch-check'], main_env()),
+                          (['--main-check', '--branch-check'], main_env())):
+            with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()), \
+                    mock.patch.object(probe, 'verify') as verify:
+                self.assertEqual(probe.main(args, env), 1)
+                verify.assert_not_called()
+
     def test_other_known_roles_do_not_confirm_owner(self):
         for permission in probe.PERMISSIONS - {'siteOwner'}:
             env, errors = branch_env(), io.StringIO()
@@ -295,26 +349,56 @@ class MainTests(unittest.TestCase):
             self.assertIn('status=unconfirmed; google_writes=0', errors.getvalue())
             self.assertNotIn(TOKEN, output.getvalue() + errors.getvalue())
 
-    def test_workflow_is_opt_in_branch_only_and_uses_readonly_scope(self):
-        workflow = (ROOT / '.github/workflows/analytics-ga4-users-probe.yml').read_text(encoding='utf-8')
-        self.assertIn('test_gsc:', workflow)
-        self.assertEqual(workflow.count('if: inputs.test_gsc == true'), 2)
-        self.assertIn('access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly', workflow)
-        self.assertIn('workload_identity_provider: ' + identity.PROVIDER, workflow)
-        self.assertIn('service_account: ' + identity.SERVICE_ACCOUNT, workflow)
-        self.assertIn('token_format: access_token', workflow)
-        self.assertIn('python3 scripts/webmaster_google_wif_read.py --branch-check', workflow)
-        self.assertIn('GSC_WIF_ACCESS_TOKEN: ${{ steps.gsc_auth.outputs.access_token }}', workflow)
-        self.assertIn('ref: ${{ github.workflow_sha }}', workflow)
-        self.assertIn('create_credentials_file: false', workflow)
-        self.assertIn('export_environment_variables: false', workflow)
-        # The diagnostic workflow must not publish or authorize the separately
-        # considered registration path without explicit approval.
+    def test_production_gsc_job_is_manual_isolated_and_read_only(self):
+        workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text(encoding='utf-8')
+        ga4, gsc = workflow.split('\n  gsc:\n', 1)
+        self.assertIn('  workflow_dispatch:', workflow)
+        self.assertNotIn('  schedule:', workflow)
+        self.assertNotIn('  push:', workflow)
+        self.assertIn("inputs.operation != 'gsc_check'", ga4)
+        self.assertIn("inputs.operation == 'gsc_check'", gsc)
+        self.assertIn("github.ref == 'refs/heads/main'", gsc)
+        self.assertIn("github.repository_id == '1102759388'", gsc)
+        self.assertIn("github.repository_owner_id == '243865161'", gsc)
+        self.assertIn('workload_identity_provider: ' + identity.PROVIDER, gsc)
+        self.assertIn('service_account: ' + identity.SERVICE_ACCOUNT, gsc)
+        self.assertEqual([line.strip() for line in gsc.splitlines() if 'access_token_scopes:' in line],
+                         ['access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly'])
+        self.assertNotIn('https://www.googleapis.com/auth/analytics', gsc)
+        self.assertNotIn('https://www.googleapis.com/auth/webmasters', ga4)
+        self.assertIn('access_token_lifetime: 300s', gsc)
+        self.assertIn('ref: ${{ github.workflow_sha }}', gsc)
+        self.assertIn('persist-credentials: false', gsc)
+        self.assertIn('create_credentials_file: false', gsc)
+        self.assertIn('export_environment_variables: false', gsc)
+        self.assertIn('python3 scripts/webmaster_google_wif_read.py --main-check', gsc)
+        self.assertIn('GSC_WIF_ACCESS_TOKEN: ${{ steps.gsc_auth.outputs.access_token }}', gsc)
+        self.assertLess(gsc.index('--check-config'), gsc.index('id: gsc_auth'))
+        self.assertLess(gsc.index('invalid_inputs; google_requests=0'), gsc.index('id: gsc_auth'))
+        self.assertNotIn('${{ secrets.', workflow)
         self.assertNotIn('register_gsc_domain:', workflow)
         self.assertNotIn('gsc_register_branch:', workflow)
         self.assertNotIn('webmaster_google_wif_register.py', workflow)
         self.assertNotIn('https://www.googleapis.com/auth/siteverification', workflow)
         self.assertNotIn('https://www.googleapis.com/auth/webmasters\n', workflow)
+
+    def test_main_gsc_guard_fails_closed_before_token_for_unrelated_inputs(self):
+        workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text(encoding='utf-8')
+        guard = workflow.split('      - name: Validate the run context and reject unrelated inputs\n', 1)[1]
+        guard = guard.split('      - name: Obtain a short-lived Search Console read-only token\n', 1)[0]
+        guard = textwrap.dedent(guard.split('        run: |\n', 1)[1])
+        cases = (('false', '', 'true', 0), ('true', '', 'true', 1),
+                 ('false', 'unrelated-event', 'true', 1), ('false', '', 'false', 1),
+                 ('false', '$(echo unexpected)', 'true', 1))
+        for apply, event, protected, expected in cases:
+            env = {**os.environ, **main_env(), 'GSC_CHECK_APPLY': apply,
+                   'GSC_CHECK_EVENT_NAME': event, 'GITHUB_REF_PROTECTED': protected}
+            env.pop('GSC_WIF_ACCESS_TOKEN')
+            with self.subTest(apply=apply, event=event, protected=protected):
+                result = subprocess.run(['bash', '-e', '-c', guard], cwd=ROOT, env=env,
+                                        capture_output=True, text=True, timeout=10, check=False)
+                self.assertEqual(result.returncode, expected)
+                self.assertNotIn('unexpected', result.stdout + result.stderr)
 
 
 if __name__ == '__main__':
