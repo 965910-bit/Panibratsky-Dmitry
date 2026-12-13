@@ -8,7 +8,7 @@ const script = html.match(/<script>\s*(function escapePrompt[\s\S]*?)<\/script>/
 const prompts = JSON.parse(fs.readFileSync('data/prompts.json', 'utf8'));
 function environment(fetch) {
   const els = {};
-  for (const id of ['promptSearch', 'filterTier', 'filterRole', 'filterDiff', 'promptStatus', 'promptCount', 'promptMore', 'promptTbody', 'promptModalContent', 'promptModal', 'promptModalClose']) {
+  for (const id of ['promptSearch', 'filterTier', 'filterRole', 'filterDiff', 'promptStatus', 'promptCount', 'promptMore', 'promptRetry', 'promptTbody', 'promptModalContent', 'promptModal', 'promptModalClose']) {
     els[id] = { value: '', textContent: '', innerHTML: '', hidden: true, classList: { add() {}, remove() {}, contains() { return false; } }, addEventListener() {}, setAttribute() {}, contains() { return false; }, focus() {} };
   }
   const ctx = { fetch, document: { getElementById: id => els[id], addEventListener() {} }, navigator: {}, console, Number };
@@ -22,6 +22,24 @@ test('catalogue data is complete, unique and page keeps a static preview', () =>
   assert.ok(Buffer.byteLength(html) < 500000);
   assert.equal((html.match(/onclick="openPrompt\(\d+\)"/g) || []).length, 30);
 });
+test('CI also runs the real-browser and no-JavaScript Prompt Hub regression', () => {
+  const workflow = fs.readFileSync('.github/workflows/site-tests.yml', 'utf8');
+  assert.match(workflow, /node --test tests\/prompts-browser\.test\.cjs/);
+});
+test('five useful examples are real catalogue templates available in static HTML', () => {
+  const examples = html.match(/<section class="prompt-examples"[\s\S]*?<\/section>/)[0];
+  const articles = [...examples.matchAll(/<article class="prompt-example" data-example-id="(\d+)">\s*<h3>(.*?)<\/h3>[\s\S]*?<blockquote>(.*?)<\/blockquote>\s*<\/article>/g)];
+  assert.equal(articles.length, 5);
+  for (const [, id, title, template] of articles) {
+    const item = prompts.find(p => p.id === Number(id));
+    assert.ok(item, `unknown example ${id}`);
+    assert.equal(title, item.name);
+    assert.equal(template, item.template);
+  }
+  assert.doesNotMatch(examples, /<script|<noscript|\bhidden\b/i);
+  assert.match(html, /<noscript><p>Пять примеров выше доступны без JavaScript/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/scm-news\.ru\/prompts\.html">/);
+});
 test('load, filter, paginate and open a prompt', async () => {
   const { ctx, els } = environment(async () => ({ ok: true, json: async () => prompts }));
   await ctx.filterPrompts();
@@ -30,12 +48,33 @@ test('load, filter, paginate and open a prompt', async () => {
   await ctx.filterPrompts(); assert.match(els.promptTbody.innerHTML, /prompt-1/);
   await ctx.openPrompt(3035); assert.match(els.promptModalContent.innerHTML, /3035/);
 });
-test('failed fetch retains preview, reports error, and can retry', async () => {
+test('search finds generated names, categories, tasks and numeric IDs with normal spaces', async () => {
+  const { ctx, els } = environment(async () => ({ ok: true, json: async () => prompts }));
+  for (const [query, id] of [
+    ['  КЛИЕНТСКИЙ   ПУТЬ  ', 6],
+    ['ABC XYZ', 2],
+    ['транспортная логистика', 3],
+    ['провести аудит scm процессов', 1],
+    ['3035', 3035],
+  ]) {
+    els.promptSearch.value = query;
+    await ctx.filterPrompts();
+    assert.match(els.promptTbody.innerHTML, new RegExp(`id="prompt-${id}"`), query);
+  }
+  els.filterTier.value = 'L4'; els.promptSearch.value = prompts[0].name;
+  await ctx.filterPrompts(); assert.equal(els.promptTbody.innerHTML, '');
+});
+test('failed fetch retains preview, exposes retry, and successful retry clears error', async () => {
   let calls = 0;
   const { ctx, els } = environment(async () => { if (!calls++) throw Error('offline'); return { ok: true, json: async () => prompts }; });
   els.promptTbody.innerHTML = 'static preview';
   await ctx.filterPrompts(); assert.equal(els.promptTbody.innerHTML, 'static preview'); assert.match(els.promptStatus.textContent, /Не удалось/);
+  assert.equal(els.promptRetry.hidden, false);
   await ctx.filterPrompts(); assert.match(els.promptCount.textContent, /3035/);
+  assert.equal(els.promptRetry.hidden, true); assert.equal(els.promptStatus.textContent, '');
+  assert.equal(calls, 2);
+  assert.match(html, /<button type="button" id="promptRetry" hidden>/);
+  assert.match(script, /getElementById\('promptRetry'\)\.addEventListener\('click', filterPrompts\)/);
 });
 
 test('prompt dialog supports keyboard focus, escape, return focus and unavailable clipboard', async () => {
@@ -49,7 +88,7 @@ test('prompt dialog supports keyboard focus, escape, return focus and unavailabl
     setAttribute:(k,v)=>{attrs[k]=v;}, contains:x=>x===closeButton||x===copyButton,
     querySelectorAll:()=>[closeButton,copyButton]};
   const nodes = {promptModal:modal,promptModalClose:closeButton,promptSearch:search,
-    promptStatus:{textContent:''},promptModalContent:{innerHTML:''}};
+    promptStatus:{textContent:''},promptRetry:{hidden:true},promptModalContent:{innerHTML:''}};
   const document = {activeElement:opener,body:{},getElementById:id=>nodes[id],addEventListener:(name,fn)=>{handlers[name]=fn;}};
   ctx={document,navigator:{},fetch:async()=>({ok:true,json:async()=>prompts}),console,Number};
   vm.createContext(ctx); vm.runInContext(script,ctx);

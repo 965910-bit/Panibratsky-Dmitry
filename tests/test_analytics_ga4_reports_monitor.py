@@ -24,6 +24,12 @@ class Tests(unittest.TestCase):
         self.assertEqual(result['observed'], [])
         self.assertIn('не доказывает ноль', m.private_summary(result))
 
+    def test_report_only_events_are_accepted_without_changing_admin_goals(self):
+        result = dict(self.result(), observed=['interest_problems', 'interest_architecture'])
+        self.assertEqual(m.monitor([], [], read=lambda *args: result), ('success', result))
+        self.assertIn('interest_problems', m.private_summary(result))
+        self.assertIn('interest_architecture', m.private_summary(result))
+
     def test_read_failure_does_not_expose_exception(self):
         def fail(*args):
             raise ValueError('sensitive')

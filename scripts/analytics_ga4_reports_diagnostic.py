@@ -11,6 +11,9 @@ from webmaster_after_deploy import refresh_google
 from webmaster_readonly import NoRedirect
 
 API='https://analyticsdata.googleapis.com/v1beta/'
+# These fixed site events were omitted from the reporting filter. Keep them
+# report-only: GOALS is also consumed by administrative GA4 write workflows.
+REPORT_GOALS=GOALS+('interest_problems','interest_architecture')
 class ReportError(Exception):
     def __init__(self, stage): self.stage=stage
 
@@ -58,17 +61,17 @@ def inspect_with_token(prop,token,*,fetch=request):
     if not isinstance(token,str) or not token or '\n' in token or '\r' in token:raise ReportError('invalid_token')
     body={'dateRanges':[{'startDate':'28daysAgo','endDate':'yesterday'}],
           'dimensions':[{'name':'eventName'}],'metrics':[{'name':'eventCount'}],
-          'dimensionFilter':{'filter':{'fieldName':'eventName','inListFilter':{'values':list(GOALS)+['page_view']}}},'limit':'100'}
+          'dimensionFilter':{'filter':{'fieldName':'eventName','inListFilter':{'values':list(REPORT_GOALS)+['page_view']}}},'limit':'100'}
     result=fetch(prop,token,'runReport',body)
     if not isinstance(result,dict):raise ReportError('invalid_response')
     rows=result.get('rows',[])
-    if not isinstance(rows,list) or len(rows)>len(GOALS)+1:raise ReportError('invalid_rows')
+    if not isinstance(rows,list) or len(rows)>len(REPORT_GOALS)+1:raise ReportError('invalid_rows')
     names=[];seen=set()
     for row in rows:
         if not isinstance(row,dict) or not isinstance(row.get('dimensionValues'),list) or len(row['dimensionValues'])!=1:raise ReportError('invalid_rows')
         name=row['dimensionValues'][0].get('value') if isinstance(row['dimensionValues'][0],dict) else None
         values=row.get('metricValues')
-        if name not in (*GOALS,'page_view') or name in seen or not isinstance(values,list) or len(values)!=1 or not isinstance(values[0],dict):raise ReportError('invalid_rows')
+        if name not in (*REPORT_GOALS,'page_view') or name in seen or not isinstance(values,list) or len(values)!=1 or not isinstance(values[0],dict):raise ReportError('invalid_rows')
         seen.add(name)
         count=values[0].get('value')
         if not isinstance(count,str) or not count.isascii() or not count.isdigit() or len(count)>20:raise ReportError('invalid_count')
@@ -80,16 +83,16 @@ def inspect_with_token(prop,token,*,fetch=request):
     if type(threshold) is not bool:raise ReportError('invalid_metadata')
     sampling=metadata.get('samplingMetadatas',[])
     if not isinstance(sampling,list):raise ReportError('invalid_metadata')
-    return {'observed':[n for n in GOALS if n in names],'page_view_observed':'page_view' in names,'thresholded':threshold,'sampled':bool(sampling)}
+    return {'observed':[n for n in REPORT_GOALS if n in names],'page_view_observed':'page_view' in names,'thresholded':threshold,'sampled':bool(sampling)}
 
 def private_summary(result):
-    observed=', '.join(result['observed']) if result['observed'] else 'строк нет в ответе'
-    page='строка есть' if result['page_view_observed'] else 'строка не возвращена'
-    return ('GA4: проверка согласованных событий за 28 дней до вчера.\n'
+    observed=', '.join(result['observed']) if result['observed'] else 'ненулевых значений не обнаружено'
+    page='есть ненулевое значение' if result['page_view_observed'] else 'ненулевое значение не обнаружено'
+    return ('GA4: проверка 30 согласованных и двух дополнительных событий сайта за 28 дней до вчера.\n'
             'События в ответе: '+observed+'\npage_view: '+page+'\n'
             'Пороговая фильтрация: '+('да' if result['thresholded'] else 'нет')+'; '
             'выборка: '+('да' if result['sampled'] else 'нет')+'.\n'
-            'Отсутствие строки не доказывает ноль или доставку события.')
+            'Отсутствие ненулевого значения не доказывает ноль и не подтверждает доставку события.')
 
 
 def main():

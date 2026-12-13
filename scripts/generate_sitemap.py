@@ -24,6 +24,9 @@ PAGES = ['','about.html','blog.html','scm-problems.html','career.html','contact.
 UNVERIFIED_LASTMOD = frozenset({
     'index.html', 'kontur-360.html', 'scm-book-worksheet.html',
     'scm-reading-practice.html', 'scm-architect.html', 'tools.html',
+    # Prompt Hub changes on this branch are real, but the Git commit date is
+    # not a verified content-revision date and may change during a merge.
+    'prompts.html',
 })
 # These directives are checked locally; HTTP X-Robots-Tag and other agents require live inspection.
 ROBOTS_NAMES = {'robots', 'googlebot', 'googlebot-news', 'bingbot', 'yandex', 'yandexbot', 'slurp'}

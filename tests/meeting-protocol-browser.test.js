@@ -45,6 +45,8 @@ test('meeting view displays the saved protocol without modifying tasks or other 
    assert.deepEqual(await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).filter(([k])=>/^(meeting_protocols|tasks_registry|scm_planner_tasks_v5)_/.test(k)))),before);
    await page.goto(base+'/scm-platform/meetings-list.html');
    await page.getByRole('button',{name:'Редактировать протокол'}).click();
+   // The form exists before edit initialization loads the record and locks its branch.
+   await page.waitForFunction(value=>document.getElementById('agenda')?.value===value && document.getElementById('branchSelector')?.disabled===true,seed.agenda);
    assert.equal(await page.locator('#branchSelector').isDisabled(),true);
    await page.locator('#agenda').fill('Изменённая повестка');
    const acceptDialogs=d=>d.accept();page.on('dialog',acceptDialogs);
