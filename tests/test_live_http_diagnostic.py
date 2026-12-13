@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 import unittest
 import urllib.error
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import live_http_diagnostic as http
@@ -45,6 +46,20 @@ class LiveHTTPDiagnosticTests(unittest.TestCase):
         self.assertTrue(result['https_prompts_head']['http_canonical_present'])
         self.assertNotIn('private', str(result))
         self.assertNotIn('do-not-output', str(result))
+
+    def test_fetch_sends_head_and_simulated_agent_without_following_redirects(self):
+        response = mock.MagicMock()
+        response.status = 200
+        response.headers = {}
+        with mock.patch.object(http.urllib.request, 'build_opener') as build:
+            build.return_value.open.return_value = response
+            self.assertEqual(http.fetch(http.PAGE_URLS['https_prompts'], method='HEAD', googlebot=True), (200, {}))
+            handler = build.call_args.args[0]
+            self.assertIs(handler, http.NoRedirect)
+            request = build.return_value.open.call_args.args[0]
+            self.assertEqual(request.get_method(), 'HEAD')
+            self.assertEqual(request.get_header('User-agent'), http.GOOGLEBOT_UA)
+        with self.assertRaises(ValueError): http.fetch(http.PAGE_URLS['https_prompts'], method='POST')
 
     def test_page_probe_masks_errors_and_supports_repeated_headers(self):
         from email.message import Message

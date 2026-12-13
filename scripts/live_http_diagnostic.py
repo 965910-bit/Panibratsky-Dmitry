@@ -98,7 +98,8 @@ def page_probe(fetcher=fetch):
             try:
                 status, headers = fetcher(url, method=method, googlebot=True)
                 def values(name):
-                    return headers.get_all(name, []) if hasattr(headers, 'get_all') else [headers.get(name, '')]
+                    entries = headers.get_all(name, []) if hasattr(headers, 'get_all') else [headers.get(name, '')]
+                    return [value for value in entries if isinstance(value, str)]
                 robots = values('X-Robots-Tag')
                 links = values('Link')
                 output[label + '_' + method.lower()] = {
