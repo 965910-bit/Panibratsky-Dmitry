@@ -31,6 +31,7 @@ on:
           - gsc_monitor_preview
           - gsc_inspection_preview
           - gsc_demand_preview
+          - gsc_demand_report
           - schedule_status
           - key_event
           - disable_forms
@@ -456,6 +457,120 @@ jobs:
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
         run: python3 scripts/google_wif_monitors.py
+
+  # Explicit one-off private report: both sources are read-only. This does not
+  # yet change the existing weekly schedule. A failed send is never retried.
+  gsc_demand_report:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161' && inputs.operation == 'gsc_demand_report' &&
+      inputs.apply == true && inputs.event_name == '' &&
+      (vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED == 'true')
+    concurrency:
+      group: weekly-demand
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SCM_WIF_DEMAND_OPERATION: ${{ inputs.operation }}
+      SCM_WIF_DEMAND_APPLY: ${{ inputs.apply }}
+      SCM_WIF_DEMAND_EVENT_NAME: ${{ inputs.event_name }}
+      SCM_WIF_WORKFLOW_SHA: ${{ github.workflow_sha }}
+      SCM_DEMAND_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED }}
+      QUERIES_WINDOW_DAYS: '7'
+      YANDEX_QUERIES_FILE: ${{ runner.temp }}/яндекс-запросы.csv
+      GOOGLE_QUERIES_FILE: ${{ runner.temp }}/google-запросы.csv
+      DEMAND_REPORT_FILE: ${{ runner.temp }}/demand-report.txt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate the protected report context before obtaining a token
+        run: python3 scripts/google_wif_demand.py --check-config
+      - name: Check the owner's approved private recipient before collection
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: python3 scripts/telegram_report.py --check-demand-approval
+      - name: Clear temporary outputs for this run
+        id: clean
+        run: |
+          rm -f "$RUNNER_TEMP/яндекс-запросы.csv" "$RUNNER_TEMP/яндекс-запросы.csv.json" \
+                "$RUNNER_TEMP/google-запросы.csv" "$RUNNER_TEMP/google-запросы.csv.json" \
+                "$RUNNER_TEMP/demand-report.txt"
+      - name: Collect Yandex queries privately
+        id: yandex
+        continue-on-error: true
+        env:
+          SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
+        run: python3 scripts/yandex_queries.py
+      - name: Obtain a short-lived Search Console read-only token
+        id: auth
+        continue-on-error: true
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Collect Google queries privately
+        id: google
+        if: steps.auth.outcome == 'success'
+        continue-on-error: true
+        env:
+          GSC_DEMAND_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: python3 scripts/google_wif_demand.py --collect-google
+      - name: Prepare the private report
+        id: prepare
+        if: always() && !cancelled() && steps.clean.outcome == 'success'
+        env:
+          DEMAND_YANDEX_OUTCOME: ${{ steps.yandex.outcome == 'success' && 'success' || 'failure' }}
+          DEMAND_GOOGLE_OUTCOME: ${{ steps.google.outcome == 'success' && 'success' || 'failure' }}
+        run: python3 scripts/weekly_demand_report.py
+      - name: Send the report to the approved private chat
+        id: message
+        if: always() && !cancelled() && (steps.prepare.outcome == 'success' || steps.prepare.outcome == 'failure')
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: python3 scripts/telegram_report.py --require-demand-approval "$RUNNER_TEMP/demand-report.txt"
+      - name: Send the Yandex JSON export privately
+        id: yandex_document
+        if: always() && !cancelled() && steps.message.outcome == 'success' && steps.yandex.outcome == 'success'
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: python3 scripts/telegram_report.py --require-demand-approval --document "$RUNNER_TEMP/яндекс-запросы.csv.json" yandex-queries.json
+      # An unconfirmed document send may already have succeeded. Do not continue.
+      - name: Send the Google JSON export privately
+        if: >-
+          always() && !cancelled() && steps.message.outcome == 'success' && steps.google.outcome == 'success' &&
+          (steps.yandex.outcome != 'success' || steps.yandex_document.outcome == 'success')
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: python3 scripts/telegram_report.py --require-demand-approval --document "$RUNNER_TEMP/google-запросы.csv.json" google-queries.json
+      - name: Mark unavailable sources
+        if: always() && !cancelled() && steps.clean.outcome == 'success' && (steps.yandex.outcome != 'success' || steps.google.outcome != 'success')
+        run: |
+          echo '::error title=Demand sources::one or more sources were unavailable'
+          exit 1
+      - name: Remove temporary private report files
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/яндекс-запросы.csv" "$RUNNER_TEMP/яндекс-запросы.csv.json" \
+                "$RUNNER_TEMP/google-запросы.csv" "$RUNNER_TEMP/google-запросы.csv.json" \
+                "$RUNNER_TEMP/demand-report.txt"
 
   # The legacy jobs use the complementary unset-variable gate. Stable values:
   # unset = old OAuth jobs, true = WIF jobs, false = all schedules paused.
