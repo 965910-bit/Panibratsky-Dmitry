@@ -10,6 +10,8 @@ on:
     - cron: '53 11 * * 1'
     - cron: '29 10 * * *'
     - cron: '13 9 * * 2'
+    # Temporary read-only OIDC probe; preflight refuses every other UTC date.
+    - cron: '24 9 13 12 *'
   workflow_dispatch:
     inputs:
       operation:
@@ -24,6 +26,10 @@ on:
           - ga4_report_preview
           - gsc_monitor_preview
           - gsc_inspection_preview
+          - ga4_privacy_test_now
+          - ga4_report_test_now
+          - gsc_monitor_test_now
+          - gsc_inspection_test_now
           - schedule_status
           - key_event
           - disable_forms
@@ -33,7 +39,7 @@ on:
         type: string
         required: false
       apply:
-        description: 'Apply the chosen operation (false only plans; check never writes)'
+        description: 'Confirm the chosen operation; test_now sends reports or reconciles alerts'
         type: boolean
         required: false
         default: false
@@ -273,12 +279,67 @@ jobs:
           MONITOR_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: python3 scripts/google_wif_monitors.py
 
+  # One-off read-only check of the genuine schedule OIDC claim. It cannot send
+  # Telegram or modify issues/Google, and expires before auth outside the day.
+  scheduled_oidc_probe:
+    if: >-
+      github.event_name == 'schedule' && github.event.schedule == '24 9 13 12 *' &&
+      github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SCM_WIF_MONITOR: schedule_oidc_probe
+      SCM_WIF_SCHEDULE_CRON: ${{ github.event.schedule }}
+      SCM_WIF_SCHEDULES_ENABLED: ${{ vars.SCM_WIF_SCHEDULES_ENABLED }}
+      SCM_WIF_WORKFLOW_SHA: ${{ github.workflow_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate the one-day schedule context before authentication
+        run: python3 scripts/google_wif_monitors.py --check-config
+      - name: Obtain a short-lived Search Console read-only token
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
+          service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Confirm the fixed domain using the scheduled token
+        env:
+          PROBE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, 'scripts')
+          from webmaster_google_wif_read import verify
+          try:
+              token = os.environ.pop('PROBE_ACCESS_TOKEN', '')
+              if verify(token) != 'siteOwner':
+                  raise ValueError('permission not confirmed')
+          except Exception:
+              print('::error title=Scheduled WIF probe::read_unconfirmed; google_writes=0', file=sys.stderr)
+              raise SystemExit(1)
+          print('::notice title=Scheduled WIF probe::schedule_oidc_confirmed; permission=siteOwner; google_writes=0; telegram_writes=0; issue_writes=0')
+          PY
+
   # The legacy jobs use the complementary unset-variable gate. Stable values:
   # unset = old OAuth jobs, true = WIF jobs, false = all schedules paused.
   # Change the variable away from cron windows and verify no runs are pending.
   scheduled_ga4_privacy:
     if: >-
-      github.event_name == 'schedule' && github.event.schedule == '17 6 * * *' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '17 6 * * *') ||
+       (github.event_name == 'workflow_dispatch' && inputs.operation == 'ga4_privacy_test_now' &&
+        inputs.apply == true && !inputs.event_name)) &&
       github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
       github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true'
     concurrency:
@@ -293,6 +354,9 @@ jobs:
     env:
       SCM_WIF_MONITOR: ga4_privacy
       SCM_WIF_SCHEDULE_CRON: ${{ github.event.schedule }}
+      SCM_WIF_REQUESTED_OPERATION: ${{ inputs.operation }}
+      SCM_WIF_APPLY: ${{ inputs.apply }}
+      SCM_WIF_EVENT_NAME: ${{ inputs.event_name }}
       SCM_WIF_SCHEDULES_ENABLED: ${{ vars.SCM_WIF_SCHEDULES_ENABLED }}
       SCM_WIF_WORKFLOW_SHA: ${{ github.workflow_sha }}
     steps:
@@ -323,7 +387,9 @@ jobs:
 
   scheduled_ga4_report:
     if: >-
-      github.event_name == 'schedule' && github.event.schedule == '53 11 * * 1' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '53 11 * * 1') ||
+       (github.event_name == 'workflow_dispatch' && inputs.operation == 'ga4_report_test_now' &&
+        inputs.apply == true && !inputs.event_name)) &&
       github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
       github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' &&
       (vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true')
@@ -338,6 +404,9 @@ jobs:
     env:
       SCM_WIF_MONITOR: ga4_report
       SCM_WIF_SCHEDULE_CRON: ${{ github.event.schedule }}
+      SCM_WIF_REQUESTED_OPERATION: ${{ inputs.operation }}
+      SCM_WIF_APPLY: ${{ inputs.apply }}
+      SCM_WIF_EVENT_NAME: ${{ inputs.event_name }}
       SCM_WIF_SCHEDULES_ENABLED: ${{ vars.SCM_WIF_SCHEDULES_ENABLED }}
       SCM_WIF_WORKFLOW_SHA: ${{ github.workflow_sha }}
       SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
@@ -370,7 +439,9 @@ jobs:
 
   scheduled_gsc_monitor:
     if: >-
-      github.event_name == 'schedule' && github.event.schedule == '29 10 * * *' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '29 10 * * *') ||
+       (github.event_name == 'workflow_dispatch' && inputs.operation == 'gsc_monitor_test_now' &&
+        inputs.apply == true && !inputs.event_name)) &&
       github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
       github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' &&
       (vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true')
@@ -385,6 +456,9 @@ jobs:
     env:
       SCM_WIF_MONITOR: gsc_monitor
       SCM_WIF_SCHEDULE_CRON: ${{ github.event.schedule }}
+      SCM_WIF_REQUESTED_OPERATION: ${{ inputs.operation }}
+      SCM_WIF_APPLY: ${{ inputs.apply }}
+      SCM_WIF_EVENT_NAME: ${{ inputs.event_name }}
       SCM_WIF_SCHEDULES_ENABLED: ${{ vars.SCM_WIF_SCHEDULES_ENABLED }}
       SCM_WIF_WORKFLOW_SHA: ${{ github.workflow_sha }}
       SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
@@ -417,7 +491,9 @@ jobs:
 
   scheduled_gsc_inspection:
     if: >-
-      github.event_name == 'schedule' && github.event.schedule == '13 9 * * 2' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '13 9 * * 2') ||
+       (github.event_name == 'workflow_dispatch' && inputs.operation == 'gsc_inspection_test_now' &&
+        inputs.apply == true && !inputs.event_name)) &&
       github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
       github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' &&
       (vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true')
@@ -432,6 +508,9 @@ jobs:
     env:
       SCM_WIF_MONITOR: gsc_inspection
       SCM_WIF_SCHEDULE_CRON: ${{ github.event.schedule }}
+      SCM_WIF_REQUESTED_OPERATION: ${{ inputs.operation }}
+      SCM_WIF_APPLY: ${{ inputs.apply }}
+      SCM_WIF_EVENT_NAME: ${{ inputs.event_name }}
       SCM_WIF_SCHEDULES_ENABLED: ${{ vars.SCM_WIF_SCHEDULES_ENABLED }}
       SCM_WIF_WORKFLOW_SHA: ${{ github.workflow_sha }}
       SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
