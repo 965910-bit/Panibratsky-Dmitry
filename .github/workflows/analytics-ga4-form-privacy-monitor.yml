@@ -7,11 +7,14 @@ permissions:
   contents: read
   issues: write
 concurrency:
-  group: ga4-form-privacy-monitor
+  # Share the lock with the WIF privacy monitor and manual GA4 changes.
+  group: analytics-ga4-configuration
   cancel-in-progress: false
 jobs:
   monitor:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'schedule' || vars.SCM_WIF_SCHEDULES_ENABLED == '')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -1,7 +1,10 @@
 """Offline security and regression tests for opt-in WIF monitoring."""
 import contextlib
 import io
+import os
+import subprocess
 import sys
+import textwrap
 import unittest
 import urllib.error
 from pathlib import Path
@@ -80,6 +83,7 @@ class TestContext(unittest.TestCase):
     def test_schedule_requires_opt_in_matching_cron_and_recipient_consent(self):
         for key, value in (('SCM_WIF_SCHEDULES_ENABLED', ''),
                            ('SCM_WIF_SCHEDULES_ENABLED', 'false'),
+                           ('SCM_WIF_SCHEDULES_ENABLED', 'TRUE'),
                            ('SCM_WIF_SCHEDULE_CRON', '* * * * *'),
                            ('SCM_WIF_MONITOR', 'gsc_inspection'),
                            ('GITHUB_RUN_ATTEMPT', '2')):
@@ -398,7 +402,8 @@ class TestWorkflow(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertIn("github.event_name == 'schedule'", job)
                 self.assertIn("github.event.schedule == '" + cron + "'", job)
-                self.assertIn("vars.SCM_WIF_SCHEDULES_ENABLED == 'true' && false", job)
+                self.assertIn("vars.SCM_WIF_SCHEDULES_ENABLED == 'true'", job)
+                self.assertNotIn('&& false', job)
                 self.assertIn("github.ref == 'refs/heads/main'", job)
                 self.assertIn("github.repository_id == '1102759388'", job)
                 self.assertIn("github.repository_owner_id == '243865161'", job)
@@ -417,14 +422,56 @@ class TestWorkflow(unittest.TestCase):
                     self.assertIn('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED', job)
         self.assertIn('access_token_lifetime: 1500s', self.job(workflow, 'scheduled_gsc_inspection'))
 
-    def test_legacy_schedules_remain_unchanged_during_preparation(self):
-        for file in ('analytics-ga4-form-privacy-monitor.yml', 'analytics-ga4-reports-monitor.yml',
-                     'webmaster-google-monitor.yml', 'webmaster-google-full-inspection.yml'):
-            text = (ROOT / '.github/workflows' / file).read_text()
-            with self.subTest(file=file):
-                self.assertNotIn('SCM_WIF_SCHEDULES_ENABLED', text)
+    def test_legacy_schedule_gate_is_complementary_and_manual_runs_remain_available(self):
+        entries = (('analytics-ga4-form-privacy-monitor.yml', '17 6 * * *', 'analytics-ga4-configuration'),
+                   ('analytics-ga4-reports-monitor.yml', '53 11 * * 1', 'analytics-ga4-reports-monitor'),
+                   ('webmaster-google-monitor.yml', '29 10 * * *', 'daily-google-webmaster-monitor'),
+                   ('webmaster-google-full-inspection.yml', '13 9 * * 2', 'google-full-url-inspection'))
+        expected = "(github.event_name != 'schedule' || vars.SCM_WIF_SCHEDULES_ENABLED == '')"
+        for filename, cron, group in entries:
+            text = (ROOT / '.github/workflows' / filename).read_text()
+            with self.subTest(file=filename):
+                self.assertEqual(text.count(expected), 1)
+                self.assertEqual(text.count('SCM_WIF_SCHEDULES_ENABLED'), 1)
                 self.assertIn('workflow_dispatch:', text)
-                self.assertIn('schedule:', text)
+                self.assertIn("- cron: '" + cron + "'", text)
+                self.assertIn('group: ' + group, text)
+                self.assertIn('cancel-in-progress: false', text)
+        # Stable values select one backend, or pause both; manual legacy jobs
+        # remain possible. GitHub compares these string values case-insensitively.
+        for value, expected_old, expected_wif in (('', True, False), ('true', False, True),
+                                                   ('false', False, False), ('other', False, False)):
+            old = value.lower() == ''
+            wif = value.lower() == 'true'
+            self.assertEqual((old, wif), (expected_old, expected_wif))
+            self.assertFalse(old and wif)
+
+    def test_manual_schedule_status_has_no_external_calls_and_never_prints_raw_variable(self):
+        workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text()
+        job = self.job(workflow, 'schedule_status')
+        self.assertIn("github.event_name == 'workflow_dispatch'", job)
+        self.assertIn("inputs.operation == 'schedule_status'", job)
+        self.assertIn('permissions: {}', job)
+        self.assertNotIn('id-token:', job); self.assertNotIn('issues:', job)
+        self.assertNotIn('${{ secrets.', job); self.assertNotIn('uses:', job)
+        self.assertIn('provider_and_delivery_not_checked', job)
+        script = textwrap.dedent(job.split('        run: |\n', 1)[1])
+        for value, mode in (('', 'legacy_selected'), ('true', 'wif_selected'),
+                            ('false', 'paused'), ('SENSITIVE-$(printf hacked)', 'invalid_value')):
+            env = {**os.environ, 'SWITCH_VALUE': value, 'STATUS_APPLY': 'false', 'STATUS_EVENT_NAME': ''}
+            result = subprocess.run(['bash', '-c', script], env=env, text=True, capture_output=True, check=False)
+            with self.subTest(value=value):
+                self.assertEqual(result.returncode, 0)
+                self.assertIn('mode=' + mode, result.stdout)
+                self.assertIn('external_requests=0', result.stdout)
+                self.assertNotIn('SENSITIVE', result.stdout)
+                self.assertNotIn('hacked', result.stdout)
+        for apply, event in (('true', ''), ('false', 'unexpected')):
+            env = {**os.environ, 'SWITCH_VALUE': 'true', 'STATUS_APPLY': apply, 'STATUS_EVENT_NAME': event}
+            result = subprocess.run(['bash', '-c', script], env=env, text=True, capture_output=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('invalid_inputs', result.stdout)
+            self.assertNotIn('mode=', result.stdout)
 
 
 if __name__ == '__main__':
