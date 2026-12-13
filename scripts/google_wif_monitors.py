@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 from urllib.parse import quote, urlsplit
 
 import analytics_ga4_form_privacy_monitor as form_monitor
@@ -25,7 +26,7 @@ import webmaster_google_full_inspection as inspection
 import webmaster_google_monitor as daily_monitor
 import webmaster_google_wif_read as gsc
 from webmaster_actions import MAP
-from webmaster_readonly import DOMAIN_PROPERTY, GOOGLE_API, SITE, request_json
+from webmaster_readonly import DOMAIN_PROPERTY, GOOGLE_API, SITE, SnapshotError, request_json
 
 PREVIEWS = {
     'ga4_privacy_preview': 'ga4_privacy',
@@ -43,6 +44,8 @@ MAX_INSPECTION_URLS = 100
 INSPECTION_MAX_SECONDS = 900
 MAX_SITEMAPS = 5000
 SITEMAPS_URL = GOOGLE_API + '/sites/' + quote(DOMAIN_PROPERTY, safe='') + '/sitemaps'
+SAFE_INSPECTION_ERRORS = frozenset('inspection_' + item for item in (
+    'http_401', 'http_403', 'http_429', 'request', 'timeout', 'network', 'unexpected'))
 
 
 class MonitorError(Exception):
@@ -155,6 +158,20 @@ def _inspection_urls():
     return urls
 
 
+def _inspection_error_category(exc):
+    # Only print a fixed category, never raw exception text or API responses.
+    if isinstance(exc, SnapshotError):
+        for status in (401, 403, 429):
+            if f'HTTP {status}:' in str(exc):
+                return f'http_{status}'
+        return 'request'
+    if isinstance(exc, TimeoutError):
+        return 'timeout'
+    if isinstance(exc, urllib.error.URLError):
+        return 'network'
+    return 'unexpected'
+
+
 def read_gsc_inspection(token, *, full, verify=gsc.verify, call=inspection.request, clock=time.monotonic):
     """Inspect one fixed URL for a preview, or the bounded sitemap on schedule."""
     _token(token)
@@ -169,11 +186,11 @@ def read_gsc_inspection(token, *, full, verify=gsc.verify, call=inspection.reque
             break
         try:
             results.append(inspection.classify(url, call(token, url, DOMAIN_PROPERTY)))
-        except Exception:
+        except Exception as exc:
             # A partial scheduled result stays partial; no automatic retry.
             if full:
                 break
-            raise MonitorError('source_unavailable') from None
+            raise MonitorError('inspection_' + _inspection_error_category(exc)) from None
     return results, len(urls)
 
 
@@ -304,9 +321,13 @@ def main(argv=None, env=None):
         if kind == 'gsc_inspection':
             return inspection_schedule(token)
         raise MonitorError('invalid_inputs')
-    except Exception:
-        # Do not print exception text, provider responses, credentials, or report rows.
-        print('::error title=Google WIF monitor::read_or_delivery_unconfirmed; '
+    except Exception as exc:
+        # Print only an allowlisted category, never raw provider responses,
+        # credentials, report rows, or arbitrary exception text.
+        category = 'read_or_delivery_unconfirmed'
+        if isinstance(exc, MonitorError) and str(exc) in SAFE_INSPECTION_ERRORS:
+            category = str(exc)
+        print('::error title=Google WIF monitor::' + category + '; '
               'google_writes=0; indexing_requests=0', file=sys.stderr)
         return 1
 

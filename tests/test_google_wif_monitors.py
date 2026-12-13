@@ -189,6 +189,35 @@ class TestReadOnlySources(unittest.TestCase):
             self.assertEqual((len(rows), total, call.call_count), (1, 3, 2))
             self.assertEqual(rows[0]['coverage'], 'submitted_indexed')
 
+    def test_inspection_preview_classifies_errors_without_exposing_details(self):
+        failures = (
+            (monitors.SnapshotError('Google HTTP 403: sensitive body'), 'inspection_http_403'),
+            (monitors.SnapshotError('Google HTTP 429: sensitive body'), 'inspection_http_429'),
+            (monitors.SnapshotError('Google HTTP 500: sensitive body'), 'inspection_request'),
+            (TimeoutError('sensitive body'), 'inspection_timeout'),
+            (RuntimeError('sensitive body'), 'inspection_unexpected'),
+        )
+        for error, category in failures:
+            call = mock.Mock(side_effect=error)
+            with self.subTest(category=category), self.assertRaises(monitors.MonitorError) as caught:
+                monitors.read_gsc_inspection(TOKEN, full=False, verify=lambda _t: 'siteOwner', call=call)
+            self.assertEqual(str(caught.exception), category)
+            self.assertNotIn('sensitive', str(caught.exception))
+            call.assert_called_once()
+
+    def test_cli_logs_only_allowlisted_inspection_error_categories(self):
+        for message, expected in (('inspection_http_403', 'inspection_http_403'),
+                                  ('arbitrary sensitive text', 'read_or_delivery_unconfirmed')):
+            env = preview_env('gsc_inspection_preview')
+            env['MONITOR_WIF_ACCESS_TOKEN'] = TOKEN
+            output = io.StringIO()
+            with self.subTest(message=message), contextlib.redirect_stderr(output), \
+                    mock.patch.object(monitors, 'preview', side_effect=monitors.MonitorError(message)):
+                self.assertEqual(monitors.main([], env), 1)
+            self.assertIn(expected, output.getvalue())
+            self.assertNotIn('sensitive', output.getvalue())
+            self.assertNotIn(TOKEN, output.getvalue())
+
     def test_inspection_reserves_time_for_partial_delivery(self):
         urls = ('https://scm-news.ru/', 'https://scm-news.ru/about.html')
         clock = iter((0, 1, monitors.INSPECTION_MAX_SECONDS + 1))
