@@ -44,10 +44,41 @@ class DeliveryTests(unittest.TestCase):
             d.check_context({**base,'SCM_GA4_OPERATION':'ga4_delivery_check','SCM_GA4_APPLY':'false'})
             d.check_context({**base,'SCM_GA4_OPERATION':'ga4_standard_delivery_test','SCM_GA4_APPLY':'true'})
             d.check_context({**base,'SCM_GA4_OPERATION':'ga4_headed_delivery_test','SCM_GA4_APPLY':'true'})
+            d.check_context({**base,'SCM_GA4_OPERATION':d.CLICK_OPERATION,'SCM_GA4_APPLY':'true'})
             for operation,apply in [('ga4_delivery_check','true'),('ga4_standard_delivery_test','false'),
-                                    ('ga4_headed_delivery_test','false'),('other','true')]:
+                                    ('ga4_headed_delivery_test','false'),(d.CLICK_OPERATION,'false'),('other','true')]:
                 with self.subTest(operation=operation), self.assertRaises(d.DeliveryError):
                     d.check_context({**base,'SCM_GA4_OPERATION':operation,'SCM_GA4_APPLY':apply})
+
+    def test_site_click_is_refused_if_marked_as_a_key_event(self):
+        with self.assertRaises(d.DeliveryError):
+            d.status('token',event=d.CLICK_EVENT,verify=lambda *_:True,
+                     list_pages=lambda *_:[{'eventName':d.CLICK_EVENT}],fetch=lambda *_:{})
+
+    def test_key_event_preflight_reports_no_click_was_sent(self):
+        from unittest.mock import patch
+        import contextlib,io,os
+        env={'SCM_GA4_OPERATION':d.CLICK_OPERATION,'SCM_GA4_APPLY':'true','GA4_WIF_ACCESS_TOKEN':'secret'}
+        output=io.StringIO()
+        with patch.dict(os.environ,env,clear=True), patch.object(d,'check_context'), \
+             patch.object(d,'status',side_effect=d.DeliveryError('test_event_must_not_be_a_key_event')), \
+             patch.object(sys,'argv',['script','before']), contextlib.redirect_stderr(output):
+            self.assertEqual(d.main(),1)
+        self.assertIn('test_event_is_a_key_event; no_test_sent',output.getvalue())
+        self.assertNotIn('secret',output.getvalue())
+
+    def test_click_observation_is_not_claimed_as_exclusively_attributed(self):
+        from unittest.mock import patch
+        import contextlib,io,os
+        env={'SCM_GA4_OPERATION':d.CLICK_OPERATION,'SCM_GA4_APPLY':'true','GA4_WIF_ACCESS_TOKEN':'secret'}
+        output=io.StringIO()
+        with patch.dict(os.environ,env,clear=True), patch.object(d,'check_context'), \
+             patch.object(d,'status',return_value=True) as status, \
+             patch.object(sys,'argv',['script','after']), contextlib.redirect_stdout(output):
+            self.assertEqual(d.main(),0)
+        status.assert_called_once_with('secret',event=d.CLICK_EVENT)
+        self.assertIn('project_event_observed_after_test_click; not_a_key_event; attribution_not_exclusive',output.getvalue())
+        self.assertNotIn('secret',output.getvalue())
 
     def test_readback_only_reads_and_reports_fixed_categories(self):
         from unittest.mock import patch

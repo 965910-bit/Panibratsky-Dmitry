@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 'Check GA4 or Search Console, or plan/apply a targeted GA4 operation'
+        description: 'Check or manage GA4/GSC; ga4_project_click_test sends one real non-key site event'
         type: choice
         required: true
         default: check
@@ -24,6 +24,7 @@ on:
           - ga4_delivery_test
           - ga4_standard_delivery_test
           - ga4_headed_delivery_test
+          - ga4_project_click_test
           - ga4_delivery_check
           - ga4_privacy_preview
           - ga4_report_preview
@@ -221,7 +222,7 @@ jobs:
       github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
       github.repository_owner_id == '243865161' &&
       (((inputs.operation == 'ga4_delivery_test' || inputs.operation == 'ga4_standard_delivery_test' ||
-         inputs.operation == 'ga4_headed_delivery_test') && inputs.apply == true) ||
+         inputs.operation == 'ga4_headed_delivery_test' || inputs.operation == 'ga4_project_click_test') && inputs.apply == true) ||
        (inputs.operation == 'ga4_delivery_check' && inputs.apply != true))
     concurrency:
       group: analytics-ga4-delivery-test
@@ -272,7 +273,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$SCM_GA4_OPERATION" == 'ga4_headed_delivery_test' ]]; then
+          if [[ "$SCM_GA4_OPERATION" == 'ga4_headed_delivery_test' || "$SCM_GA4_OPERATION" == 'ga4_project_click_test' ]]; then
             command -v xvfb-run > /dev/null
             xvfb-run --auto-servernum node scripts/analytics_ga4_delivery_browser.cjs
           else

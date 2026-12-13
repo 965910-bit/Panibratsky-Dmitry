@@ -15,8 +15,11 @@ import analytics_ga4_wif_read as identity
 EVENT = 'scm_delivery_test'
 STANDARD_EVENT = 'scm_delivery_standard_test'
 HEADED_EVENT = 'scm_delivery_headed_test'
+# A real site event, tested only after verifying it is not a GA4 key event.
+CLICK_EVENT = 'interest_problems'
+CLICK_OPERATION = 'ga4_project_click_test'
 EVENTS = {'ga4_delivery_test': EVENT, 'ga4_standard_delivery_test': STANDARD_EVENT,
-          'ga4_headed_delivery_test': HEADED_EVENT}
+          'ga4_headed_delivery_test': HEADED_EVENT, CLICK_OPERATION: CLICK_EVENT}
 
 
 class DeliveryError(Exception):
@@ -132,15 +135,24 @@ def main():
         if sys.argv[1:] == ['after']:
             for attempt in range(10):
                 if status(token, event=event):
-                    print('::notice title=GA4 delivery::synthetic_event_observed_in_realtime; not_a_key_event; actual_goal_delivery_not_proven')
+                    if operation == CLICK_OPERATION:
+                        print('::notice title=GA4 delivery::project_event_observed_after_test_click; not_a_key_event; attribution_not_exclusive')
+                    else:
+                        print('::notice title=GA4 delivery::synthetic_event_observed_in_realtime; not_a_key_event; actual_goal_delivery_not_proven')
                     return 0
                 if attempt < 9:
                     time.sleep(20)
-            print('::error title=GA4 delivery::synthetic_event_not_observed; outcome_inconclusive; do_not_retry_blindly', file=sys.stderr)
+            print('::error title=GA4 delivery::test_event_not_observed; outcome_inconclusive; do_not_retry_blindly', file=sys.stderr)
             return 1
         raise DeliveryError('invalid_mode')
-    except Exception:
-        print('::error title=GA4 delivery::identity_or_report_failed; outcome_unconfirmed; do_not_retry_blindly', file=sys.stderr)
+    except Exception as error:
+        if sys.argv[1:] == ['before']:
+            reason = ('test_event_is_a_key_event' if isinstance(error, DeliveryError)
+                      and error.args == ('test_event_must_not_be_a_key_event',)
+                      else 'identity_or_baseline_check_failed')
+            print('::error title=GA4 delivery::' + reason + '; no_test_sent', file=sys.stderr)
+        else:
+            print('::error title=GA4 delivery::identity_or_report_failed; outcome_unconfirmed; do_not_retry_blindly', file=sys.stderr)
         return 1
 
 
