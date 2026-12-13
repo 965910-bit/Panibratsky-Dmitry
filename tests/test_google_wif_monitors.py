@@ -247,11 +247,91 @@ class TestReadOnlySources(unittest.TestCase):
             monitors.read_gsc_inspection(TOKEN, full=True, verify=lambda _t: 'siteFullUser', call=call)
         call.assert_not_called()
 
+    def test_demand_preview_checks_approved_chat_before_any_google_read(self):
+        calls = []
+        def preflight():
+            calls.append('preflight')
+        def verify(token):
+            self.assertEqual(token, TOKEN)
+            calls.append('verify')
+            return 'siteOwner'
+        def fetch(token, prop, *, row_limit):
+            self.assertEqual((token, prop, row_limit), (TOKEN, monitors.DOMAIN_PROPERTY, 1))
+            calls.append('fetch')
+            return [('private-phrase', 5)], {'private': 'metadata'}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.assertIsNone(monitors.read_gsc_demand_preview(TOKEN, preflight=preflight,
+                                                                verify=verify, fetch=fetch))
+        self.assertEqual(calls, ['preflight', 'verify', 'fetch'])
+        self.assertNotIn('private', out.getvalue()); self.assertNotIn(TOKEN, out.getvalue())
+
+    def test_demand_preview_integration_discards_private_query_and_performs_no_delivery(self):
+        calls = []
+        def request(url, token, scheme, body=None):
+            self.assertEqual((token, scheme), (TOKEN, 'Bearer'))
+            if url == monitors.gsc.URL:
+                self.assertIsNone(body)
+                calls.append('property')
+                return {'siteUrl': monitors.DOMAIN_PROPERTY, 'permissionLevel': 'siteOwner'}
+            self.assertEqual(url, monitors.google_queries.query_url(monitors.DOMAIN_PROPERTY))
+            self.assertEqual(body['rowLimit'], 1)
+            calls.append('query')
+            return {'rows': [{'keys': ['private-phrase'], 'impressions': 7}]}
+        reader = monitors.read_gsc_demand_preview
+        def run(token):
+            return reader(token, preflight=lambda: calls.append('preflight'),
+                          verify=lambda t: monitors.gsc.verify(t, request=request),
+                          fetch=lambda t, p, row_limit: monitors.google_queries.fetch_with_token(
+                              t, p, row_limit=row_limit, request=request))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output), \
+                mock.patch.object(monitors, 'read_gsc_demand_preview', side_effect=run), \
+                mock.patch.object(monitors.google_queries, 'write') as write_csv, \
+                mock.patch.object(monitors.google_queries.demand_exports, 'write') as write_json, \
+                mock.patch.object(monitors.telegram_report, 'send') as send, \
+                mock.patch.object(monitors.telegram_report, 'send_document') as send_document:
+            monitors.preview('gsc_demand', TOKEN)
+        self.assertEqual(calls, ['preflight', 'property', 'query'])
+        write_csv.assert_not_called(); write_json.assert_not_called()
+        send.assert_not_called(); send_document.assert_not_called()
+        self.assertNotIn('private-phrase', output.getvalue()); self.assertNotIn(TOKEN, output.getvalue())
+        self.assertIn('max_query_rows=1; report_data_saved=false', output.getvalue())
+
+    def test_demand_preview_fails_closed_before_query_for_unapproved_chat_or_wrong_identity(self):
+        verify, fetch = mock.Mock(return_value='siteOwner'), mock.Mock()
+        with self.assertRaises(RuntimeError):
+            monitors.read_gsc_demand_preview(TOKEN, preflight=mock.Mock(side_effect=RuntimeError('private')),
+                                             verify=verify, fetch=fetch)
+        verify.assert_not_called(); fetch.assert_not_called()
+        with self.assertRaises(monitors.MonitorError):
+            monitors.read_gsc_demand_preview(TOKEN, preflight=lambda: None,
+                                             verify=lambda _t: 'siteFullUser', fetch=fetch)
+        fetch.assert_not_called()
+        with self.assertRaises(monitors.MonitorError):
+            monitors.read_gsc_demand_preview('bad', preflight=lambda: None, verify=verify, fetch=fetch)
+        verify.assert_not_called(); fetch.assert_not_called()
+
+    def test_demand_preview_cli_masks_failures_and_never_delivers(self):
+        values = preview_env('gsc_demand_preview')
+        values['MONITOR_WIF_ACCESS_TOKEN'] = TOKEN
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output), \
+                mock.patch.object(monitors, 'read_gsc_demand_preview',
+                                  side_effect=RuntimeError('private-phrase ' + TOKEN)), \
+                mock.patch.object(monitors.telegram_report, 'send') as send, \
+                mock.patch.object(monitors.telegram_report, 'send_document') as send_document:
+            self.assertEqual(monitors.main([], values), 1)
+        send.assert_not_called(); send_document.assert_not_called()
+        self.assertNotIn('private-phrase', output.getvalue()); self.assertNotIn(TOKEN, output.getvalue())
+        self.assertNotIn('MONITOR_WIF_ACCESS_TOKEN', values)
+
     def test_preview_never_sends_or_updates_issues_and_logs_no_data(self):
         cases = (('ga4_privacy', 'read_ga4_privacy', {'forms': True, 'search': False, 'outbound': False}),
                  ('ga4_report', 'read_ga4_report', {'observed': ['private-event']}),
                  ('gsc_monitor', 'read_gsc_sitemap', {'sitemap_health': 'healthy'}),
-                 ('gsc_inspection', 'read_gsc_inspection', ([{'url': 'private-url'}], 51)))
+                 ('gsc_inspection', 'read_gsc_inspection', ([{'url': 'private-url'}], 51)),
+                 ('gsc_demand', 'read_gsc_demand_preview', None))
         for kind, func, result in cases:
             out = io.StringIO()
             with self.subTest(kind=kind), contextlib.redirect_stdout(out), \
@@ -389,6 +469,27 @@ class TestWorkflow(unittest.TestCase):
                 self.assertLess(job.index('--check-config'), job.index('id: auth'))
                 self.assertIn('persist-credentials: false', job)
                 self.assertIn('create_credentials_file: false', job)
+
+    def test_demand_preview_is_manual_read_only_and_does_not_change_weekly_schedule(self):
+        workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text()
+        self.assertIn('          - gsc_demand_preview', workflow)
+        job = self.job(workflow, 'gsc_demand_preview')
+        for required in ("github.event_name == 'workflow_dispatch'", 'github.run_attempt == 1',
+                         "github.ref == 'refs/heads/main'", "github.repository_id == '1102759388'",
+                         "github.repository_owner_id == '243865161'", "inputs.operation == 'gsc_demand_preview'",
+                         'access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly',
+                         'SCM_DEMAND_REPORTS_OWNER_CONFIRMED', 'TELEGRAM_REPORT_BOT_TOKEN',
+                         'TELEGRAM_REPORT_CHAT_ID', 'persist-credentials: false',
+                         'create_credentials_file: false', 'export_environment_variables: false'):
+            self.assertIn(required, job)
+        self.assertLess(job.index('--check-config'), job.index('id: auth'))
+        for forbidden in ('issues: write', 'actions: write', 'analytics.edit', 'upload-artifact',
+                          'send_document', 'send_sensitive_text'):
+            self.assertNotIn(forbidden, job)
+        self.assertNotIn('gsc_demand', monitors.SCHEDULES.values())
+        weekly = (ROOT / '.github/workflows/weekly-demand.yml').read_text()
+        self.assertIn("- cron: '0 0 * * 0'", weekly)
+        self.assertNotIn('gsc_demand_preview', weekly)
 
     def test_four_scheduled_jobs_are_opt_in_scoped_and_run_preflight_first(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text()

@@ -24,6 +24,7 @@ import telegram_report
 import webmaster_google_diagnostic as gsc_diagnostic
 import webmaster_google_full_inspection as inspection
 import webmaster_google_monitor as daily_monitor
+import webmaster_google_queries as google_queries
 import webmaster_google_wif_read as gsc
 from webmaster_actions import MAP
 from webmaster_readonly import DOMAIN_PROPERTY, GOOGLE_API, SITE, SnapshotError, request_json
@@ -33,6 +34,7 @@ PREVIEWS = {
     'ga4_report_preview': 'ga4_report',
     'gsc_monitor_preview': 'gsc_monitor',
     'gsc_inspection_preview': 'gsc_inspection',
+    'gsc_demand_preview': 'gsc_demand',
 }
 SCHEDULES = {
     '17 6 * * *': 'ga4_privacy',
@@ -196,8 +198,20 @@ def read_gsc_inspection(token, *, full, verify=gsc.verify, call=inspection.reque
     return results, len(urls)
 
 
+def read_gsc_demand_preview(token, *, preflight=telegram_report.preflight_demand,
+                            verify=gsc.verify, fetch=google_queries.fetch_with_token):
+    """Discard at most one query row after confirming the approved private chat."""
+    preflight()
+    _token(token)
+    if verify(token) != 'siteOwner':
+        raise MonitorError('identity_unconfirmed')
+    # Reuse the production query parser, limited to one row. Neither returned
+    # query text nor metadata is printed, stored, or sent to Telegram.
+    fetch(token, DOMAIN_PROPERTY, row_limit=1)
+
+
 def preview(kind, token):
-    """No Telegram or GitHub issue calls, regardless of the read result."""
+    """No Telegram message or GitHub issue writes, regardless of the result."""
     detail = ''
     if kind == 'ga4_privacy':
         settings = read_ga4_privacy(token)
@@ -217,6 +231,9 @@ def preview(kind, token):
         rows, _ = read_gsc_inspection(token, full=False)
         if len(rows) != 1:
             raise MonitorError('source_unavailable')
+    elif kind == 'gsc_demand':
+        read_gsc_demand_preview(token)
+        detail = '; max_query_rows=1; report_data_saved=false'
     else:
         raise MonitorError('invalid_inputs')
     print('::notice title=Google WIF monitor preview::kind=' + kind
