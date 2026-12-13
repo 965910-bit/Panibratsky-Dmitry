@@ -24,6 +24,20 @@ class PromptSitemapStabilityTests(unittest.TestCase):
         self.assertEqual(len(matching), 1)
         self.assertIsNone(matching[0].find('s:lastmod', NS))
 
+    def test_business_concept_entry_omits_unverified_git_date(self):
+        # The public concept replaced an archived plan. Neither the old content
+        # date nor an automated merge timestamp proves its revision date.
+        with patch('subprocess.run', side_effect=AssertionError('unexpected Git date lookup')):
+            generated = ET.fromstring(generate_sitemap.build_sitemap(ROOT, ['business-plan.html']))
+        entry = generated.find('s:url', NS)
+        self.assertEqual(entry.findtext('s:loc', namespaces=NS), 'https://scm-news.ru/business-plan.html')
+        self.assertIsNone(entry.find('s:lastmod', NS))
+        published = ET.parse(ROOT / 'sitemap.xml').getroot()
+        matching = [item for item in published.findall('s:url', NS)
+                    if item.findtext('s:loc', namespaces=NS) == 'https://scm-news.ru/business-plan.html']
+        self.assertEqual(len(matching), 1)
+        self.assertIsNone(matching[0].find('s:lastmod', NS))
+
 
 if __name__ == '__main__':
     unittest.main()

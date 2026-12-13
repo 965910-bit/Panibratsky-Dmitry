@@ -251,19 +251,41 @@ class SiteTests(unittest.TestCase):
         for section in ('logistics', 'personnel', 'academy', 'strategy'):
             self.assertIn('id="' + section + '"', overview)
             self.assertIn('id="' + section + '-2024"', overview)
-        self.assertIn('Архивный проект, версия 2024 года', plan)
+        self.assertIn('Концепция, а не инвестиционное предложение.', plan)
+        self.assertIn('архивного плана 2024 года', plan)
         self.assertIn('не являются гарантией результата', plan)
-        self.assertNotIn('Текущий прогресс: 3,000 пользователей', plan)
+        for unsupported in ('Текущий прогресс: 3,000 пользователей', '2 500 000 ₽',
+                            '18 месяцев', '50 000+', 'Дата генерации документа',
+                            'коммерческую тайну и предназначен только'):
+            self.assertNotIn(unsupported, plan)
 
     def test_public_business_plan_discovery(self):
         page = (ROOT / 'business-plan.html').read_text(encoding='utf-8')
         self.assertIn('href="https://scm-news.ru/business-plan.html"', page)
         for field in ('name="description"', 'property="og:title"', 'property="og:description"', 'property="og:url"'):
             self.assertIn(field, page)
-        for source in ('projects.html', 'tools.html'):
-            self.assertIn('href="business-plan.html"', (ROOT / source).read_text(encoding='utf-8'))
+        self.assertIn('<title>Концепция SCM Community Platform', page)
+        self.assertIn('og:url" content="https://scm-news.ru/business-plan.html', page)
+        for source in ('projects.html', 'tools.html', 'about.html', 'analytics.html', 'library.html', 'index.html'):
+            text = (ROOT / source).read_text(encoding='utf-8')
+            self.assertIn('href="business-plan.html"', text)
+            self.assertRegex(text, r'href="business-plan.html">Концепция')
         self.assertIn('business-plan.html', load_script('generate_sitemap').PAGES)
         self.assertIn('https://scm-news.ru/business-plan.html', (ROOT / 'sitemap.xml').read_text(encoding='utf-8'))
+
+    def test_business_concept_distinguishes_available_materials_from_hypotheses(self):
+        page = (ROOT / 'business-plan.html').read_text(encoding='utf-8')
+        available = re.search(r'<section class="concept-section" aria-labelledby="available-title">(.*?)</section>', page, re.S).group(1)
+        for href in ('wiki.html', 'calculators.html', 'prompts.html'):
+            self.assertIn('href="' + href + '"', available)
+        hypotheses = re.search(r'<section class="concept-section" aria-labelledby="hypotheses-title">(.*?)</section>', page, re.S).group(1)
+        self.assertIn('Гипотезы, не запущенные продукты', hypotheses)
+        self.assertIn('идеи, а не объявленные сервисы', hypotheses)
+        self.assertEqual(hypotheses.count('<span class="concept-tag">Гипотеза</span>'), 3)
+        for question in ('проверка спроса', 'затрат', 'правовых условий'):
+            self.assertIn(question, page)
+        self.assertIn('без финансовых обещаний', page)
+        self.assertIn('href="contact.html"', page)
 
     def test_rss_is_xml_and_urls_are_valid(self):
         items = ET.parse(ROOT / 'rss.xml').findall('./channel/item')

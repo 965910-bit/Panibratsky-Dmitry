@@ -27,6 +27,9 @@ UNVERIFIED_LASTMOD = frozenset({
     # Prompt Hub changes on this branch are real, but the Git commit date is
     # not a verified content-revision date and may change during a merge.
     'prompts.html',
+    # The former business plan is now a concept; its prior date and a merge
+    # commit date do not establish a verified editorial revision date.
+    'business-plan.html',
 })
 # These directives are checked locally; HTTP X-Robots-Tag and other agents require live inspection.
 ROBOTS_NAMES = {'robots', 'googlebot', 'googlebot-news', 'bingbot', 'yandex', 'yandexbot', 'slurp'}
