@@ -1,9 +1,9 @@
 name: GA4 and Search Console WIF automation
 
 # The provider must enforce the immutable repository/owner IDs, protected main,
-# this exact workflow_ref and the approved event types. Scheduled jobs remain
-# disabled until Cloud trust is verified and the separate opt-in variable is set.
-# The workflow cannot inspect Cloud trust or grant GA4 permissions.
+# this exact workflow_ref and the approved event types. Publish the cutover only
+# after verifying Cloud trust and the repository variable; this workflow cannot
+# inspect Cloud trust or grant GA4 permissions.
 on:
   schedule:
     - cron: '17 6 * * *'
@@ -24,6 +24,7 @@ on:
           - ga4_report_preview
           - gsc_monitor_preview
           - gsc_inspection_preview
+          - schedule_status
           - key_event
           - disable_forms
           - disable_search_outbound
@@ -153,6 +154,38 @@ jobs:
           GSC_WIF_ACCESS_TOKEN: ${{ steps.gsc_auth.outputs.access_token }}
         run: python3 scripts/webmaster_google_wif_read.py --main-check
 
+  # This manual diagnostic only reads the rollout variable; no Google token,
+  # Telegram secret, issue permission, repository checkout, or external call.
+  schedule_status:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.repository_id == '1102759388' &&
+      github.repository_owner_id == '243865161' &&
+      inputs.operation == 'schedule_status'
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      SWITCH_VALUE: ${{ vars.SCM_WIF_SCHEDULES_ENABLED }}
+      STATUS_APPLY: ${{ inputs.apply }}
+      STATUS_EVENT_NAME: ${{ inputs.event_name }}
+    steps:
+      - name: Report only the selected schedule mode
+        shell: bash
+        run: |
+          if [ "$STATUS_APPLY" != 'false' ] || [ -n "$STATUS_EVENT_NAME" ]; then
+            echo '::error title=WIF schedule switch::invalid_inputs; external_requests=0'
+            exit 1
+          fi
+          case "$SWITCH_VALUE" in
+            '') mode=legacy_selected ;;
+            true) mode=wif_selected ;;
+            false) mode=paused ;;
+            *) mode=invalid_value ;;
+          esac
+          echo "::notice title=WIF schedule switch::mode=$mode; provider_and_delivery_not_checked; external_requests=0"
+
   # Previews collect no reports for delivery and have no issue-write permission.
   ga4_monitor_preview:
     if: >-
@@ -240,14 +273,14 @@ jobs:
           MONITOR_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: python3 scripts/google_wif_monitors.py
 
-  # Preparation only: a hard false guard disables every scheduled job even if
-  # the variable already exists. Remove it in a separate reviewed rollout only
-  # after all previews and Cloud trust have been independently verified.
+  # The legacy jobs use the complementary unset-variable gate. Stable values:
+  # unset = old OAuth jobs, true = WIF jobs, false = all schedules paused.
+  # Change the variable away from cron windows and verify no runs are pending.
   scheduled_ga4_privacy:
     if: >-
       github.event_name == 'schedule' && github.event.schedule == '17 6 * * *' &&
       github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
-      github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' && false
+      github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true'
     concurrency:
       group: analytics-ga4-configuration
       cancel-in-progress: false
@@ -292,7 +325,7 @@ jobs:
     if: >-
       github.event_name == 'schedule' && github.event.schedule == '53 11 * * 1' &&
       github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
-      github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' && false &&
+      github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' &&
       (vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true')
     concurrency:
       group: analytics-ga4-reports-monitor
@@ -339,7 +372,7 @@ jobs:
     if: >-
       github.event_name == 'schedule' && github.event.schedule == '29 10 * * *' &&
       github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
-      github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' && false &&
+      github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' &&
       (vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true')
     concurrency:
       group: daily-google-webmaster-monitor
@@ -386,7 +419,7 @@ jobs:
     if: >-
       github.event_name == 'schedule' && github.event.schedule == '13 9 * * 2' &&
       github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
-      github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' && false &&
+      github.repository_owner_id == '243865161' && vars.SCM_WIF_SCHEDULES_ENABLED == 'true' &&
       (vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true')
     concurrency:
       group: google-full-url-inspection
