@@ -171,6 +171,34 @@ class FetchTests(unittest.TestCase):
         with self.assertRaises(q.QueriesError):
             q.fetch(('', '', ''))
 
+    def test_verified_token_reader_uses_one_fixed_property_and_bounded_rows(self):
+        request = Mock(return_value={'rows': [{'keys': ['private phrase'], 'impressions': 2}]})
+        with patch.dict(os.environ, {}, clear=True):
+            rows, meta = q.fetch_with_token('short-lived-token', q.DOMAIN_PROPERTY, request=request,
+                                            today=date(2026, 12, 10), row_limit=1)
+        self.assertEqual(rows, [('private phrase', 2)])
+        self.assertTrue(meta['row_limit_reached'])
+        url, token, scheme, body = request.call_args.args
+        self.assertEqual(url, q.query_url(q.DOMAIN_PROPERTY))
+        self.assertEqual((token, scheme), ('short-lived-token', 'Bearer'))
+        self.assertEqual(body, {'startDate': '2026-12-01', 'endDate': '2026-12-07',
+                                'type': 'web', 'dataState': 'final',
+                                'dimensions': ['query'], 'rowLimit': 1})
+
+    def test_verified_token_reader_refuses_bad_inputs_and_oversized_response(self):
+        request = Mock()
+        for token, prop, limit in (('', q.DOMAIN_PROPERTY, 1), ('line\nbreak', q.DOMAIN_PROPERTY, 1),
+                                   ('token', 'https://other.example/', 1),
+                                   ('token', q.DOMAIN_PROPERTY, True), ('token', q.DOMAIN_PROPERTY, 0),
+                                   ('token', q.DOMAIN_PROPERTY, 1001), ('token', q.DOMAIN_PROPERTY, '1')):
+            with self.subTest(token=token, prop=prop, limit=limit), self.assertRaises(q.QueriesError):
+                q.fetch_with_token(token, prop, request=request, row_limit=limit)
+        request.assert_not_called()
+        request.return_value = {'rows': [{'keys': ['one'], 'impressions': 1},
+                                         {'keys': ['two'], 'impressions': 1}]}
+        with self.assertRaises(q.QueriesError):
+            q.fetch_with_token('token', q.DOMAIN_PROPERTY, request=request, row_limit=1)
+
 
 class PrivateOutputTests(unittest.TestCase):
     def test_main_saves_queries_and_period_without_printing_them(self):

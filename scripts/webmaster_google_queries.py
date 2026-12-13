@@ -55,11 +55,20 @@ def fetch(creds, *, refresh=refresh_google, identify=inspect, request=request_js
     if info.get('property_type') not in ('domain', 'url_prefix'):
         raise QueriesError('invalid property')
     prop = DOMAIN_PROPERTY if info['property_type'] == 'domain' else SITE
+    return fetch_with_token(token, prop, request=request, today=today)
+
+
+def fetch_with_token(token, property_name, *, request=request_json, today=None, row_limit=ROW_LIMIT):
+    """Read a bounded fixed property with a token whose identity the caller verified."""
+    if (not isinstance(token, str) or not token or '\n' in token or '\r' in token
+            or type(row_limit) is not int or not 1 <= row_limit <= ROW_LIMIT):
+        raise QueriesError('invalid token or limit')
+    url = query_url(property_name)
     start, end = window(today or datetime.now(ZoneInfo('America/Los_Angeles')).date())
-    data = request(query_url(prop), token, 'Bearer', {
+    data = request(url, token, 'Bearer', {
         'startDate': start.isoformat(), 'endDate': end.isoformat(),
         'type': 'web', 'dataState': 'final',
-        'dimensions': ['query'], 'rowLimit': ROW_LIMIT,
+        'dimensions': ['query'], 'rowLimit': row_limit,
     })
     # Fail closed if a provider ignores the field mask. Extra fields would
     # already have reached memory by then, but must not enter the report.
@@ -67,7 +76,7 @@ def fetch(creds, *, refresh=refresh_google, identify=inspect, request=request_js
         raise QueriesError('invalid response')
     # Search Console can omit rows when a successful query returns no rows.
     rows = data.get('rows', [])
-    if not isinstance(rows, list) or len(rows) > ROW_LIMIT:
+    if not isinstance(rows, list) or len(rows) > row_limit:
         raise QueriesError('invalid response')
     out = []
     for row in rows:
@@ -89,7 +98,7 @@ def fetch(creds, *, refresh=refresh_google, identify=inspect, request=request_js
         'requested': {'from': start.isoformat(), 'to': end.isoformat()},
         # Search Console does not confirm complete coverage of every requested date.
         'actual': None,
-        'row_limit_reached': len(rows) == ROW_LIMIT,
+        'row_limit_reached': len(rows) == row_limit,
     }
 
 
