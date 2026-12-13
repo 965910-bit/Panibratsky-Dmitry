@@ -459,8 +459,8 @@ jobs:
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
         run: python3 scripts/google_wif_monitors.py
 
-  # Both sources are read-only. The matching legacy schedule uses the inverse
-  # gate and the same lock; manual reports still require an explicit apply.
+  # Both sources are read-only. The legacy report is manual-only and shares
+  # this lock; manual WIF reports still require an explicit apply.
   # An unconfirmed send is never automatically retried.
   gsc_demand_report:
     if: >-
@@ -575,9 +575,10 @@ jobs:
                 "$RUNNER_TEMP/google-запросы.csv" "$RUNNER_TEMP/google-запросы.csv.json" \
                 "$RUNNER_TEMP/demand-report.txt"
 
-  # The legacy jobs use the complementary unset-variable gate. Stable values:
-  # unset = old OAuth jobs, true = WIF jobs, false = all schedules paused.
-  # Change the variable away from cron windows and verify no runs are pending.
+  # For the four monitoring schedules below, their legacy OAuth counterparts
+  # use the complementary unset-variable gate: unset = legacy, true = WIF,
+  # false = paused. The weekly demand schedule above has no automatic legacy
+  # fallback. Change the variable away from cron windows and check pending runs.
   scheduled_ga4_privacy:
     if: >-
       github.event_name == 'schedule' && github.event.schedule == '17 6 * * *' &&

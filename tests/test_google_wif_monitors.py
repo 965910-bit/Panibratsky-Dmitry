@@ -470,7 +470,7 @@ class TestWorkflow(unittest.TestCase):
                 self.assertIn('persist-credentials: false', job)
                 self.assertIn('create_credentials_file: false', job)
 
-    def test_demand_preview_is_manual_read_only_and_does_not_change_weekly_schedule(self):
+    def test_demand_preview_is_separate_from_the_manual_legacy_and_scheduled_report(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text()
         self.assertIn('          - gsc_demand_preview', workflow)
         job = self.job(workflow, 'gsc_demand_preview')
@@ -488,7 +488,8 @@ class TestWorkflow(unittest.TestCase):
             self.assertNotIn(forbidden, job)
         self.assertNotIn('gsc_demand', monitors.SCHEDULES.values())
         weekly = (ROOT / '.github/workflows/weekly-demand.yml').read_text()
-        self.assertIn("- cron: '0 0 * * 0'", weekly)
+        self.assertIn("- cron: '0 0 * * 0'", workflow)
+        self.assertNotIn("- cron:", weekly)
         self.assertNotIn('gsc_demand_preview', weekly)
 
     def test_existing_scheduled_jobs_are_opt_in_scoped_and_run_preflight_first(self):

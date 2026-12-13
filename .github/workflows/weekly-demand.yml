@@ -1,8 +1,8 @@
 name: Weekly demand report
+# This legacy OAuth report is a manual-only recovery option. The weekly
+# schedule now lives exclusively in analytics-ga4-wif.yml.
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 0 * * 0'
 permissions:
   contents: read
 concurrency:
@@ -10,12 +10,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   report:
-    # Manual legacy runs remain available. Scheduled WIF uses the complementary
-    # switch and the same concurrency group; false pauses both schedules.
     # Category approval and the tested bot/chat binding are checked before collection.
     if: >-
+      github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
-      (github.event_name != 'schedule' || vars.SCM_WIF_SCHEDULES_ENABLED == '') &&
       (vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_DEMAND_REPORTS_OWNER_CONFIRMED == 'true')
     runs-on: ubuntu-latest
     env:
