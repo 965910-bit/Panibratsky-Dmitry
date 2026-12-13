@@ -168,12 +168,16 @@ def main():
             or os.environ.get('GITHUB_EVENT_NAME') != 'workflow_run'
             or os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388'
             or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED') != 'true'):
-        print('Запуск заблокирован: нет подтверждения или событие не подходит.', file=sys.stderr)
+        print('::error title=Webmaster actions::context_or_approval_blocked; writes=0', file=sys.stderr)
         return 1
     try:
         # Fail before any provider write if the independently approved private
         # chat cannot be reached. Chat type alone does not establish ownership.
-        bot, chat = telegram_report.preflight_existing_provider_action()
+        authorized_recrawl = (os.environ.get('SCM_YANDEX_RECRAWL_AUTHORIZED') == 'true'
+                              and os.environ.get('SCM_WEBMASTER_GOOGLE_WIF') == 'true')
+        preflight = (telegram_report.preflight_sensitive if authorized_recrawl
+                     else telegram_report.preflight_existing_provider_action)
+        bot, chat = preflight()
     except Exception:
         print('::error title=Webmaster actions::private_preflight_failed; writes=0', file=sys.stderr)
         return 1
@@ -185,7 +189,7 @@ def main():
     if delegated_google:
         google = {}  # separate WIF run owns Google sitemap reconciliation
     if not any(google.values()) and not yandex:
-        print('Доступы к вебмастерам не настроены; запросы не выполнялись.', file=sys.stderr)
+        print('::error title=Webmaster actions::provider_not_configured; writes=0', file=sys.stderr)
         return 1
     try:
         with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:

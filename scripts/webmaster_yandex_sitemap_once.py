@@ -9,7 +9,9 @@ from webmaster_actions import ActionError, ApiError, api, yandex_action
 import webmaster_actions
 
 
-def run(repo, gh_token, token, *, git=ix.git, fetch=ix.request, validate=ix.validate_live, action=yandex_action, emit=lambda stage: None):
+def run(repo, gh_token, token, *, apply, git=ix.git, fetch=ix.request, validate=ix.validate_live, action=yandex_action, emit=lambda stage: None):
+    if type(apply) is not bool:
+        raise ActionError('invalid mode')
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo or '') or not gh_token or not token:
         raise ActionError('missing configuration')
     emit('checkout')
@@ -31,8 +33,9 @@ def run(repo, gh_token, token, *, git=ix.git, fetch=ix.request, validate=ix.vali
     if json.loads(raw)['object']['sha']!=sha:
         raise ActionError('main advanced')
     emit('provider_action')
-    result=action(token,[],True)
-    if result.get('sitemap') not in ('submitted','already_present') or result.get('recrawl') != []:
+    result=action(token,[],apply)
+    allowed = ('submitted', 'already_present') if apply else ('would_submit', 'already_present')
+    if result.get('sitemap') not in allowed or result.get('recrawl') != []:
         raise ActionError('invalid response or unknown outcome')
     return result['sitemap']
 
@@ -59,7 +62,11 @@ def main():
     if (os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or os.environ.get('GITHUB_REF')!='refs/heads/main'
         or os.environ.get('GITHUB_RUN_ATTEMPT','')!='1'):
         print('Повторный или неподходящий запуск заблокирован.',file=sys.stderr);return 1
-    if webmaster_actions.SITEMAP_WRITES_PAUSED:
+    apply_text = os.environ.get('YANDEX_SITEMAP_APPLY', 'false')
+    if apply_text not in ('true', 'false'):
+        print('::error title=Yandex sitemap::invalid_mode; writes=0', file=sys.stderr);return 1
+    apply = apply_text == 'true'
+    if apply and webmaster_actions.SITEMAP_WRITES_PAUSED:
         print('::notice title=Yandex sitemap::paused_provider_read_only')
         print('Сервис сообщает о режиме чтения. Добавление карты приостановлено; запросов не отправлено.')
         return 0
@@ -67,8 +74,8 @@ def main():
     try:
         emit=lambda stage: print('::notice title=Yandex sitemap stage::'+stage,flush=True)
         action=lambda t, urls, apply: observed_action(t, urls, apply, emit=emit)
-        outcome=run(os.environ.get('GITHUB_REPOSITORY',''),os.environ.get('GITHUB_TOKEN',''),token, action=action, emit=emit)
-        print('::notice title=Yandex sitemap::'+outcome)
+        outcome=run(os.environ.get('GITHUB_REPOSITORY',''),os.environ.get('GITHUB_TOKEN',''),token, apply=apply, action=action, emit=emit)
+        print('::notice title=Yandex sitemap::'+outcome+'; mode='+('apply' if apply else 'read_only'))
         print('Заявка на обработку карты не гарантирует индексацию.')
         return 0
     except ApiError as exc:

@@ -23,6 +23,43 @@ class DeliveryTests(unittest.TestCase):
                                            'metricValues': [{'value': '-1'}]}]}, [])]:
             with self.assertRaises(d.DeliveryError): self.fetch(result, events)
 
+    def test_distinct_standard_event_is_queried_and_not_a_key_event(self):
+        seen=[]
+        def fetch(prop, token, method, body):
+            seen.append(body['dimensionFilter']['filter']['stringFilter']['value'])
+            return {'rows':[{'dimensionValues':[{'value':d.STANDARD_EVENT}], 'metricValues':[{'value':'1'}]}]}
+        self.assertTrue(d.status('token',event=d.STANDARD_EVENT,verify=lambda *_:True,
+                                 list_pages=lambda *_:[],fetch=fetch))
+        self.assertEqual(seen,[d.STANDARD_EVENT])
+        with self.assertRaises(d.DeliveryError):
+            d.status('token',event='arbitrary_goal',verify=lambda *_:True)
+        with self.assertRaises(d.DeliveryError):
+            d.status('token',event=d.STANDARD_EVENT,verify=lambda *_:True,
+                     list_pages=lambda *_:[{'eventName':d.STANDARD_EVENT}])
+
+    def test_readback_and_standard_modes_have_strict_context(self):
+        from unittest.mock import patch
+        base={'GITHUB_RUN_ATTEMPT':'1','GITHUB_SHA':'x','GITHUB_WORKFLOW_SHA':'x'}
+        with patch.object(d.identity,'check_config'):
+            d.check_context({**base,'SCM_GA4_OPERATION':'ga4_delivery_check','SCM_GA4_APPLY':'false'})
+            d.check_context({**base,'SCM_GA4_OPERATION':'ga4_standard_delivery_test','SCM_GA4_APPLY':'true'})
+            for operation,apply in [('ga4_delivery_check','true'),('ga4_standard_delivery_test','false'),('other','true')]:
+                with self.subTest(operation=operation), self.assertRaises(d.DeliveryError):
+                    d.check_context({**base,'SCM_GA4_OPERATION':operation,'SCM_GA4_APPLY':apply})
+
+    def test_readback_only_reads_and_reports_fixed_categories(self):
+        from unittest.mock import patch
+        import contextlib,io,os
+        env={'SCM_GA4_OPERATION':'ga4_delivery_check','SCM_GA4_APPLY':'false','GA4_WIF_ACCESS_TOKEN':'secret'}
+        output=io.StringIO()
+        with patch.dict(os.environ,env,clear=True), patch.object(d,'check_context'), \
+             patch.object(d,'status',side_effect=[True,False]) as status, \
+             patch.object(sys,'argv',['script','read']), contextlib.redirect_stdout(output):
+            self.assertEqual(d.main(),0)
+        self.assertEqual([c.kwargs['event'] for c in status.call_args_list],[d.EVENT,d.STANDARD_EVENT])
+        self.assertIn('debug_in_realtime=true; standard_in_realtime=false; no_event_sent',output.getvalue())
+        self.assertNotIn('secret',output.getvalue())
+
     def test_context_requires_apply_and_first_attempt(self):
         from unittest.mock import patch
         env = {'SCM_GA4_OPERATION': 'ga4_delivery_test', 'SCM_GA4_APPLY': 'true',

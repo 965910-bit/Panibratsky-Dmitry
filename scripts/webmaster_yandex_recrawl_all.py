@@ -82,7 +82,12 @@ def main(argv=None):
         print('Yandex recrawl blocked.', file=sys.stderr)
         return 1
     try:
-        bot, chat = telegram_report.preflight_existing_provider_action()
+        # Explicit Yandex-recrawl authorization is separate from private-report
+        # consent; the latter still verifies the owner-bound recipient and chat.
+        preflight = (telegram_report.preflight_sensitive
+                     if os.environ.get('SCM_YANDEX_RECRAWL_AUTHORIZED') == 'true'
+                     else telegram_report.preflight_existing_provider_action)
+        bot, chat = preflight()
     except Exception:
         print('::error title=Yandex recrawl::private_preflight_failed; writes=0', file=sys.stderr)
         return 1
