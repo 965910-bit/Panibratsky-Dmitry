@@ -34,5 +34,6 @@ if(require.main===module)(async()=>{
   await page.evaluate(()=>window.gtag('event','scm_delivery_test',{debug_mode:true}));
   await page.waitForTimeout(12000);
   console.log('::notice title=GA4 browser::test_queued=true; collect_http_success_observed='+collect+'; test_event_http_success_observed='+testEventCollect+'; yandex_blocked=true; no_goal_clicked');
+  if(!testEventCollect) throw Error('synthetic event delivery not confirmed');
  } finally {await browser.close();}
 })().catch(()=>{console.error('::error title=GA4 browser::browser_test_failed_or_uncertain; do_not_retry_blindly');process.exitCode=1;});

@@ -37,13 +37,45 @@ jobs:
         if: steps.deployment_policy.outputs.notify == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          SCM_WEBMASTER_AUTOMATION: ${{ vars.SCM_WEBMASTER_AUTOMATION }}
+          SCM_WEBMASTER_AUTOMATION: '1'
+          SCM_WEBMASTER_GOOGLE_WIF: 'true'
           SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED }}
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
           PRIVATE_REPORT_APPROVED_CHAT_ID: ${{ secrets.PRIVATE_REPORT_APPROVED_CHAT_ID }}
-          SCM_WM_GOOGLE_CLIENT_ID: ${{ secrets.SCM_WM_GOOGLE_CLIENT_ID }}
-          SCM_WM_GOOGLE_CLIENT_SECRET: ${{ secrets.SCM_WM_GOOGLE_CLIENT_SECRET }}
-          SCM_WM_GOOGLE_REFRESH_TOKEN: ${{ secrets.SCM_WM_GOOGLE_REFRESH_TOKEN }}
           SCM_WM_YANDEX_ACCESS_TOKEN: ${{ secrets.SCM_WM_YANDEX_ACCESS_TOKEN }}
         run: python scripts/webmaster_after_deploy.py
+
+  google_sitemap:
+    # WIF is trusted only from analytics-ga4-wif.yml. Dispatch its narrowly
+    # scoped reconciliation after the exact current Pages build succeeds.
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.run_attempt == 1
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Honor deployment notification policy
+        id: policy
+        env:
+          DEPLOYED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 scripts/deployment_notification_policy.py
+      - name: Dispatch WIF sitemap reconciliation for current deployment
+        if: steps.policy.outputs.notify == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYED_SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          test "$current" = "$DEPLOYED_SHA"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/analytics-ga4-wif.yml/dispatches" \
+            -f ref=main -f 'inputs[operation]=gsc_sitemap' -f 'inputs[apply]=true'
+          echo '::notice title=Google sitemap::wif_dispatched; provider_result_in_separate_run'
