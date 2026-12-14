@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Select only tightly constrained Dependabot updates and ask GitHub to merge.
 
-Runs from trusted main, never checks out or executes pull-request code. GitHub's
-active ruleset remains authoritative; failures are not bypassed. Only one
-review-free, patch-level playwright-core update can be merged per execution.
+Runs from trusted main, never checks out or executes pull-request code. The
+active no-bypass ruleset forces the pull-request path; because it has no
+required status check, this script itself verifies GitHub Actions' `validate`
+succeeded for the exact head before merging. Failures are not bypassed. Only
+one review-free, patch-level playwright-core update can be merged per execution.
 """
 import base64
 import copy
@@ -13,7 +15,7 @@ import re
 import subprocess
 import sys
 
-from publication_pr import api, api_list, policy
+from publication_pr import api, api_list, policy, validate_check_state
 
 DEP = 'playwright-core'
 FILES = {'package.json', 'package-lock.json'}
@@ -131,15 +133,19 @@ def main(argv=()):
             if not eligible(repo, pr):
                 continue
             head = pr['head']['sha']
-            policy(repo)
+            policy(repo, require_status_check=False)
             current = api(f'repos/{repo}/pulls/{number}')
             if current.get('number') != number:
                 raise ValueError('PR identity changed')
             if (current.get('head') or {}).get('sha') != head or not eligible(repo, current):
                 print(f'Candidate PR #{number} changed or lost checks; no merge attempted.')
                 return 0
-            # Recheck policy immediately before asking GitHub; rules remain authoritative.
-            policy(repo)
+            # Recheck policy immediately before asking GitHub; the ruleset
+            # forces the PR path, and `validate` is verified here in code.
+            policy(repo, require_status_check=False)
+            if validate_check_state(repo, head) != 'success':
+                print(f'Candidate PR #{number} has no successful validate check; no merge attempted.')
+                return 0
             # Explicit PR number and head match. GitHub still enforces all branch rules.
             subprocess.run(['gh', 'pr', 'merge', str(number), '--merge', '--match-head-commit', head,
                             '--repo', repo], check=True)
