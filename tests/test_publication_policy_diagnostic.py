@@ -12,7 +12,7 @@ TOKEN = 'app-token-never-print'
 ENV = {
     'GITHUB_EVENT_NAME': 'workflow_dispatch',
     'GITHUB_REF': 'refs/heads/arena/test',
-    'GITHUB_REPOSITORY': '965910-bit/Panibratsky-Dmitry',
+    'GITHUB_REPOSITORY': '965910-bit/repo',
     'GITHUB_REPOSITORY_ID': diagnostic.REPOSITORY_ID,
     'GITHUB_REPOSITORY_OWNER_ID': diagnostic.REPOSITORY_OWNER_ID,
     'GH_TOKEN': TOKEN,
