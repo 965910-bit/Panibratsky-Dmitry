@@ -21,6 +21,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Full history is required: generate_sitemap.py derives per-page
+          # lastmod from git log; a shallow checkout stamps every page with
+          # the HEAD date and the validate job (fetch-depth: 0) then fails.
+          fetch-depth: 0
           persist-credentials: ${{ vars.SCM_PUBLICATION_MODE != 'pr' }}
 
       - name: Set up Python
@@ -31,6 +35,9 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --require-hashes -r requirements/news.lock
+
+      - name: Snapshot the previous feed for the change digest
+        run: cp data/news.json "$RUNNER_TEMP/news-prev.json"
 
       - name: Google Alerts (if email configured)
         run: |
@@ -97,6 +104,20 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.publication_token.outputs.token }}
         run: python scripts/publication_pr.py --kind news
+
+      - name: Build the news change digest
+        if: steps.publish_news_pr.outcome == 'success' || steps.publish_news.outcome == 'success'
+        run: python scripts/news_digest.py "$RUNNER_TEMP/news-prev.json" data/news.json "$RUNNER_TEMP/news-digest.txt" || true
+
+      - name: Send the news change digest to the private report chat
+        if: steps.publish_news_pr.outcome == 'success' || steps.publish_news.outcome == 'success'
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: |
+          if [ -s "$RUNNER_TEMP/news-digest.txt" ]; then
+            python scripts/telegram_report.py "$RUNNER_TEMP/news-digest.txt" || true
+          fi
 
       # Keep only the exact validated public outputs when publication fails. The job remains failed.
       - name: Preserve public news outputs after publication failure
