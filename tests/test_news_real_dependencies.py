@@ -37,7 +37,8 @@ class RealNewsParserTests(unittest.TestCase):
         self.assertEqual(result[0]['title'], 'Склад & транспорт')
         self.assertEqual(result[0]['pubDate'], '2026-01-02')
         self.assertEqual(result[0]['description'], 'Обзор поставок')
-        self.assertEqual(fetch_news.SOURCES, [])
+        self.assertEqual([s['name'] for s in fetch_news.SOURCES],
+                         ['Логистика 360', 'АТИ (новости)'])
 
     def test_google_alert_html_fixture_uses_real_parser_without_mail(self):
         from collectors.google_alerts import GoogleAlertsCollector

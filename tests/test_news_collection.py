@@ -9,6 +9,9 @@ import unittest
 from unittest.mock import patch, mock_open
 
 ROOT = Path(__file__).resolve().parents[1]
+# The collector imports sibling scripts; do not depend on another test module
+# having modified sys.path before this test is run in isolation.
+sys.path.insert(0, str(ROOT / 'scripts'))
 
 
 def load_collector():
@@ -26,9 +29,12 @@ def load_collector():
 
 
 class NewsCollectionTests(unittest.TestCase):
-    def test_restricted_source_is_not_scheduled_for_collection(self):
+    def test_owner_approved_sources_are_scheduled_for_collection(self):
         module = load_collector()
-        self.assertEqual(module.SOURCES, [])
+        self.assertEqual(
+            [(s['name'], s['url'], s['type']) for s in module.SOURCES],
+            [('Логистика 360', 'https://logistics360.ru/feed/', 'rss'),
+             ('АТИ (новости)', 'https://news.ati.su/sitemap.xml', 'sitemap')])
 
     def test_all_sources_unavailable_fails_without_touching_feed(self):
         module = load_collector()
@@ -48,7 +54,7 @@ class NewsCollectionTests(unittest.TestCase):
             news = Path(folder) / 'news.json'
             original = '[{"link":"https://example.com/old","title":"old"}]'
             news.write_text(original)
-            with patch.object(module, 'fetch_rss') as rss, patch.object(module, 'fetch_from_sitemap') as sitemap, patch.object(module, 'load_google_alerts') as alerts, patch('builtins.print') as output:
+            with patch.object(module, 'SOURCES', []), patch.object(module, 'fetch_rss') as rss, patch.object(module, 'fetch_from_sitemap') as sitemap, patch.object(module, 'load_google_alerts') as alerts, patch('builtins.print') as output:
                 module.main(str(news))
                 rss.assert_not_called()
                 sitemap.assert_not_called()
