@@ -54,6 +54,8 @@ jobs:
           fi
       - name: Platform accessibility browser regression
         run: CHROME_PATH="$(command -v google-chrome)" python scripts/run_ci_test.py node --test tests/site-accessibility-browser.test.cjs
+      - name: Live fixes diagnostic fixture regression
+        run: CHROME_PATH="$(command -v google-chrome)" python scripts/run_ci_test.py node --test tests/live-public-fixes-browser.test.cjs
       - name: Prompt Hub browser and no-JavaScript regression
         run: CHROME_PATH="$(command -v google-chrome)" node --test tests/prompts-browser.test.cjs
       - run: cmp node_modules/chart.js/dist/chart.umd.js js/vendor/chart.umd-4.6.1.js && cmp node_modules/chart.js/LICENSE.md js/vendor/chartjs-LICENSE.md
