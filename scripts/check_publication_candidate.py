@@ -2,7 +2,8 @@
 """Offline, fail-closed path/history check for a proposed data-only Git commit.
 
 This is a building block, not a publisher: it never pushes, opens or merges a
-PR, or reads credentials. It does not validate content, source or freshness.
+PR, or reads credentials. It does not validate data content, source or freshness.
+With an expected run identity, it also requires the exact deployment opt-out.
 Run only trusted code, not a copy supplied by an untrusted candidate commit.
 """
 import argparse
@@ -14,6 +15,18 @@ from pathlib import Path
 HH = {'data/hh_warehouse.json', 'data/hh_transport.json', 'data/hh_history.json'}
 NEWS = {'data/news.json', 'trends.html', 'sitemap.xml', 'rss.xml'}
 ARCHIVE = re.compile(r'data/open-logistics-archives/[0-9a-f]{64}/(?:manifest|world_bank|eurostat)\.json\Z')
+MARKER = '.github/skip-indexing-for-this-deployment'
+MARKER_LIMIT = 1_000_000
+
+
+def marker_suffix(kind, run_id, attempt):
+    """A fixed, unique deployment opt-out; no free-form text is accepted."""
+    if (kind not in ('news', 'open-data', 'hh') or not isinstance(run_id, str)
+            or not isinstance(attempt, str) or not re.fullmatch(r'[1-9][0-9]{0,19}', run_id)
+            or not re.fullmatch(r'[1-9][0-9]{0,3}', attempt)):
+        raise ValueError('Invalid deployment opt-out identity')
+    return (f'\nAutomated data-only deployment {kind} {run_id}-{attempt}: '
+            'skip automatic indexing notifications.\n').encode('ascii')
 
 
 def git(repo, *args):
@@ -45,9 +58,25 @@ def mode(repo, oid, path):
     return (parts[0], parts[1])
 
 
-def check(repo, base, candidate, kind):
+def check_marker(repo, base, candidate, suffix):
+    contents = []
+    for commit in (base, candidate):
+        obj = commit + ':' + MARKER
+        size = git(repo, 'cat-file', '-s', obj).decode('ascii').strip()
+        if not re.fullmatch(r'[0-9]{1,7}', size) or int(size) > MARKER_LIMIT:
+            raise ValueError('Invalid deployment marker size')
+        contents.append(git(repo, 'show', obj))
+    before, after = contents
+    if not before or not before.endswith(b'\n') or after != before + suffix:
+        raise ValueError('Invalid deployment opt-out change')
+
+
+def check(repo, base, candidate, kind, *, opt_out=None):
     if kind not in ('news', 'open-data', 'hh'):
         raise ValueError('Unknown publication kind')
+    if opt_out is not None and (not isinstance(opt_out, tuple) or len(opt_out) != 2):
+        raise ValueError('Invalid deployment opt-out identity')
+    suffix = marker_suffix(kind, *opt_out) if opt_out is not None else None
     base = commit_oid(repo, base)
     candidate = commit_oid(repo, candidate)
     parents = git(repo, 'rev-list', '--parents', '-n', '1', candidate).decode('ascii').split()
@@ -64,7 +93,10 @@ def check(repo, base, candidate, kind):
     for index in range(0, len(parts), 2):
         status = parts[index].decode('ascii')
         path = parts[index + 1].decode('utf-8')
-        if kind == 'news':
+        if path == MARKER:
+            if suffix is None or status != 'M':
+                raise ValueError('Unexpected deployment marker change')
+        elif kind == 'news':
             if path not in NEWS or status != 'M':
                 raise ValueError('Unexpected news change: ' + path)
         elif kind == 'hh':
@@ -79,7 +111,11 @@ def check(repo, base, candidate, kind):
             raise ValueError('Candidate contains a non-regular or executable file: ' + path)
         if status == 'M' and mode(repo, base, path) != (b'100644', b'blob'):
             raise ValueError('Base contains a non-regular or executable file: ' + path)
+        if path == MARKER:
+            check_marker(repo, base, candidate, suffix)
         changed.append(path)
+    if suffix is not None and (MARKER not in changed or not any(path != MARKER for path in changed)):
+        raise ValueError('Data change and deployment opt-out are both required')
     return changed
 
 
@@ -89,9 +125,14 @@ def main():
     parser.add_argument('--base', required=True)
     parser.add_argument('--candidate', required=True)
     parser.add_argument('--kind', required=True, choices=['news', 'open-data', 'hh'])
+    parser.add_argument('--run-id', help='require the exact deployment opt-out for this run')
+    parser.add_argument('--attempt', help='required with --run-id')
     args = parser.parse_args()
+    if (args.run_id is None) != (args.attempt is None):
+        parser.error('--run-id and --attempt must be supplied together')
+    opt_out = (args.run_id, args.attempt) if args.run_id is not None else None
     try:
-        paths = check(args.repo, args.base, args.candidate, args.kind)
+        paths = check(args.repo, args.base, args.candidate, args.kind, opt_out=opt_out)
     except (ValueError, UnicodeError, OSError, subprocess.CalledProcessError) as error:
         print(f'Publication candidate rejected: {error}', file=sys.stderr)
         return 1

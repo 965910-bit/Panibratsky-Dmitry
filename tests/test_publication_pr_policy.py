@@ -84,6 +84,9 @@ class PublicationPRIntegrationTests(unittest.TestCase):
                 path = Path(tmp, name)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('old')
+            marker = Path(tmp, publisher.MARKER)
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text('original marker\n')
             git('add', '.')
             git('commit', '-qm', 'base')
             base = git('rev-parse', 'HEAD')
@@ -129,7 +132,31 @@ class PublicationPRIntegrationTests(unittest.TestCase):
                     self.assertEqual(0, publisher.main())
                 self.assertTrue(any(call[0] == 'command' and call[1][:2] == ('git', 'push') for call in calls))
                 self.assertIn(('api', 'graphql'), calls)
-                self.assertEqual('data/news.json', git('diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD'))
+                self.assertEqual({publisher.MARKER, 'data/news.json'},
+                                 set(git('diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').splitlines()))
+                import deployment_notification_policy as deployment
+                self.assertFalse(deployment.should_notify(git('rev-parse', 'HEAD'), repo=tmp))
+                # With unchanged data there is no marker-only commit or push.
+                git('reset', '--hard', base)
+                calls.clear()
+                with patch.dict(os.environ, env), patch.object(sys, 'argv', ['publication_pr', '--kind', 'news']), \
+                     patch.object(publisher, 'api', side_effect=fake_api), patch.object(publisher, 'command', side_effect=fake_command), \
+                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(0, publisher.main())
+                self.assertEqual(base, git('rev-parse', 'HEAD'))
+                self.assertEqual('original marker\n', marker.read_text())
+                self.assertFalse(any(call[0] == 'command' and call[1][:2] == ('git', 'push') for call in calls))
+                # A dirty marker blocks publication before a commit or push.
+                git('reset', '--hard', base)
+                Path(tmp, 'data/news.json').write_text('new')
+                marker.write_text('unexpected edit\n')
+                calls.clear()
+                with patch.dict(os.environ, env), patch.object(sys, 'argv', ['publication_pr', '--kind', 'news']), \
+                     patch.object(publisher, 'api', side_effect=fake_api), patch.object(publisher, 'command', side_effect=fake_command), \
+                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(1, publisher.main())
+                self.assertEqual(base, git('rev-parse', 'HEAD'))
+                self.assertFalse(any(call[0] == 'command' and call[1][:2] == ('git', 'push') for call in calls))
                 # A disabled policy must fail before creating a commit or sending a push.
                 git('reset', '--hard', base)
                 Path(tmp, 'data/news.json').write_text('new')

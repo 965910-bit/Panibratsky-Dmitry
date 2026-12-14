@@ -20,6 +20,7 @@ class PublicationCandidateTests(unittest.TestCase):
         for name in ('hh_warehouse.json', 'hh_transport.json', 'hh_history.json'):
             self.write('data/' + name, 'old')
         self.write('trends.html', 'old')
+        self.write('.github/skip-indexing-for-this-deployment', 'original marker\n')
         self.git('add', '.')
         self.git('commit', '-qm', 'base')
         self.base = self.git('rev-parse', 'HEAD')
@@ -38,10 +39,18 @@ class PublicationCandidateTests(unittest.TestCase):
         self.git('commit', '-qm', 'candidate')
         return self.git('rev-parse', 'HEAD')
 
-    def check(self, candidate, kind='news', base=None):
-        return subprocess.run([sys.executable, str(SCRIPT), '--repo', str(self.repo),
-                               '--base', base or self.base, '--candidate', candidate,
-                               '--kind', kind], capture_output=True, text=True)
+    def check(self, candidate, kind='news', base=None, run_id=None, attempt=None):
+        args = [sys.executable, str(SCRIPT), '--repo', str(self.repo),
+                '--base', base or self.base, '--candidate', candidate, '--kind', kind]
+        if run_id is not None: args += ['--run-id', run_id]
+        if attempt is not None: args += ['--attempt', attempt]
+        return subprocess.run(args, capture_output=True, text=True)
+
+    def append_marker(self, kind='news', run_id='123', attempt='2'):
+        marker = self.repo / '.github/skip-indexing-for-this-deployment'
+        with marker.open('a') as handle:
+            handle.write(f'\nAutomated data-only deployment {kind} {run_id}-{attempt}: '
+                         'skip automatic indexing notifications.\n')
 
     def test_data_only_candidate_passes(self):
         self.write('data/news.json', 'new')
@@ -93,6 +102,61 @@ class PublicationCandidateTests(unittest.TestCase):
         self.write(prefix + '/manifest.json', '{"altered": true}')
         second = self.commit()
         self.assertNotEqual(0, self.check(second, 'open-data', base=first).returncode)
+
+    def test_automatic_candidate_requires_exact_opt_out_and_real_data(self):
+        for kind, filename in (('news', 'data/news.json'), ('hh', 'data/hh_warehouse.json'),
+                               ('open-data', 'data/open-logistics.json')):
+            with self.subTest(kind=kind):
+                self.git('reset', '--hard', self.base)
+                self.write(filename, 'new')
+                self.append_marker(kind)
+                candidate = self.commit()
+                self.assertEqual(0, self.check(candidate, kind, run_id='123', attempt='2').returncode)
+                self.assertNotEqual(0, self.check(candidate, kind).returncode)
+                self.assertNotEqual(0, self.check(candidate, kind, run_id='123', attempt='3').returncode)
+                sys.path.insert(0, str(SCRIPT.parent))
+                import deployment_notification_policy as policy
+                self.assertFalse(policy.should_notify(candidate, repo=self.repo))
+                tree = self.git('rev-parse', candidate + '^{tree}')
+                merge = self.git('commit-tree', tree, '-p', self.base, '-p', candidate, '-m', 'fixture merge')
+                self.git('update-ref', 'HEAD', merge)
+                self.assertFalse(policy.should_notify(merge, repo=self.repo))
+
+    def test_marker_missing_alone_or_tampered_is_rejected(self):
+        for variant in ('missing', 'marker_only', 'old_modified', 'wrong_kind', 'extra_text', 'too_large'):
+            with self.subTest(variant=variant):
+                self.git('reset', '--hard', self.base)
+                if variant != 'marker_only': self.write('data/news.json', 'new')
+                if variant != 'missing': self.append_marker('hh' if variant == 'wrong_kind' else 'news')
+                marker = self.repo / '.github/skip-indexing-for-this-deployment'
+                if variant == 'old_modified': marker.write_text('altered previous content\n' + marker.read_text())
+                if variant == 'extra_text': marker.write_text(marker.read_text() + 'extra\n')
+                if variant == 'too_large': marker.write_text('x' * 1_000_001)
+                candidate = self.commit()
+                self.assertNotEqual(0, self.check(candidate, run_id='123', attempt='2').returncode)
+
+    def test_marker_must_be_regular_and_identity_must_be_ascii_bounded(self):
+        self.write('data/news.json', 'new')
+        self.append_marker()
+        marker = self.repo / '.github/skip-indexing-for-this-deployment'
+        marker.chmod(0o755)
+        candidate = self.commit()
+        self.assertNotEqual(0, self.check(candidate, run_id='123', attempt='2').returncode)
+        self.git('reset', '--hard', self.base)
+        self.write('data/news.json', 'new')
+        marker.unlink()
+        marker.symlink_to('../trends.html')
+        candidate = self.commit()
+        self.assertNotEqual(0, self.check(candidate, run_id='123', attempt='2').returncode)
+        self.git('reset', '--hard', self.base)
+        self.write('data/news.json', 'new')
+        self.append_marker()
+        candidate = self.commit()
+        for run_id, attempt in (('١٢٣', '2'), ('1' * 21, '2'), ('123', '9' * 5),
+                                ('123', ''), ('0', '1'), ('123', '0'), ('0123', '1')):
+            with self.subTest(run_id=run_id, attempt=attempt):
+                self.assertNotEqual(0, self.check(candidate, run_id=run_id, attempt=attempt).returncode)
+        self.assertNotEqual(0, self.check(candidate, run_id='123').returncode)
 
 
 if __name__ == '__main__':
