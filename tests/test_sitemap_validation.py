@@ -69,6 +69,12 @@ class SitemapValidationTests(unittest.TestCase):
         self.page('about.html', canonical + '<meta name="robots" content="index,follow">')
         sitemap.build_sitemap(self.root, self.pages)
 
+    def test_news_contour_page_has_no_git_derived_lastmod(self):
+        # trends.html is committed by the news publication bot; a Git
+        # lastmod would change inside the bot PR itself and make the
+        # sitemap check unpassable for every news publication.
+        self.assertIn('trends.html', sitemap.UNVERIFIED_LASTMOD)
+
     def test_scm_release_dates_are_omitted_and_other_dates_keep_their_format(self):
         xml = ET.fromstring(sitemap.build_sitemap())
         ns = {'s': 'http://www.sitemaps.org/schemas/sitemap/0.9'}
