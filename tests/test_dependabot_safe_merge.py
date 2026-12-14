@@ -155,7 +155,7 @@ class DependabotSafeMergeTests(unittest.TestCase):
                 patch.object(module, 'policy') as policy, patch.object(module.subprocess, 'run') as merge, \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(module.main(), 0)
-        policy.assert_called_once_with('owner/repo')
+        policy.assert_called_once_with('owner/repo', require_status_check=False)
         merge.assert_not_called()
 
     def test_eligible_candidate_gets_policy_and_head_rechecked_before_merge(self):
@@ -168,13 +168,36 @@ class DependabotSafeMergeTests(unittest.TestCase):
         pr = {'number': 10, 'head': {'sha': 'a' * 40}}
         with patch.dict(os.environ, env, clear=True), patch.object(module, 'api_list', return_value=[item]), \
                 patch.object(module, 'api', side_effect=[pr, pr]), patch.object(module, 'eligible', return_value=True) as eligible, \
-                patch.object(module, 'policy') as policy, patch.object(module.subprocess, 'run') as merge, \
+                patch.object(module, 'policy') as policy, \
+                patch.object(module, 'validate_check_state', return_value='success') as check, \
+                patch.object(module.subprocess, 'run') as merge, \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(module.main(), 0)
         self.assertEqual(policy.call_count, 2)
         self.assertEqual(eligible.call_count, 2)
+        check.assert_called_once_with('owner/repo', 'a' * 40)
         merge.assert_called_once_with(['gh', 'pr', 'merge', '10', '--merge', '--match-head-commit',
                                        'a' * 40, '--repo', 'owner/repo'], check=True)
+
+    def test_candidate_without_successful_validate_is_not_merged(self):
+        import contextlib
+        import io
+        import os
+        from unittest.mock import patch
+        env = {'GITHUB_REPOSITORY': 'owner/repo', 'GH_TOKEN': 'fixture'}
+        item = {'number': 10, 'user': {'login': 'dependabot[bot]'}}
+        pr = {'number': 10, 'head': {'sha': 'a' * 40}}
+        for state in ('waiting', 'failure'):
+            with self.subTest(state=state), patch.dict(os.environ, env, clear=True), \
+                    patch.object(module, 'api_list', return_value=[item]), \
+                    patch.object(module, 'api', side_effect=[pr, pr]), \
+                    patch.object(module, 'eligible', return_value=True), \
+                    patch.object(module, 'policy'), \
+                    patch.object(module, 'validate_check_state', return_value=state), \
+                    patch.object(module.subprocess, 'run') as merge, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(module.main(), 0)
+                merge.assert_not_called()
 
     def test_workflow_never_executes_pr_code_and_uses_scoped_app(self):
         text = (Path(__file__).resolve().parents[1] / '.github/workflows/dependabot-safe-merge.yml').read_text()
