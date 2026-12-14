@@ -68,15 +68,43 @@ class ComparisonTests(unittest.TestCase):
                     live.compare(TOKEN, read=read, blob=lambda *_: b'')
                 self.assertEqual(calls, [live.BUILD_URL])
 
-    def test_blob_uses_only_a_full_sha_and_fixed_path(self):
-        output = type('Result', (), {'stdout': b'data'})()
-        with patch.object(live.subprocess, 'run', return_value=output) as run:
+    def test_blob_uses_only_a_full_sha_fixed_regular_file_and_clean_env(self):
+        path = 'data/' + live.FILES[0]
+        entry = b'100644 blob ' + (b'b' * 40) + b'\t' + path.encode() + b'\0'
+        outputs = iter((entry, b'4\n', b'data'))
+
+        def fake_run(args, **kwargs):
+            self.assertEqual(kwargs['cwd'], ROOT)
+            self.assertNotIn('GITHUB_TOKEN', kwargs['env'])
+            self.assertNotIn('HH_APP_ACCESS_TOKEN', kwargs['env'])
+            return type('Result', (), {'stdout': next(outputs)})()
+
+        env = {'GITHUB_TOKEN': TOKEN, 'HH_APP_ACCESS_TOKEN': 'hh-secret', 'PATH': '/usr/bin'}
+        with patch.dict(os.environ, env, clear=True), patch.object(live.subprocess, 'run', side_effect=fake_run) as run:
             self.assertEqual(live.git_blob(SHA, live.FILES[0]), b'data')
-            self.assertEqual(run.call_args.args[0], ['git', 'show', SHA + ':data/' + live.FILES[0]])
+            self.assertEqual([call.args[0] for call in run.call_args_list], [
+                ['git', 'ls-tree', '-z', SHA, '--', path],
+                ['git', 'cat-file', '-s', SHA + ':' + path],
+                ['git', 'show', SHA + ':' + path],
+            ])
             for sha, name in [('main', live.FILES[0]), (SHA, '../secret'), (SHA, 'hh_warehouse.json\n')]:
                 with self.assertRaises(live.DiagnosticError):
                     live.git_blob(sha, name)
-            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_count, 3)
+
+    def test_blob_rejects_symlink_oversize_and_changed_size_before_use(self):
+        path = 'data/' + live.FILES[0]
+        symlink = b'120000 blob ' + (b'b' * 40) + b'\t' + path.encode() + b'\0'
+        regular = b'100644 blob ' + (b'b' * 40) + b'\t' + path.encode() + b'\0'
+        cases = ((symlink,), (regular, str(live.MAX_RESPONSE + 1).encode() + b'\n'),
+                 (regular, b'5\n', b'data'))
+        for outputs in cases:
+            with self.subTest(outputs=outputs):
+                values = iter(outputs)
+                fake = lambda *args, **kwargs: type('Result', (), {'stdout': next(values)})()
+                with patch.object(live.subprocess, 'run', side_effect=fake):
+                    with self.assertRaises(live.DiagnosticError):
+                        live.git_blob(SHA, live.FILES[0])
 
 
 class FetchTests(unittest.TestCase):

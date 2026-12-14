@@ -45,18 +45,32 @@ def request(url, token, *, method='GET', body=None):
         raise AlertError('GitHub alert request failed; outcome may be unknown') from None
 
 
-def sync(repo, run_id, token, outcome, *, call=request, title=TITLE, body_template=BODY):
+def sync(repo, run_id, token, outcome, *, call=request, title=TITLE, body_template=BODY,
+         legacy_body_templates=()):
     if (not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo or '') or
         not re.fullmatch(r'[1-9][0-9]{0,19}',run_id or '') or
         not isinstance(token,str) or not token or '\n' in token or '\r' in token or
-        outcome not in ('success','failure')):
+        outcome not in ('success','failure') or not isinstance(legacy_body_templates,tuple) or
+        len(legacy_body_templates)>4):
         raise AlertError('invalid alert configuration or uncertain check outcome')
+    # Old exact bodies can be recognized during a template migration. A legacy
+    # body is never used for a new issue and cannot broaden ownership matching.
+    body_patterns=[]
+    for template in (body_template, *legacy_body_templates):
+        if (not isinstance(template,str) or len(template)>5000 or
+            template.count('{run}')!=1 or 'RUN_URL' in template):
+            raise AlertError('invalid alert body template')
+        try:
+            rendered=template.format(run='RUN_URL')
+        except (KeyError, ValueError, IndexError):
+            raise AlertError('invalid alert body template') from None
+        body_patterns.append(re.escape(rendered).replace(
+            'RUN_URL',re.escape('https://github.com/'+repo+'/actions/runs/') + r'[1-9][0-9]{0,19}'))
     base='https://api.github.com/repos/'+repo
     metadata=call(base,token)
     if not isinstance(metadata,dict) or metadata.get('id') != REPOSITORY_ID or metadata.get('has_issues') is not True:
         raise AlertError('repository identity or issue support not confirmed')
     found=[]
-    body_pattern = re.escape(body_template.format(run='RUN_URL')).replace('RUN_URL',re.escape('https://github.com/'+repo+'/actions/runs/') + r'[1-9][0-9]{0,19}')
     for page in range(1,11):
         page_data=call(base+'/issues?state=open&per_page=100&page='+str(page),token)
         if not isinstance(page_data,list) or len(page_data)>100:
@@ -68,7 +82,7 @@ def sync(repo, run_id, token, outcome, *, call=request, title=TITLE, body_templa
             body=issue.get('body')
             if (issue.get('title') == title and isinstance(user,dict) and
                 user.get('login') == 'github-actions[bot]' and user.get('type') == 'Bot' and
-                isinstance(body,str) and re.fullmatch(body_pattern,body)):
+                isinstance(body,str) and any(re.fullmatch(pattern,body) for pattern in body_patterns)):
                 number=issue.get('number')
                 if type(number) is not int or number < 1:
                     raise AlertError('invalid matching issue')
