@@ -474,7 +474,7 @@ jobs:
         run: python3 scripts/google_wif_priority_inspection.py
 
   # Owner-only inventory of fixed indexable URLs, including five outside sitemap.
-  # The public annotation contains only authenticated ciphertext; no Telegram.
+  # Public annotations contain only bounded ciphertext parts; no Telegram.
   gsc_inventory_encrypted:
     if: >-
       github.event_name == 'workflow_dispatch' && github.run_attempt == 1 &&
@@ -518,7 +518,7 @@ jobs:
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly
-          access_token_lifetime: 300s
+          access_token_lifetime: 420s
           create_credentials_file: false
           export_environment_variables: false
       - name: Read and encrypt the bounded inventory

@@ -29,8 +29,12 @@ EXTRA_PAGES = (
 URLS = tuple(inspection.URLS) + tuple(inspection.BASE + page for page in EXTRA_PAGES)
 MAX_URLS = 70
 MAX_RESPONSE = 1024 * 1024
-MAX_SECONDS = 210
+MAX_SECONDS = 360
 MAX_UNCLASSIFIED_LABELS = 8
+# GitHub check annotation messages are truncated at 4096 characters. Keep
+# every ciphertext part comfortably below that bound and use at most 9 parts.
+ANNOTATION_PART_SIZE = 3800
+ANNOTATION_TITLE = 'GSC encrypted inventory '
 COLUMNS = ('path', 'coverage', 'verdict', 'fetch', 'robots', 'indexing',
            'google_canonical', 'user_canonical', 'last_crawl_time', 'unclassified_label')
 # A legend plus integer enum codes keeps the whole authenticated inventory
@@ -159,6 +163,38 @@ def expanded_rows(report):
         yield row
 
 
+def annotation_parts(envelope):
+    """Split only ciphertext, using bounded titles and an ASCII-safe alphabet."""
+    encoded = encrypted.encode_annotation(envelope)
+    parts = [encoded[i:i + ANNOTATION_PART_SIZE]
+             for i in range(0, len(encoded), ANNOTATION_PART_SIZE)]
+    return [(f'{ANNOTATION_TITLE}{i}/{len(parts)}', part) for i, part in enumerate(parts, 1)]
+
+
+def reassemble_annotations(annotations):
+    """Reassemble all numbered parts; decrypt_report authenticates the result."""
+    parts, total = {}, None
+    for annotation in annotations:
+        if not isinstance(annotation, dict):
+            raise InventoryError('invalid_annotations')
+        title, message = annotation.get('title', ''), annotation.get('message', '')
+        if not isinstance(title, str) or not title.startswith(ANNOTATION_TITLE):
+            continue
+        match = re.fullmatch(re.escape(ANNOTATION_TITLE) + r'([1-9][0-9]*)/([1-9][0-9]*)', title)
+        if not match or not isinstance(message, str) or not 1 <= len(message) <= ANNOTATION_PART_SIZE:
+            raise InventoryError('invalid_annotations')
+        index, count = map(int, match.groups())
+        maximum = (encrypted.MAX_ANNOTATION + ANNOTATION_PART_SIZE - 1) // ANNOTATION_PART_SIZE
+        if (not 1 <= index <= count <= maximum or (total is not None and count != total) or
+                index in parts or not re.fullmatch(r'[A-Za-z0-9_-]+={0,2}', message)):
+            raise InventoryError('invalid_annotations')
+        total = count
+        parts[index] = message
+    if total is None or set(parts) != set(range(1, total + 1)):
+        raise InventoryError('invalid_annotations')
+    return encrypted.decode_annotation(''.join(parts[index] for index in range(1, total + 1)))
+
+
 def main(args=None, env=None):
     args = sys.argv[1:] if args is None else args
     environ = os.environ if env is None else env
@@ -172,7 +208,8 @@ def main(args=None, env=None):
             return 0
         report = inspect_inventory(token)
         envelope = encrypted.encrypt_report(report, recipient, run_id)
-        print('::notice title=GSC encrypted inventory::' + encrypted.encode_annotation(envelope))
+        for title, part in annotation_parts(envelope):
+            print('::notice title=' + title + '::' + part)
         print('::notice title=GSC inventory inspection::encrypted_result_ready; complete='
               + str(report['complete']).lower() + '; google_writes=0; indexing_requests=0; telegram_writes=0')
         return 0 if report['complete'] else 1
