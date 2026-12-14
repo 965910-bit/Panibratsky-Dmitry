@@ -281,6 +281,67 @@ class PublisherGuardTests(unittest.TestCase):
             self.assertEqual(order, ['validate', 'policy'])
             command.assert_not_called()
 
+    def test_valid_hh_candidate_creates_only_mocked_pr_with_deployment_opt_out(self):
+        import publication_pr as publisher
+        import deployment_notification_policy as deployment
+        baseline, new = fixtures()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def git(*args):
+                return subprocess.run(['git', *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+            git('init', '-q')
+            git('config', 'user.name', 'Fixture')
+            git('config', 'user.email', 'fixture@example.invalid')
+            for kind, name in check.NAMES.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(baseline[kind], ensure_ascii=False), encoding='utf-8')
+            marker = root / publisher.MARKER
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text('original marker\n', encoding='utf-8')
+            git('add', '.')
+            git('commit', '-qm', 'base')
+            base = git('rev-parse', 'HEAD')
+            for kind, name in check.NAMES.items():
+                (root / name).write_text(json.dumps(new[kind], ensure_ascii=False), encoding='utf-8')
+            env = {'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_SHA': base, 'GITHUB_RUN_ID': '123',
+                   'GITHUB_RUN_ATTEMPT': '2', 'GITHUB_REF': 'refs/heads/main', 'GH_TOKEN': 'fixture'}
+            writes = []
+            def fake_api(endpoint, *args):
+                if endpoint == 'repos/owner/repo/branches/main':
+                    return {'commit': {'sha': base}, 'protected': True}
+                if '?state=open' in endpoint: return []
+                if endpoint == 'repos/owner/repo/pulls':
+                    writes.append('fake_pr')
+                    return {'user': {'login': publisher.APP_LOGIN}, 'head': {'sha': git('rev-parse', 'HEAD')},
+                            'base': {'ref': 'main'}, 'node_id': 'fixture-node', 'html_url': 'https://example.invalid/pr'}
+                if endpoint == 'graphql':
+                    writes.append('fake_auto_merge')
+                    return {'data': {'enablePullRequestAutoMerge': {'pullRequest': {'autoMergeRequest': {'enabledAt': 'now'}}}}}
+                raise AssertionError(endpoint)
+            real_command = publisher.command
+            def fake_command(*args, **kwargs):
+                if args[:2] == ('git', 'push') or args[:2] == ('gh', 'auth'):
+                    writes.append('fake_' + args[0] + '_' + args[1])
+                    return ''
+                return real_command(*args, **kwargs)
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                with patch.dict(os.environ, env, clear=True), \
+                     patch.object(sys, 'argv', ['publication_pr.py', '--kind', 'hh']), \
+                     patch.object(publisher, 'validate_hh', side_effect=lambda old, fresh: check.validate(old, fresh, now=NOW)), \
+                     patch.object(publisher, 'policy'), patch.object(publisher, 'api', side_effect=fake_api), \
+                     patch.object(publisher, 'command', side_effect=fake_command), patch.object(publisher, 'report'), \
+                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(publisher.main(), 0)
+                self.assertEqual(writes, ['fake_gh_auth', 'fake_git_push', 'fake_pr', 'fake_auto_merge'])
+                files = set(git('diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').splitlines())
+                self.assertEqual(files, set(check.NAMES.values()) | {publisher.MARKER})
+                self.assertFalse(deployment.should_notify(git('rev-parse', 'HEAD'), repo=root))
+            finally:
+                os.chdir(previous)
+
 
 if __name__ == '__main__':
     unittest.main()

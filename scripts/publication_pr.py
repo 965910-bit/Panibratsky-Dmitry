@@ -4,6 +4,8 @@
 Requires an independently installed, repository-scoped GitHub App token in
 GH_TOKEN and an active ruleset without bypasses. Intended only for trusted
 main-branch scheduled workflows, after their collection/validation steps.
+Each nonempty data publication opts out of deployment-triggered indexing;
+independent schedules and provider workflows are not changed.
 """
 import argparse
 import json
@@ -13,7 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from check_publication_candidate import check as check_candidate
+from check_publication_candidate import (MARKER, MARKER_LIMIT, check as check_candidate,
+                                         marker_suffix)
 from run_summary import report
 from validate_hh_publication import load_files as load_hh_files, validate as validate_hh
 
@@ -35,6 +38,22 @@ def command(*args, capture=True):
 
 def api(endpoint, *args):
     return json.loads(command('gh', 'api', endpoint, *args))
+
+
+def add_deployment_opt_out(kind, run_id, attempt):
+    """Append the fixed opt-out only after a real data change is staged."""
+    suffix = marker_suffix(kind, run_id, attempt)
+    clean = subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--', MARKER],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    path = Path(MARKER)
+    if (clean.returncode != 0 or path.parent.is_symlink() or path.is_symlink()
+            or not path.is_file() or path.stat().st_size + len(suffix) > MARKER_LIMIT):
+        raise ValueError('Deployment opt-out marker is unavailable or modified')
+    before = path.read_bytes()
+    if not before or not before.endswith(b'\n'):
+        raise ValueError('Invalid deployment opt-out marker')
+    path.write_bytes(before + suffix)
+    command('git', 'add', '--', MARKER)
 
 
 def api_list(endpoint, *, max_pages=20):
@@ -115,7 +134,8 @@ def main():
         attempt = os.environ['GITHUB_RUN_ATTEMPT']
         if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repository):
             raise ValueError('Invalid repository name')
-        if not re.fullmatch(r'[0-9a-f]{40}', base) or not run_id.isdigit() or not attempt.isdigit():
+        if (not re.fullmatch(r'[0-9a-f]{40}', base) or not re.fullmatch(r'[1-9][0-9]{0,19}', run_id)
+                or not re.fullmatch(r'[1-9][0-9]{0,3}', attempt)):
             raise ValueError('Invalid workflow identity')
         if os.environ.get('GITHUB_REF') != 'refs/heads/main' or not os.environ.get('GH_TOKEN'):
             raise ValueError('A main-branch run and app token are required')
@@ -144,9 +164,12 @@ def main():
             return 0
         if result.returncode != 1:
             raise ValueError('Unable to inspect staged changes')
+        # A data-only deployment must not independently trigger indexing or
+        # drain an earlier recrawl queue. Scheduled provider jobs are unchanged.
+        add_deployment_opt_out(args.kind, run_id, attempt)
         command('git', 'commit', '-m', TITLES[args.kind])
         head = command('git', 'rev-parse', 'HEAD')
-        check_candidate('.', base, head, args.kind)
+        check_candidate('.', base, head, args.kind, opt_out=(run_id, attempt))
         # A fresh base is mandatory; a concurrent update must cause a safe failure.
         if api(f'repos/{repository}/branches/main')['commit']['sha'] != base:
             raise ValueError('Main advanced during generation; retry with fresh data')
