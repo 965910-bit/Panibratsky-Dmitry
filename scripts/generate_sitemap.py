@@ -29,6 +29,11 @@ UNVERIFIED_LASTMOD = frozenset({
     # Prompt Hub changes on this branch are real, but the Git commit date is
     # not a verified content-revision date and may change during a merge.
     'prompts.html',
+    # trends.html is rewritten by the automated news contour (metadata
+    # dates on every run); its Git commit date is the publication bot's
+    # merge date, not a verified editorial revision, and would make the
+    # sitemap check unpassable for every bot publication PR.
+    'trends.html',
     # The former business plan is now a concept; its prior date and a merge
     # commit date do not establish a verified editorial revision date.
     'business-plan.html',

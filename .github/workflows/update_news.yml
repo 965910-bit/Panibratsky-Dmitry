@@ -109,12 +109,14 @@ jobs:
         run: python scripts/publication_pr.py --kind news
 
       - name: Diagnose news sources (visible warnings, never silent)
+        if: always()
         env:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_PASSWORD: ${{ secrets.GMAIL_PASSWORD }}
         run: python scripts/news_source_health.py data/news.json .local-news/google_alerts.json "$RUNNER_TEMP/news-health.txt" || true
 
       - name: Send source warnings to the private report chat
+        if: always()
         env:
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
