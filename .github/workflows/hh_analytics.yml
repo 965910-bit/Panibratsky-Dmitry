@@ -110,21 +110,10 @@ jobs:
           private-key: ${{ secrets.SCM_PUBLICATION_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Verify active protected PR policy without making changes
+      - name: Classify protected PR policy blockers without making changes
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
-        run: |
-          python - <<'PY'
-          import os, sys
-          sys.path.insert(0, 'scripts')
-          from publication_pr import policy
-          try:
-              policy(os.environ['GITHUB_REPOSITORY'])
-          except Exception:
-              print('::error title=HH publication diagnostic::Policy or app access verification failed; no write was attempted.')
-              raise SystemExit(1)
-          print('::notice title=HH publication diagnostic::App can verify active no-bypass protected PR policy; no writes performed.')
-          PY
+        run: python scripts/publication_policy_diagnostic.py
 
   monitor-diagnostic:
     if: github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.test_monitor == true && inputs.test_live_data != true

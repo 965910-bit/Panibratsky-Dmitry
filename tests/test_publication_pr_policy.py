@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from publication_pr import validate_policy
+from publication_pr import policy_findings, validate_policy
 
 
 class PublicationPRPolicyTests(unittest.TestCase):
@@ -19,6 +19,32 @@ class PublicationPRPolicyTests(unittest.TestCase):
 
     def test_complete_policy_passes(self):
         validate_policy(self.repo, self.rules, self.details)
+        self.assertEqual(policy_findings(self.repo, self.rules, self.details), [])
+
+    def test_findings_name_policy_blockers_without_response_data(self):
+        self.details[17]['bypass_count'] = 1
+        self.rules.pop(1)
+        findings = policy_findings(self.repo, self.rules, self.details)
+        self.assertIn('bypass_actor_present_or_unknown', findings)
+        self.assertIn('strict_validate_check_missing', findings)
+        self.assertIn('no_qualifying_ruleset', findings)
+        self.assertTrue(all(isinstance(code, str) and code.islower() for code in findings))
+
+    def test_findings_cover_repository_and_missing_ruleset_blockers(self):
+        findings = policy_findings({'allow_auto_merge': False, 'default_branch': 'other'}, [], {})
+        self.assertEqual(set(findings), {
+            'auto_merge_disabled', 'default_branch_not_main', 'no_ruleset_applies_to_main'})
+
+    def test_one_qualifying_ruleset_is_enough(self):
+        blocked = {'enforcement': 'disabled', 'current_user_can_bypass': 'always', 'bypass_count': 3}
+        self.rules.extend([
+            {'ruleset_id': 18, 'type': 'pull_request', 'parameters': {'required_approving_review_count': 0}},
+            {'ruleset_id': 18, 'type': 'required_status_checks', 'parameters': {
+                'strict_required_status_checks_policy': True,
+                'required_status_checks': [{'context': 'validate', 'integration_id': 15368}]}},
+        ])
+        self.details[18] = blocked
+        self.assertEqual(policy_findings(self.repo, self.rules, self.details), [])
 
     def test_rejects_each_missing_safety_condition(self):
         for change in ('disabled', 'bypass', 'loose', 'wrong_app', 'no_pr', 'disabled_auto', 'wrong_branch', 'requires_review', 'unknown_bypass', 'app_bypass'):
@@ -36,6 +62,43 @@ class PublicationPRPolicyTests(unittest.TestCase):
                 if change == 'requires_review': self.rules[0]['parameters']['required_approving_review_count'] = 1
                 with self.assertRaises(ValueError):
                     validate_policy(self.repo, self.rules, self.details)
+
+
+class FetchPolicyStateTests(unittest.TestCase):
+    def test_reads_ruleset_details_and_graphql_bypass_count(self):
+        import publication_pr as publisher
+        detail = {'enforcement': 'active', 'current_user_can_bypass': 'never', 'node_id': 'ruleset-node'}
+        calls = []
+        def fake(endpoint, *args):
+            calls.append((endpoint, args))
+            if endpoint == 'repos/owner/repo':
+                return {'allow_auto_merge': True, 'default_branch': 'main'}
+            if endpoint.endswith('/rules/branches/main'):
+                return [{'ruleset_id': 17, 'type': 'pull_request', 'parameters': {}}]
+            if endpoint.endswith('/rulesets/17'):
+                return detail
+            if endpoint == 'graphql':
+                return {'data': {'node': {'bypassActors': {'totalCount': 0}}}}
+            raise AssertionError(endpoint)
+        repo, rules, details = publisher.fetch_policy_state('owner/repo', call=fake)
+        self.assertEqual(details[17]['bypass_count'], 0)
+        self.assertNotIn('bypass_count', detail)
+        self.assertEqual([call[0] for call in calls], [
+            'repos/owner/repo', 'repos/owner/repo/rules/branches/main',
+            'repos/owner/repo/rulesets/17', 'graphql'])
+
+    def test_incomplete_graphql_bypass_count_fails_closed(self):
+        import publication_pr as publisher
+        def fake(endpoint, *args):
+            if endpoint == 'repos/owner/repo':
+                return {'allow_auto_merge': True, 'default_branch': 'main'}
+            if endpoint.endswith('/rules/branches/main'):
+                return [{'ruleset_id': 17, 'type': 'pull_request'}]
+            if endpoint.endswith('/rulesets/17'):
+                return {'node_id': 'ruleset-node'}
+            return {'data': {'node': {}}}
+        with self.assertRaises(ValueError):
+            publisher.fetch_policy_state('owner/repo', call=fake)
 
 
 class PaginationTests(unittest.TestCase):

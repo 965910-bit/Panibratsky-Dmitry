@@ -78,49 +78,132 @@ def api_list(endpoint, *, max_pages=20):
     raise ValueError('Paginated response exceeds the safe limit')
 
 
-def validate_policy(repo, rules, details):
-    if not repo.get('allow_auto_merge') or repo.get('default_branch') != 'main':
-        raise ValueError('Auto-merge must be enabled and main must be the default branch')
-    ids = {r.get('ruleset_id') for r in rules if r.get('ruleset_id') is not None}
-    for rule_id in ids:
-        d = details.get(rule_id, {})
-        if (d.get('enforcement') != 'active' or d.get('current_user_can_bypass') != 'never'
-                or type(d.get('bypass_count')) is not int or d['bypass_count'] != 0
-                or ('bypass_actors' in d and d['bypass_actors'] != [])):
-            continue
-        effective = [r for r in rules if r.get('ruleset_id') == rule_id]
-        pr_rules = [r.get('parameters') or {} for r in effective if r.get('type') == 'pull_request']
+def policy_findings(repo, rules, details):
+    """Return fixed blocker codes for the protected publication policy.
+
+    An empty list means at least one ruleset applying to ``main`` is active,
+    cannot be bypassed by the calling app or any listed actor, requires a PR
+    without human approval, and requires strict ``validate`` from GitHub
+    Actions. The result contains no repository response data or credentials.
+    """
+    findings = []
+    if not isinstance(repo, dict):
+        return ['repository_metadata_unconfirmed']
+    if repo.get('allow_auto_merge') is not True:
+        findings.append('auto_merge_disabled')
+    if repo.get('default_branch') != 'main':
+        findings.append('default_branch_not_main')
+    if (not isinstance(rules, list) or any(not isinstance(rule, dict) for rule in rules)
+            or not isinstance(details, dict)):
+        return sorted(set(findings + ['rules_metadata_unconfirmed']))
+
+    rule_ids = []
+    for rule in rules:
+        rule_id = rule.get('ruleset_id')
+        if rule_id is not None and rule_id not in rule_ids:
+            rule_ids.append(rule_id)
+    if not rule_ids:
+        return sorted(set(findings + ['no_ruleset_applies_to_main']))
+
+    qualified = False
+    candidate_blockers = []
+    for rule_id in rule_ids:
+        blockers = []
+        detail = details.get(rule_id)
+        if not isinstance(detail, dict):
+            blockers.append('ruleset_details_unconfirmed')
+            detail = {}
+        if detail.get('enforcement') != 'active':
+            blockers.append('ruleset_not_active')
+        if detail.get('current_user_can_bypass') != 'never':
+            blockers.append('current_user_bypass_not_never')
+        bypass_count = detail.get('bypass_count')
+        if (type(bypass_count) is not int or bypass_count != 0
+                or ('bypass_actors' in detail and detail['bypass_actors'] != [])):
+            blockers.append('bypass_actor_present_or_unknown')
+
+        effective = [rule for rule in rules if rule.get('ruleset_id') == rule_id]
+        pr_rules = [rule.get('parameters') or {} for rule in effective
+                    if rule.get('type') == 'pull_request']
         # A human-review requirement would make this path non-automatic. Never bypass it.
-        if not any(p.get('required_approving_review_count') == 0
-                   and not p.get('require_code_owner_review')
-                   and not p.get('require_last_push_approval')
-                   and not p.get('required_review_thread_resolution') for p in pr_rules):
-            continue
+        if not any(isinstance(params, dict)
+                   and params.get('required_approving_review_count') == 0
+                   and not params.get('require_code_owner_review')
+                   and not params.get('require_last_push_approval')
+                   and not params.get('required_review_thread_resolution')
+                   for params in pr_rules):
+            blockers.append('pull_request_rule_missing_or_requires_review')
+
+        strict_validate = False
         for rule in effective:
             if rule.get('type') != 'required_status_checks':
                 continue
             params = rule.get('parameters') or {}
+            if not isinstance(params, dict):
+                continue
             checks = params.get('required_status_checks') or []
-            if (params.get('strict_required_status_checks_policy') is True and
-                    any(c.get('context') == 'validate' and c.get('integration_id') == 15368 for c in checks)):
-                return
-    raise ValueError('Need an active no-bypass ruleset requiring PR and strict validate from GitHub Actions')
+            if (params.get('strict_required_status_checks_policy') is True
+                    and isinstance(checks, list)
+                    and any(isinstance(check, dict) and check.get('context') == 'validate'
+                            and check.get('integration_id') == 15368 for check in checks)):
+                strict_validate = True
+                break
+        if not strict_validate:
+            blockers.append('strict_validate_check_missing')
+
+        if blockers:
+            candidate_blockers.extend(blockers)
+        else:
+            qualified = True
+
+    if qualified:
+        return sorted(set(findings))
+    return sorted(set(findings + candidate_blockers + ['no_qualifying_ruleset']))
+
+
+def validate_policy(repo, rules, details):
+    if policy_findings(repo, rules, details):
+        raise ValueError('Need an active no-bypass ruleset requiring PR and strict validate from GitHub Actions')
+
+
+def fetch_policy_state(repository, *, call=None):
+    """Fetch only the GitHub state needed to evaluate the publication policy."""
+    if call is None:
+        call = api
+    if not isinstance(repository, str) or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repository):
+        raise ValueError('Invalid repository name')
+    repo = call('repos/' + repository)
+    rules = call('repos/' + repository + '/rules/branches/main')
+    if not isinstance(repo, dict) or not isinstance(rules, list):
+        raise ValueError('Invalid publication policy response')
+    ids = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            raise ValueError('Invalid publication policy response')
+        rule_id = rule.get('ruleset_id')
+        if rule_id is not None and rule_id not in ids:
+            ids.append(rule_id)
+    details = {}
+    query = 'query($id: ID!) { node(id: $id) { ... on RepositoryRuleset { bypassActors { totalCount } } } }'
+    for rule_id in ids:
+        detail = call(f'repos/{repository}/rulesets/{rule_id}')
+        if not isinstance(detail, dict) or not isinstance(detail.get('node_id'), str):
+            raise ValueError('Unable to verify ruleset details')
+        data = call('graphql', '-f', 'query=' + query, '-f', 'id=' + detail['node_id'])
+        if not isinstance(data, dict) or data.get('errors'):
+            raise ValueError('Unable to verify ruleset bypass count')
+        try:
+            bypass_count = data['data']['node']['bypassActors']['totalCount']
+        except (KeyError, TypeError):
+            raise ValueError('Unable to verify ruleset bypass count') from None
+        detail = dict(detail)
+        detail['bypass_count'] = bypass_count
+        details[rule_id] = detail
+    return repo, rules, details
 
 
 def policy(repository):
-    repo = api('repos/' + repository)
-    rules = api('repos/' + repository + '/rules/branches/main')
-    ids = {r.get('ruleset_id') for r in rules if r.get('ruleset_id') is not None}
-    details = {}
-    query = 'query($id: ID!) { node(id: $id) { ... on RepositoryRuleset { bypassActors { totalCount } } } }'
-    for i in ids:
-        detail = api(f'repos/{repository}/rulesets/{i}')
-        data = api('graphql', '-f', 'query=' + query, '-f', 'id=' + detail['node_id'])
-        if data.get('errors'):
-            raise ValueError('Unable to verify ruleset bypass count')
-        detail['bypass_count'] = data['data']['node']['bypassActors']['totalCount']
-        details[i] = detail
-    validate_policy(repo, rules, details)
+    validate_policy(*fetch_policy_state(repository))
 
 
 def main():
