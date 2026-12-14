@@ -13,6 +13,9 @@ from collections import Counter
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from news_categories import normalize_category
+
 
 def _items(path):
     data = json.loads(Path(path).read_text(encoding='utf-8'))
@@ -40,7 +43,7 @@ def build_digest(prev, new):
         lines.append('')
         by_source = Counter(str(x.get('source') or '—') for x in fresh)
         lines.append('Новые по источникам: ' + '; '.join(f"{s} — {c}" for s, c in by_source.most_common(6)) + '.')
-        by_cat = Counter(str(x.get('category') or '—') for x in fresh)
+        by_cat = Counter(normalize_category(x.get('category'), x.get('title')) for x in fresh)
         lines.append('Новые по темам: ' + '; '.join(f"{s} — {c}" for s, c in by_cat.most_common(7)) + '.')
 
         dated = sorted((x for x in fresh if _date(x)), key=_date, reverse=True)
@@ -64,9 +67,13 @@ def main(argv):
     if len(argv) != 3:
         print('usage: news_digest.py PREV.json NEW.json OUT.txt', file=sys.stderr)
         return 2
-    text = build_digest(_items(argv[0]), _items(argv[1]))
+    prev, new = _items(argv[0]), _items(argv[1])
+    text = build_digest(prev, new)
     Path(argv[2]).write_text(text, encoding='utf-8')
+    prev_links = {x['link'] for x in prev}
+    fresh = sum(1 for x in new if x['link'] not in prev_links)
     print(f'Saved {argv[2]} ({len(text)} chars)')
+    print(f'NEW_ITEMS={fresh}')
     return 0
 
 

@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from bs4 import BeautifulSoup
 from urllib.parse import urlparse
 from news_utils import merge_news
+from news_categories import normalize_category
 from run_summary import report
 
 # Direct primary sources are paused pending clarification of access rights.
@@ -128,7 +129,7 @@ def fetch_rss(source):
                 "description": description,
                 "source": source["name"],
                 "lang": source["lang"],
-                "category": source["cat"],
+                "category": normalize_category(source["cat"]),
                 "tags": tags
             })
         return result
@@ -221,7 +222,7 @@ def fetch_from_sitemap(source):
                     "description": description,
                     "source": source["name"],
                     "lang": source["lang"],
-                    "category": source["cat"],
+                    "category": normalize_category(source["cat"]),
                     "tags": tags
                 })
             except Exception as e:
@@ -289,7 +290,7 @@ def load_google_alerts(existing_links):
                 "description": description,
                 "source": "Google Alert",
                 "lang": "ru",
-                "category": alert["keyword"],
+                "category": normalize_category(alert["keyword"], alert.get("subject", "")),
                 "tags": tags
             })
         if skipped_ua:
