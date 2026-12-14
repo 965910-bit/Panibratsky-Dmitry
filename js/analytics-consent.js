@@ -5,6 +5,7 @@
   // Scope expanded beyond v1's notice: retain old refusals, never reuse an old opt-in.
   const key = 'scm_analytics_choice_v2';
   const sessionDeny = 'scm_analytics_session_deny_v2';
+  const noticeDismissed = 'scm_analytics_notice_dismissed_v2';
   let choice = null;
   try {
     if (sessionStorage.getItem(sessionDeny) === 'yes') choice = 'no';
@@ -45,17 +46,31 @@
     }
   }
   const style = document.createElement('style');
-  style.textContent = '.analytics-choice{box-sizing:border-box;position:fixed;z-index:2147483647;left:12px;bottom:12px;width:min(460px,calc(100% - 24px));background:#fff;color:#142033;border:1px solid #536477;border-radius:8px;padding:16px;font:15px/1.5 Arial,sans-serif;box-shadow:0 4px 20px #0004}.analytics-choice[hidden]{display:none}.analytics-choice p{margin:0 0 12px}.analytics-choice button,.analytics-settings{font:inherit;cursor:pointer;border:1px solid #31445d;border-radius:5px;padding:8px 12px;margin:3px;background:#fff;color:#142033}.analytics-choice button:first-of-type{background:#163e78;color:#fff}.analytics-settings{position:fixed;z-index:2147483646;right:8px;bottom:8px;font:12px Arial,sans-serif;background:#fff;color:#142033}.analytics-choice button:focus-visible,.analytics-settings:focus-visible{outline:3px solid #ed9000;outline-offset:2px}@media print{.analytics-choice,.analytics-settings{display:none!important}}';
+  style.textContent = '.analytics-choice{box-sizing:border-box;position:fixed;z-index:2147483647;left:12px;bottom:12px;width:min(460px,calc(100% - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;background:#fff;color:#142033;border:1px solid #536477;border-radius:8px;padding:16px;font:15px/1.5 Arial,sans-serif;box-shadow:0 4px 20px #0004}.analytics-choice[hidden]{display:none}.analytics-choice p{margin:0 0 12px}.analytics-choice button,.analytics-settings{font:inherit;cursor:pointer;border:1px solid #31445d;border-radius:5px;padding:8px 12px;margin:3px;background:#fff;color:#142033}.analytics-choice button[data-choice="yes"]{background:#163e78;color:#fff}.analytics-choice .analytics-close{float:right;width:44px;height:44px;padding:0;margin:0 0 4px 8px;font-size:24px;line-height:1}.analytics-settings{position:fixed;z-index:2147483646;right:8px;bottom:8px;font:12px Arial,sans-serif;background:#fff;color:#142033}.analytics-choice button:focus-visible,.analytics-settings:focus-visible{outline:3px solid #ed9000;outline-offset:2px}@media print{.analytics-choice,.analytics-settings{display:none!important}}';
   document.head.appendChild(style);
   const panel = document.createElement('section');
-  panel.className = 'analytics-choice'; panel.setAttribute('aria-label', 'Настройки аналитики');
-  panel.innerHTML = '<p>С вашего разрешения сайт использует Яндекс Метрику и Google Analytics для статистики посещений и кликов. Можно отказаться или изменить выбор в любое время. Ответы чек-листа и значения расчётов не передаются нашими событиями.</p><button type="button" data-choice="yes">Разрешить аналитику</button><button type="button" data-choice="no">Отказаться</button>';
+  panel.id = 'analytics-choice-panel'; panel.className = 'analytics-choice'; panel.setAttribute('aria-label', 'Настройки аналитики');
+  panel.innerHTML = '<button type="button" class="analytics-close" aria-label="Закрыть настройки аналитики">×</button><p>С вашего разрешения сайт использует Яндекс Метрику и Google Analytics для статистики посещений и кликов. Можно отказаться или изменить выбор в любое время. Ответы чек-листа и значения расчётов не передаются нашими событиями. Если вы ещё не разрешали аналитику, закрытие её не включает.</p><button type="button" data-choice="yes">Разрешить аналитику</button><button type="button" data-choice="no">Отказаться</button>';
   const settings = document.createElement('button');
   settings.type = 'button'; settings.className = 'analytics-settings'; settings.textContent = 'Настройки аналитики';
-  settings.setAttribute('aria-expanded', choice === null ? 'true' : 'false');
-  panel.hidden = choice === 'yes' || choice === 'no';
+  settings.setAttribute('aria-controls', panel.id);
+  let dismissed = false;
+  try { dismissed = sessionStorage.getItem(noticeDismissed) === 'yes'; } catch (_) {}
+  panel.hidden = choice === 'yes' || choice === 'no' || dismissed;
+  settings.setAttribute('aria-expanded', String(!panel.hidden));
   document.body.append(panel, settings);
   settings.addEventListener('click', function () { panel.hidden = !panel.hidden; settings.setAttribute('aria-expanded', String(!panel.hidden)); if (!panel.hidden) panel.querySelector('button').focus(); });
+  function closeNotice() {
+    // Closing is not consent or refusal. Suppress only this session's notice;
+    // a fresh visit still cannot start analytics until the visitor opts in.
+    if (choice === null) { try { sessionStorage.setItem(noticeDismissed, 'yes'); } catch (_) {} }
+    panel.hidden = true; settings.setAttribute('aria-expanded', 'false');
+    settings.focus({preventScroll:true});
+  }
+  panel.querySelector('.analytics-close').addEventListener('click', closeNotice);
+  panel.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeNotice(); }
+  });
   const message = document.createElement('p');
   message.setAttribute('role', 'status');
   message.hidden = true;
