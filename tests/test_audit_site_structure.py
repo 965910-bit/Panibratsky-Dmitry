@@ -49,6 +49,43 @@ class SiteStructureAuditTests(unittest.TestCase):
         calculator.write_text(template.format('contact'), encoding='utf-8')
         self.assertEqual(self.audit_fixture(), [])
 
+    def test_htm_pages_are_checked_for_metadata_links_and_fragments(self):
+        platform = self.root / 'scm-platform'
+        platform.mkdir()
+        (self.root / 'target.htm').write_text(
+            '<html lang="ru"><head><meta name="viewport" content="width=device-width"></head>'
+            '<body><section id="known"></section></body></html>', encoding='utf-8')
+        (platform / 'tool.htm').write_text(
+            '<html lang="ru"><head><meta name="viewport" content="width=device-width"></head>'
+            '<body><a href="../target.htm#missing">Link</a></body></html>', encoding='utf-8')
+        self.assertIn('scm-platform/tool.htm: missing static fragment ../target.htm#missing',
+                      self.audit_fixture())
+        (platform / 'tool.htm').write_text(
+            '<html lang="ru"><head><meta name="viewport" content="width=device-width"></head>'
+            '<body><a href="../target.htm#known">Link</a></body></html>', encoding='utf-8')
+        with patch.object(structure, 'PAGES', []):
+            count, failures = structure.audit(self.root)
+        self.assertEqual(count, 2)
+        self.assertEqual(failures, [])
+
+    def test_meeting_protocol_htm_requires_noindex(self):
+        platform = self.root / 'scm-platform'
+        platform.mkdir()
+        meeting = platform / 'meeting-protocol.htm'
+        prefix = '<html lang="ru"><head><meta name="viewport" content="width=device-width">'
+        meeting.write_text(prefix + '</head><body></body></html>', encoding='utf-8')
+        self.assertIn('scm-platform/meeting-protocol.htm: local tool missing noindex',
+                      self.audit_fixture())
+        meeting.write_text(prefix + '<meta name="robots" content="noindex, nofollow">'
+                           '</head><body></body></html>', encoding='utf-8')
+        self.assertEqual(self.audit_fixture(), [])
+
+    def test_real_meeting_protocol_is_noindex_and_not_in_sitemap(self):
+        page = structure.Page()
+        page.feed((ROOT / 'scm-platform/meeting-protocol.htm').read_text(encoding='utf-8'))
+        self.assertRegex(' '.join(page.robots).lower(), r'\bnoindex\b')
+        self.assertNotIn('scm-platform/meeting-protocol.htm', structure.PAGES)
+
     def test_calculators_link_to_existing_homepage_contact(self):
         homepage = structure.Page()
         homepage.feed((ROOT / 'index.html').read_text(encoding='utf-8'))
