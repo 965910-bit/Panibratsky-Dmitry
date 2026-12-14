@@ -243,6 +243,33 @@ class PrivateDeliveryTests(unittest.TestCase):
             self.assertFalse(Path(tmp, 'summary').exists())
             self.assertFalse(Path(tmp, 'snap').exists())
 
+    def test_legacy_schedule_fails_closed_when_wif_is_selected_or_paused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for switch in ('true', 'false', 'TRUE', 'unexpected'):
+                env = {**self.env(tmp), 'SCM_WIF_SCHEDULES_ENABLED': switch}
+                with self.subTest(switch=switch), mock.patch.dict(os.environ, env, clear=True), \
+                        mock.patch.object(e.telegram_report, 'preflight_sensitive') as preflight, \
+                        mock.patch.object(e, 'yandex_snapshot') as yandex, \
+                        mock.patch.object(e, 'google_snapshot') as google, \
+                        mock.patch.object(e.telegram_report, 'send_sensitive_text') as send, \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(e.main(), 1)
+                preflight.assert_not_called(); yandex.assert_not_called()
+                google.assert_not_called(); send.assert_not_called()
+
+    def test_manual_legacy_snapshot_remains_available_with_wif_selected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {**self.env(tmp), 'GITHUB_EVENT_NAME': 'workflow_dispatch',
+                   'SCM_WIF_SCHEDULES_ENABLED': 'true'}
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(e.telegram_report, 'preflight_sensitive', return_value=('bot', 'chat')), \
+                    mock.patch.object(e, 'yandex_snapshot', return_value={'status': 'ok'}) as yandex, \
+                    mock.patch.object(e, 'google_snapshot', return_value={'status': 'ok'}) as google, \
+                    mock.patch.object(e.telegram_report, 'send_sensitive_text') as send, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(e.main(), 0)
+            yandex.assert_called_once(); google.assert_called_once(); send.assert_called_once()
+
     def test_no_collection_without_owner_opt_in_and_preflight(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = self.env(tmp)
