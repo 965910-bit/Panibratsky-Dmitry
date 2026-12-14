@@ -70,6 +70,9 @@ jobs:
       - name: Update metadata in trends.html
         run: python scripts/update_metadata.py
 
+      - name: Record daily topic counters for weekly trends
+        run: python scripts/news_topic_history.py "$RUNNER_TEMP/news-prev.json" data/news.json data/news-topic-history.json
+
       - name: Verify generated news outputs
         run: python scripts/check_news_outputs.py
 
@@ -82,7 +85,7 @@ jobs:
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add data/news.json trends.html sitemap.xml rss.xml
+          git add data/news.json data/news-topic-history.json trends.html sitemap.xml rss.xml
           if ! git diff --cached --quiet; then
             git commit -m "Обновление новостей, sitemap, RSS, метатегов"
             git push

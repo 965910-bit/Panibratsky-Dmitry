@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from news_categories import normalize_category
+from news_topic_history import weekly_trends
 
 
 def _items(path):
@@ -81,7 +82,7 @@ def score_item(item, today):
     return score
 
 
-def build_digest(prev, new):
+def build_digest(prev, new, history=None):
     prev_links = {x['link'] for x in prev}
     fresh = [x for x in new if x['link'] not in prev_links]
     removed = len(prev_links - {x['link'] for x in new})
@@ -118,6 +119,13 @@ def build_digest(prev, new):
     else:
         lines.append('Новых записей в этом сборе нет: источники не дали ничего сверх уже опубликованного.')
 
+    if history:
+        trends = weekly_trends(history)
+        if trends:
+            lines.append('')
+            lines.append('Темы недели (эта неделя против прошлой):')
+            lines.extend(trends)
+
     total_by_source = Counter(str(x.get('source') or '—') for x in new)
     lines.append('')
     lines.append('Состав ленты: ' + '; '.join(f"{s} — {c}" for s, c in total_by_source.most_common(5)) + '.')
@@ -130,7 +138,14 @@ def main(argv):
         print('usage: news_digest.py PREV.json NEW.json OUT.txt', file=sys.stderr)
         return 2
     prev, new = _items(argv[0]), _items(argv[1])
-    text = build_digest(prev, new)
+    history = None
+    history_path = Path(__file__).resolve().parents[1] / 'data' / 'news-topic-history.json'
+    try:
+        loaded = json.loads(history_path.read_text(encoding='utf-8'))
+        history = loaded if isinstance(loaded, dict) else None
+    except (OSError, ValueError):
+        history = None
+    text = build_digest(prev, new, history)
     Path(argv[2]).write_text(text, encoding='utf-8')
     prev_links = {x['link'] for x in prev}
     fresh = sum(1 for x in new if x['link'] not in prev_links)

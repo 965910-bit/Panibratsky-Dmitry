@@ -97,8 +97,8 @@ class GoogleAlertPrivacyTests(unittest.TestCase):
         self.assertIn('  - .local-news', (ROOT/'_config.yml').read_text())
         self.assertIn('  - data/google_alerts.json', (ROOT/'_config.yml').read_text())
         workflow = (ROOT/'.github/workflows/update_news.yml').read_text()
-        self.assertIn('git add data/news.json trends.html sitemap.xml rss.xml', workflow)
-        self.assertNotIn('git add data/', workflow.replace('git add data/news.json', ''))
+        self.assertIn('git add data/news.json data/news-topic-history.json trends.html sitemap.xml rss.xml', workflow)
+        self.assertNotIn('git add data/', workflow.replace('git add data/news.json data/news-topic-history.json', ''))
         result = subprocess.run(['git', 'check-ignore', '-q', '.local-news/google_alerts.json'], cwd=ROOT)
         self.assertEqual(result.returncode, 0)
 
