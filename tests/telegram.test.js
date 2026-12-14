@@ -141,7 +141,9 @@ test('initialization excludes all current links but never sends or overwrites a 
 });
 
 test('workflows cannot mistake the tracked checkout journal for restored state', () => {
-  for (const path of ['.github/workflows/send_telegram.yml', '.github/workflows/preview_telegram.yml']) {
+  // send_telegram.yml was removed on 2026-12-15 (superseded digest contour);
+  // the invariant still guards the remaining Telegram preview workflow.
+  for (const path of ['.github/workflows/preview_telegram.yml']) {
     const workflow = fs.readFileSync(path, 'utf8');
     const remove = workflow.indexOf('run: rm -f data/sent_news.json');
     const restore = workflow.search(/uses: actions\/cache\/restore@[0-9a-f]{40}/);
