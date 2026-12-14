@@ -129,14 +129,17 @@ jobs:
   monitor-diagnostic:
     if: github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.test_monitor == true && inputs.test_live_data != true
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
       pull-requests: read
+      pages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The read-only monitor may need merged and built commit objects.
+          fetch-depth: 0
           persist-credentials: false
       - name: Inspect scheduled publication without writes
         env:

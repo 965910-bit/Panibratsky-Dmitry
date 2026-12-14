@@ -11,7 +11,9 @@ import re
 import subprocess
 import sys
 import urllib.request
+from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY_ID = '1102759388'
 OWNER_ID = '243865161'
 # The immutable repository ID avoids depending on a historical repository name.
@@ -61,14 +63,31 @@ def build_sha(token, *, read=read_url):
     return sha
 
 
+def git_env():
+    """Local git reads must not inherit provider or publication credentials."""
+    env = os.environ.copy()
+    for name in ('GITHUB_TOKEN', 'GH_TOKEN', 'GH_ENTERPRISE_TOKEN', 'HH_APP_ACCESS_TOKEN'):
+        env.pop(name, None)
+    return env
+
+
 def git_blob(sha, filename):
-    if not re.fullmatch(r'[0-9a-f]{40}', sha) or filename not in FILES:
+    if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha) or filename not in FILES:
         raise DiagnosticError('invalid_blob')
-    result = subprocess.run(['git', 'show', sha + ':data/' + filename],
-                            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            timeout=20).stdout
-    if len(result) > MAX_RESPONSE:
-        raise DiagnosticError('blob_too_large')
+    path = 'data/' + filename
+    def git(*args):
+        return subprocess.run(['git', *args], cwd=ROOT, env=git_env(), check=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20).stdout
+    # Reject symlinks and executable files, and check size before buffering data.
+    entry = git('ls-tree', '-z', sha, '--', path)
+    if not re.fullmatch(rb'100644 blob [0-9a-f]{40}\t' + re.escape(path.encode('ascii')) + rb'\0', entry):
+        raise DiagnosticError('invalid_blob_mode')
+    size = git('cat-file', '-s', sha + ':' + path)
+    if not re.fullmatch(rb'(?:0|[1-9][0-9]{0,6})\n', size) or int(size) > MAX_RESPONSE:
+        raise DiagnosticError('blob_too_large_or_invalid')
+    result = git('show', sha + ':' + path)
+    if len(result) != int(size):
+        raise DiagnosticError('blob_size_changed')
     return result
 
 

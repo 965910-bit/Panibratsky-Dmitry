@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest import mock
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 import live_seo_issue as a
+import hh_publication_monitor as hh
 
 REPO='owner/repo';RUN='123';TOKEN='private-token';BASE='https://api.github.com/repos/'+REPO
 
@@ -64,6 +65,39 @@ class Tests(unittest.TestCase):
         bot={'number':45,'title':created['title'],'body':created['body'],'user':{'login':'github-actions[bot]','type':'Bot'}}
         f=Fake([user_issue,bot]);self.assertEqual(a.sync(REPO,RUN,TOKEN,'success',call=f,title=m.TITLE,body_template=m.BODY),'closed')
         self.assertEqual(f.calls[-1][0],BASE+'/issues/45')
+    def test_hh_v1_issue_is_recognized_but_new_alert_uses_v2(self):
+        run_url='https://github.com/'+REPO+'/actions/runs/2'
+        legacy=bot_issue(7,hh.LEGACY_BODY.format(run=run_url));legacy['title']=hh.TITLE
+        f=Fake([legacy])
+        self.assertEqual(a.sync(REPO,RUN,TOKEN,'success',call=f,title=hh.TITLE,body_template=hh.BODY,
+                                legacy_body_templates=(hh.LEGACY_BODY,)),'closed')
+        self.assertEqual(f.calls[-1],(BASE+'/issues/7','PATCH',{'state':'closed','state_reason':'completed'}))
+        f=Fake([legacy]);self.assertEqual(a.sync(REPO,RUN,TOKEN,'failure',call=f,title=hh.TITLE,
+                                body_template=hh.BODY,legacy_body_templates=(hh.LEGACY_BODY,)),'already_open')
+        self.assertTrue(all(c[1]=='GET' for c in f.calls))
+        f=Fake();self.assertEqual(a.sync(REPO,RUN,TOKEN,'failure',call=f,title=hh.TITLE,
+                                body_template=hh.BODY,legacy_body_templates=(hh.LEGACY_BODY,)),'created')
+        created=f.calls[-1][2]['body'];self.assertIn('scm-hh-publication-monitor:v2',created)
+        self.assertNotIn('scm-hh-publication-monitor:v1',created)
+    def test_hh_legacy_and_v2_duplicates_fail_closed(self):
+        run_url='https://github.com/'+REPO+'/actions/runs/2'
+        legacy=bot_issue(7,hh.LEGACY_BODY.format(run=run_url));legacy['title']=hh.TITLE
+        current=bot_issue(8,hh.BODY.format(run=run_url));current['title']=hh.TITLE
+        f=Fake([legacy,current])
+        with self.assertRaises(a.AlertError):a.sync(REPO,RUN,TOKEN,'success',call=f,title=hh.TITLE,
+                                body_template=hh.BODY,legacy_body_templates=(hh.LEGACY_BODY,))
+        self.assertTrue(all(c[1]=='GET' for c in f.calls))
+    def test_legacy_template_cannot_broaden_ownership_or_be_invalid(self):
+        run_url='https://github.com/'+REPO+'/actions/runs/2'
+        edited=bot_issue(7,hh.LEGACY_BODY.format(run=run_url)+' ');edited['title']=hh.TITLE
+        f=Fake([edited]);self.assertEqual(a.sync(REPO,RUN,TOKEN,'success',call=f,title=hh.TITLE,
+                                body_template=hh.BODY,legacy_body_templates=(hh.LEGACY_BODY,)),'clear')
+        self.assertTrue(all(c[1]=='GET' for c in f.calls))
+        for legacy in ('not-a-tuple',[hh.LEGACY_BODY],(hh.LEGACY_BODY,)*5,('no run placeholder',),('bad {other}',),('RUN_URL {run}',)):
+            f=Fake()
+            with self.assertRaises(a.AlertError):a.sync(REPO,RUN,TOKEN,'failure',call=f,title=hh.TITLE,
+                                    body_template=hh.BODY,legacy_body_templates=legacy)
+            self.assertEqual(f.calls,[])
     def test_bad_credentials_never_printed(self):
         with mock.patch.dict('os.environ',{'GITHUB_TOKEN':TOKEN},clear=True),mock.patch('builtins.print') as p:
             self.assertEqual(a.main(),1);self.assertNotIn(TOKEN,str(p.call_args))
