@@ -18,6 +18,7 @@ jobs:
   snapshot:
     if: >-
       github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
+      (github.event_name != 'schedule' || vars.SCM_WIF_SCHEDULES_ENABLED == '') &&
       (vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -30,6 +31,7 @@ jobs:
           python-version: '3.12'
       - name: Read search status and send it only to the approved private chat
         env:
+          SCM_WIF_SCHEDULES_ENABLED: ${{ vars.SCM_WIF_SCHEDULES_ENABLED }}
           SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED || 'true' }}
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}

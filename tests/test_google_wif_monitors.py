@@ -326,12 +326,52 @@ class TestReadOnlySources(unittest.TestCase):
         self.assertNotIn('private-phrase', output.getvalue()); self.assertNotIn(TOKEN, output.getvalue())
         self.assertNotIn('MONITOR_WIF_ACCESS_TOKEN', values)
 
+    def test_engine_google_uses_only_verified_read_token_and_masks_unavailable_data(self):
+        snapshot = mock.Mock(return_value={'status': 'ok', 'clicks_last_month': 98765})
+        verify = mock.Mock(return_value='siteOwner')
+        self.assertEqual(monitors.read_engine_google(TOKEN, verify=verify, snapshot=snapshot)['status'], 'ok')
+        verify.assert_called_once_with(TOKEN)
+        self.assertEqual(snapshot.call_args.args, ((TOKEN,),))
+        self.assertEqual(snapshot.call_args.kwargs['refresh'](TOKEN), TOKEN)
+        snapshot.reset_mock()
+        with self.assertRaises(monitors.MonitorError):
+            monitors.read_engine_google(TOKEN, verify=lambda _t: 'siteFullUser', snapshot=snapshot)
+        snapshot.assert_not_called()
+        with self.assertRaises(monitors.MonitorError):
+            monitors.read_engine_google('bad', verify=verify, snapshot=snapshot)
+        snapshot.assert_not_called()
+        with self.assertRaises(monitors.MonitorError):
+            monitors.read_engine_google(TOKEN, verify=lambda _t: 'siteOwner',
+                                        snapshot=lambda *_a, **_k: {'status': 'error', 'error': 'PRIVATE'})
+
+    def test_engine_google_wif_adapter_reuses_real_snapshot_without_full_inspection(self):
+        from datetime import date
+        calls = []
+        def request(url, token, scheme, body=None):
+            self.assertEqual((token, scheme), (TOKEN, 'Bearer'))
+            calls.append((url, body))
+            if url.endswith('/sitemaps'):
+                return {'sitemap': [{'path': monitors.SITE + 'sitemap.xml', 'errors': '0'}]}
+            if url.endswith('/searchAnalytics/query'):
+                return {'rows': [{'clicks': 12, 'impressions': 34}]}
+            return {'siteUrl': monitors.DOMAIN_PROPERTY}
+        def snapshot(credentials, *, refresh):
+            return monitors.engine_snapshot.google_snapshot(credentials, request=request, refresh=refresh,
+                                                            today=date(2027, 1, 2))
+        result = monitors.read_engine_google(TOKEN, verify=lambda _t: 'siteOwner', snapshot=snapshot)
+        self.assertEqual((result['clicks_last_month'], result['impressions_last_month']), (12, 34))
+        self.assertEqual((result['period_start'], result['period_end']), ('2026-12-01', '2026-12-31'))
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(sum(body is not None for _, body in calls), 1)
+        self.assertTrue(all('urlInspection' not in url for url, _ in calls))
+
     def test_preview_never_sends_or_updates_issues_and_logs_no_data(self):
         cases = (('ga4_privacy', 'read_ga4_privacy', {'forms': True, 'search': False, 'outbound': False}),
                  ('ga4_report', 'read_ga4_report', {'observed': ['private-event']}),
                  ('gsc_monitor', 'read_gsc_sitemap', {'sitemap_health': 'healthy'}),
                  ('gsc_inspection', 'read_gsc_inspection', ([{'url': 'private-url'}], 51)),
-                 ('gsc_demand', 'read_gsc_demand_preview', None))
+                 ('gsc_demand', 'read_gsc_demand_preview', None),
+                 ('engine_snapshot', 'read_engine_google', {'status': 'ok', 'metric': 'private-value'}))
         for kind, func, result in cases:
             out = io.StringIO()
             with self.subTest(kind=kind), contextlib.redirect_stdout(out), \
@@ -428,6 +468,88 @@ class TestScheduledDelivery(unittest.TestCase):
             self.assertEqual(monitors.gsc_monitor_schedule(TOKEN, read=read, preflight=preflight, send=send), 0)
         self.assertEqual(order, ['preflight', 'read', 'send'])
 
+    def test_engine_snapshot_preflights_then_sends_both_sources_once_without_logging(self):
+        calls = []
+        def preflight():
+            calls.append('preflight'); return 'bot', 'chat'
+        def yandex(token):
+            self.assertEqual(token, 'yandex-token'); calls.append('yandex')
+            return {'status': 'ok', 'recrawl_quota_remaining': 987654, 'diagnostics': {}}
+        def google(token):
+            self.assertEqual(token, TOKEN); calls.append('google')
+            return {'status': 'ok', 'clicks_last_month': 123456, 'impressions_last_month': 123457}
+        def send(text, bot, chat):
+            calls.append('send'); self.assertEqual((bot, chat), ('bot', 'chat'))
+            self.assertIn('987654', text); self.assertIn('123456', text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            status = monitors.engine_schedule(TOKEN, 'yandex-token', google_read=google,
+                                              yandex_read=yandex, preflight=preflight, send=send)
+        self.assertEqual(status, 0)
+        self.assertEqual(calls, ['preflight', 'yandex', 'google', 'send'])
+        self.assertIn('private_delivery_confirmed; no_search_writes', out.getvalue())
+        self.assertNotIn('987654', out.getvalue()); self.assertNotIn('123456', out.getvalue())
+        self.assertNotIn(TOKEN, out.getvalue())
+
+    def test_engine_snapshot_keeps_partial_source_and_fails_without_leaking_exception(self):
+        google_ok = mock.Mock(return_value={'status': 'ok', 'clicks_last_month': 123456,
+                                            'impressions_last_month': 123457})
+        yandex_ok = mock.Mock(return_value={'status': 'ok', 'recrawl_quota_remaining': 987654})
+        for failed in ('google', 'yandex'):
+            send = mock.Mock(); out = io.StringIO()
+            bad = mock.Mock(side_effect=RuntimeError('PRIVATE-TOKEN'))
+            with self.subTest(failed=failed), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                status = monitors.engine_schedule(TOKEN, 'yandex-token',
+                    google_read=bad if failed == 'google' else google_ok,
+                    yandex_read=bad if failed == 'yandex' else yandex_ok,
+                    preflight=lambda: ('bot', 'chat'), send=send)
+            self.assertEqual(status, 1); send.assert_called_once()
+            text = send.call_args.args[0]
+            self.assertIn('987654' if failed == 'google' else '123456', text)
+            self.assertIn('источник недоступен', text)
+            self.assertIn('partial_private_report; source_unavailable', out.getvalue())
+            self.assertNotIn('PRIVATE-TOKEN', text + out.getvalue())
+
+    def test_engine_snapshot_keeps_yandex_when_wif_auth_did_not_issue_a_token(self):
+        send = mock.Mock(); out = io.StringIO()
+        with contextlib.redirect_stderr(out):
+            result = monitors.engine_schedule('', 'ytoken',
+                yandex_read=lambda _: {'status': 'ok', 'recrawl_quota_remaining': 987654},
+                preflight=lambda: ('bot', 'chat'), send=send)
+        self.assertEqual(result, 1); send.assert_called_once()
+        self.assertIn('987654', send.call_args.args[0])
+        self.assertIn('Google: error', send.call_args.args[0])
+        self.assertIn('partial_private_report', out.getvalue())
+
+    def test_engine_snapshot_preflight_failure_or_unconfirmed_send_never_retries(self):
+        google = mock.Mock(); yandex = mock.Mock(); send = mock.Mock()
+        with self.assertRaises(ValueError):
+            monitors.engine_schedule(TOKEN, 'ytoken', google_read=google, yandex_read=yandex,
+                preflight=mock.Mock(side_effect=ValueError('private')), send=send)
+        google.assert_not_called(); yandex.assert_not_called(); send.assert_not_called()
+        send.side_effect = TimeoutError('private')
+        with self.assertRaises(TimeoutError):
+            monitors.engine_schedule(TOKEN, 'ytoken', google_read=lambda _: {'status': 'ok'},
+                yandex_read=lambda _: {'status': 'ok'}, preflight=lambda: ('bot', 'chat'), send=send)
+        send.assert_called_once()
+
+    def test_engine_schedule_dispatch_removes_tokens_even_on_invalid_context(self):
+        values = schedule_env('40 6 * * *')
+        values.update({'MONITOR_WIF_ACCESS_TOKEN': TOKEN, 'SCM_WM_YANDEX_ACCESS_TOKEN': 'yandex-token'})
+        with mock.patch.object(monitors, 'engine_schedule', return_value=0) as run:
+            self.assertEqual(monitors.main([], values), 0)
+        run.assert_called_once_with(TOKEN, 'yandex-token')
+        self.assertNotIn('MONITOR_WIF_ACCESS_TOKEN', values)
+        self.assertNotIn('SCM_WM_YANDEX_ACCESS_TOKEN', values)
+        values = schedule_env('40 6 * * *')
+        values.update({'MONITOR_WIF_ACCESS_TOKEN': TOKEN, 'SCM_WM_YANDEX_ACCESS_TOKEN': 'yandex-token',
+                       'GITHUB_RUN_ATTEMPT': '2'})
+        with mock.patch.object(monitors, 'engine_schedule') as run, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(monitors.main([], values), 1)
+        run.assert_not_called()
+        self.assertNotIn('MONITOR_WIF_ACCESS_TOKEN', values)
+        self.assertNotIn('SCM_WM_YANDEX_ACCESS_TOKEN', values)
+
     def test_old_full_inspection_schedule_is_rejected_before_any_read_or_send(self):
         values = schedule_env()
         values.update({'SCM_WIF_MONITOR': 'gsc_inspection',
@@ -498,10 +620,11 @@ class TestWorkflow(unittest.TestCase):
 
     def test_existing_scheduled_jobs_are_opt_in_scoped_and_run_preflight_first(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text()
-        self.assertEqual(workflow.count('    - cron:'), 4)
+        self.assertEqual(workflow.count('    - cron:'), 5)
         entries = (('scheduled_ga4_privacy', '17 6 * * *', 'analytics.readonly'),
                    ('scheduled_ga4_report', '53 11 * * 1', 'analytics.readonly'),
-                   ('scheduled_gsc_monitor', '29 10 * * *', 'webmasters.readonly'))
+                   ('scheduled_gsc_monitor', '29 10 * * *', 'webmasters.readonly'),
+                   ('scheduled_engine_snapshot', '40 6 * * *', 'webmasters.readonly'))
         for name, cron, scope in entries:
             job = self.job(workflow, name)
             with self.subTest(job=name):
@@ -525,6 +648,12 @@ class TestWorkflow(unittest.TestCase):
                     self.assertNotIn('issues: write', job)
                     self.assertIn('TELEGRAM_REPORT_BOT_TOKEN', job)
                     self.assertIn('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED', job)
+        engine = self.job(workflow, 'scheduled_engine_snapshot')
+        self.assertIn('group: engine-snapshot', engine)
+        self.assertIn('continue-on-error: true', engine)
+        self.assertIn('SCM_WM_YANDEX_ACCESS_TOKEN', engine)
+        self.assertIn('always() && !cancelled()', engine)
+        self.assertIn('engine_gsc_preview', self.job(workflow, 'gsc_monitor_preview'))
         self.assertNotIn('scheduled_gsc_inspection:', workflow)
         self.assertNotIn("- cron: '13 9 * * 2'", workflow)
         self.assertNotIn('gsc_inspection', monitors.SCHEDULES.values())
@@ -540,13 +669,14 @@ class TestWorkflow(unittest.TestCase):
     def test_legacy_schedule_gate_is_complementary_and_manual_runs_remain_available(self):
         entries = (('analytics-ga4-form-privacy-monitor.yml', '17 6 * * *', 'analytics-ga4-configuration'),
                    ('analytics-ga4-reports-monitor.yml', '53 11 * * 1', 'analytics-ga4-reports-monitor'),
-                   ('webmaster-google-monitor.yml', '29 10 * * *', 'daily-google-webmaster-monitor'))
+                   ('webmaster-google-monitor.yml', '29 10 * * *', 'daily-google-webmaster-monitor'),
+                   ('engine-snapshot.yml', '40 6 * * *', 'engine-snapshot'))
         expected = "(github.event_name != 'schedule' || vars.SCM_WIF_SCHEDULES_ENABLED == '')"
         for filename, cron, group in entries:
             text = (ROOT / '.github/workflows' / filename).read_text()
             with self.subTest(file=filename):
                 self.assertEqual(text.count(expected), 1)
-                self.assertEqual(text.count('SCM_WIF_SCHEDULES_ENABLED'), 1)
+                self.assertEqual(text.count('SCM_WIF_SCHEDULES_ENABLED'), 3 if filename == 'engine-snapshot.yml' else 1)
                 self.assertIn('workflow_dispatch:', text)
                 self.assertIn("- cron: '" + cron + "'", text)
                 self.assertIn('group: ' + group, text)

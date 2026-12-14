@@ -19,6 +19,7 @@ import analytics_ga4_reports_monitor as weekly_monitor
 import analytics_ga4_search_outbound_monitor as search_monitor
 import analytics_ga4_privacy_inventory as privacy
 import analytics_ga4_wif_read as ga4
+import engine_snapshot
 import telegram_report
 import webmaster_google_diagnostic as gsc_diagnostic
 import webmaster_google_full_inspection as inspection
@@ -34,11 +35,13 @@ PREVIEWS = {
     'gsc_monitor_preview': 'gsc_monitor',
     'gsc_inspection_preview': 'gsc_inspection',
     'gsc_demand_preview': 'gsc_demand',
+    'engine_gsc_preview': 'engine_snapshot',
 }
 SCHEDULES = {
     '17 6 * * *': 'ga4_privacy',
     '53 11 * * 1': 'ga4_report',
     '29 10 * * *': 'gsc_monitor',
+    '40 6 * * *': 'engine_snapshot',
     # Full GSC inspection is intentionally not scheduled: owner selected no_send.
 }
 MAX_INSPECTION_URLS = 100
@@ -209,6 +212,19 @@ def read_gsc_demand_preview(token, *, preflight=telegram_report.preflight_demand
     fetch(token, DOMAIN_PROPERTY, row_limit=1)
 
 
+def read_engine_google(token, *, verify=gsc.verify, snapshot=engine_snapshot.google_snapshot):
+    """Reuse the engine's aggregate/sitemap reads with a verified WIF identity."""
+    _token(token)
+    if verify(token) != 'siteOwner':
+        raise MonitorError('identity_unconfirmed')
+    # The snapshot implementation ordinarily refreshes legacy OAuth credentials.
+    # Here it receives the already-issued short-lived read-only token instead.
+    result = snapshot((token,), refresh=lambda access_token: access_token)
+    if not isinstance(result, dict) or result.get('status') != 'ok':
+        raise MonitorError('source_unavailable')
+    return result
+
+
 def preview(kind, token):
     """No Telegram message or GitHub issue writes, regardless of the result."""
     detail = ''
@@ -233,6 +249,9 @@ def preview(kind, token):
     elif kind == 'gsc_demand':
         read_gsc_demand_preview(token)
         detail = '; max_query_rows=1; report_data_saved=false'
+    elif kind == 'engine_snapshot':
+        read_engine_google(token)
+        detail = '; report_data_saved=false'
     else:
         raise MonitorError('invalid_inputs')
     print('::notice title=Google WIF monitor preview::kind=' + kind
@@ -305,11 +324,41 @@ def gsc_monitor_schedule(token, *, read=read_gsc_sitemap, preflight=telegram_rep
     return 0
 
 
+def engine_schedule(token, yandex_token, *, google_read=read_engine_google,
+                    yandex_read=engine_snapshot.yandex_snapshot,
+                    preflight=telegram_report.preflight_sensitive,
+                    send=telegram_report.send_sensitive_text):
+    """Send the existing two-engine snapshot, retaining useful partial results."""
+    bot, chat = preflight()  # No provider data is read before recipient verification.
+    unavailable = {'status': 'error', 'error': 'источник недоступен'}
+    try:
+        yandex = yandex_read(yandex_token) if yandex_token else {'status': 'not_configured'}
+        if not isinstance(yandex, dict) or yandex.get('status') not in ('ok', 'error', 'not_configured'):
+            yandex = unavailable.copy()
+    except Exception:
+        yandex = unavailable.copy()
+    try:
+        google = google_read(token)
+    except Exception:
+        google = unavailable.copy()
+    if not isinstance(google, dict) or google.get('status') not in ('ok', 'error', 'not_configured'):
+        google = unavailable.copy()
+    text = engine_snapshot.summary(engine_snapshot.build(yandex, google))
+    send(text, bot, chat)  # A failed/uncertain delivery is never retried automatically.
+    if yandex.get('status') != 'ok' or google.get('status') != 'ok':
+        print('::error title=Engine WIF snapshot::partial_private_report; source_unavailable; no_search_writes',
+              file=sys.stderr)
+        return 1
+    print('::notice title=Engine WIF snapshot::private_delivery_confirmed; no_search_writes')
+    return 0
+
+
 def main(argv=None, env=None):
     args = list(sys.argv[1:] if argv is None else argv)
     environ = os.environ if env is None else env
     token = environ.pop('MONITOR_WIF_ACCESS_TOKEN', '')
     github_token = environ.pop('MONITOR_GITHUB_TOKEN', '')
+    yandex_token = environ.pop('SCM_WM_YANDEX_ACCESS_TOKEN', '')
     try:
         if args not in ([], ['--check-config']):
             raise MonitorError('invalid_inputs')
@@ -327,6 +376,8 @@ def main(argv=None, env=None):
             return report_schedule(token)
         if kind == 'gsc_monitor':
             return gsc_monitor_schedule(token)
+        if kind == 'engine_snapshot':
+            return engine_schedule(token, yandex_token)
         # No scheduled full-inspection delivery path: owner selected no_send.
         raise MonitorError('invalid_inputs')
     except Exception as exc:
