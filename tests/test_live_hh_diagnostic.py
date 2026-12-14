@@ -14,8 +14,8 @@ import live_hh_diagnostic as live
 SHA = 'a' * 40
 TOKEN = 'test-token-never-print'
 ENV = {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/arena/test',
-       'GITHUB_REPOSITORY': live.REPOSITORY, 'GITHUB_REPOSITORY_ID': live.REPOSITORY_ID,
-       'GITHUB_REPOSITORY_OWNER_ID': live.OWNER_ID, 'GITHUB_TOKEN': TOKEN}
+       'GITHUB_REPOSITORY_ID': live.REPOSITORY_ID, 'GITHUB_REPOSITORY_OWNER_ID': live.OWNER_ID,
+       'GITHUB_TOKEN': TOKEN}
 
 
 def build(sha=SHA, status='built'):
@@ -122,8 +122,7 @@ class ContextTests(unittest.TestCase):
     def test_blocked_contexts_make_no_requests(self):
         for change in ({'GITHUB_EVENT_NAME': 'schedule'}, {'GITHUB_REF': 'refs/heads/main'},
                        {'GITHUB_REF': 'refs/tags/v1'}, {'GITHUB_REPOSITORY_ID': '1'},
-                       {'GITHUB_REPOSITORY_OWNER_ID': '1'}, {'GITHUB_REPOSITORY': 'other/repo'},
-                       {'GITHUB_TOKEN': ''}):
+                       {'GITHUB_REPOSITORY_OWNER_ID': '1'}, {'GITHUB_TOKEN': ''}):
             env = dict(ENV, **change)
             with self.subTest(change=change), patch.dict(os.environ, env, clear=True), \
                  patch.object(live, 'compare') as compare, contextlib.redirect_stderr(io.StringIO()):

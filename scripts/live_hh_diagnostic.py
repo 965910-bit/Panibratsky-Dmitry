@@ -12,10 +12,10 @@ import subprocess
 import sys
 import urllib.request
 
-REPOSITORY = '965910-bit/Panibratsky-Dmitry'
 REPOSITORY_ID = '1102759388'
 OWNER_ID = '243865161'
-BUILD_URL = 'https://api.github.com/repos/' + REPOSITORY + '/pages/builds/latest'
+# The immutable repository ID avoids depending on a historical repository name.
+BUILD_URL = 'https://api.github.com/repositories/' + REPOSITORY_ID + '/pages/builds/latest'
 SITE = 'https://scm-news.ru/data/'
 FILES = ('hh_warehouse.json', 'hh_transport.json', 'hh_history.json')
 MAX_RESPONSE = 2 * 1024 * 1024
@@ -89,7 +89,6 @@ def main():
     token = os.environ.pop('GITHUB_TOKEN', '')
     ref = os.environ.get('GITHUB_REF', '')
     if (os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch'
-            or os.environ.get('GITHUB_REPOSITORY') != REPOSITORY
             or os.environ.get('GITHUB_REPOSITORY_ID') != REPOSITORY_ID
             or os.environ.get('GITHUB_REPOSITORY_OWNER_ID') != OWNER_ID
             or not ref.startswith('refs/heads/') or ref == 'refs/heads/main' or not token):
