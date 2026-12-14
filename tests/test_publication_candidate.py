@@ -56,6 +56,14 @@ class PublicationCandidateTests(unittest.TestCase):
         self.write('data/news.json', 'new')
         self.assertEqual(0, self.check(self.commit()).returncode)
 
+    def test_news_topic_history_is_an_allowed_news_output(self):
+        self.write('data/news-topic-history.json', '{}')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'history base')
+        history_base = self.git('rev-parse', 'HEAD')
+        self.write('data/news-topic-history.json', '{"2026-12-14": {"new": 1}}')
+        self.assertEqual(0, self.check(self.commit(), base=history_base).returncode)
+
     def test_code_and_deletions_are_rejected(self):
         self.write('data/news.json', 'new')
         self.write('scripts/unexpected.py', 'code')

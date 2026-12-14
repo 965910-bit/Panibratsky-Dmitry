@@ -24,6 +24,11 @@ class HistoryTests(unittest.TestCase):
         h = hist.update_history(h, '2026-12-14', [item('d')])
         self.assertEqual(h['2026-12-14']['new'], 3)
 
+    def test_day_without_new_items_leaves_no_trace(self):
+        self.assertEqual(hist.update_history({}, '2026-12-14', []), {})
+        h = {'2026-12-13': {'new': 5, 'topics': {'Склады': 5}, 'sources': {}}}
+        self.assertEqual(hist.update_history(h, '2026-12-14', []), h)
+
     def test_weekly_trends_need_volume(self):
         h = {'2026-12-13': {'new': 5, 'topics': {'Склады': 5}, 'sources': {}},
              '2026-12-05': {'new': 1, 'topics': {'Склады': 1}, 'sources': {}}}
