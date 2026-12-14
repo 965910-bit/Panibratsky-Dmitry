@@ -24,6 +24,10 @@ def fresh_items(prev, new):
 
 
 def update_history(history, day, fresh):
+    if not fresh and day not in history:
+        # A day without new items leaves no trace: weekly sums treat a
+        # missing day as zero, and the publication route stays quiet.
+        return history
     entry = history.get(day, {'new': 0, 'topics': {}, 'sources': {}})
     topics = Counter(entry.get('topics') or {})
     sources = Counter(entry.get('sources') or {})

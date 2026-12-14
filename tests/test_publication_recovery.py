@@ -46,7 +46,7 @@ class PublicationRecoveryTests(unittest.TestCase):
     def test_recovery_is_only_after_failed_publication_and_does_not_expose_private_scratch(self):
         paths = [
             ('update_news.yml', 'publish_news', 'news-publication-failed',
-             {'data/news.json', 'trends.html', 'sitemap.xml', 'rss.xml'}),
+             {'data/news.json', 'data/news-topic-history.json', 'trends.html', 'sitemap.xml', 'rss.xml'}),
             ('open_logistics_data.yml', 'publish_indicators', 'open-data-publication-failed',
              {'data/open-logistics.json', 'data/open-logistics-archives/'}),
         ]
