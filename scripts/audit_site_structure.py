@@ -18,7 +18,10 @@ VERIFY = {
     'yandex_108fc8ce05da4c6d.html',
     'zen_MNiDdBNXIptyIgdiMUGpPllPrq6w2a5X6ozr40KhalgMLb7DuMS4HyEsizxcwlQU.html',
 }
-LOCAL_TOOLS = {'branches.html', 'dashboard.html', 'meetings-list.html', 'planner.html', 'tasks-registry.html'}
+LOCAL_TOOLS = {
+    'audit-registry.html', 'branches.html', 'dashboard.html', 'kpi-center.html',
+    'meeting-protocol.htm', 'meetings-list.html', 'planner.html', 'tasks-registry.html',
+}
 
 
 class Page(HTMLParser):
@@ -76,7 +79,8 @@ class Page(HTMLParser):
 
 def audit(root=ROOT):
     root = Path(root).resolve()
-    files = sorted(root.glob('*.html')) + sorted((root / 'scm-platform').glob('*.html'))
+    files = sorted(path for directory in (root, root / 'scm-platform')
+                   for pattern in ('*.html', '*.htm') for path in directory.glob(pattern))
     parsed = {}
     failures = []
     for path in files:

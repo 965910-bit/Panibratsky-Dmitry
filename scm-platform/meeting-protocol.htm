@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
     <title>Протокол совещания SCM</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -134,7 +135,7 @@
     <main class="main-content">
         <div class="theme-switch" id="themeToggle"><i class="fas fa-moon"></i> <span>Тёмная тема</span></div>
         <div class="branch-selector-container">
-            <label><i class="fas fa-building"></i> Бизнес-единица:</label>
+            <label for="branchSelector"><i class="fas fa-building" aria-hidden="true"></i> Бизнес-единица:</label>
             <select id="branchSelector"></select>
         </div>
         <h1>📝 Протокол совещания</h1>
@@ -147,16 +148,16 @@
 
         <form id="protocolForm" class="form-card">
             <div class="form-row">
-                <div class="form-group"><label>Дата совещания</label><input type="date" id="meetingDate" required></div>
-                <div class="form-group"><label>Время</label><input type="time" id="meetingTime"></div>
-                <div class="form-group"><label>Место / ссылка</label><input type="text" id="meetingPlace" placeholder="офис / Zoom"></div>
+                <div class="form-group"><label for="meetingDate">Дата совещания</label><input type="date" id="meetingDate" required></div>
+                <div class="form-group"><label for="meetingTime">Время</label><input type="time" id="meetingTime"></div>
+                <div class="form-group"><label for="meetingPlace">Место / ссылка</label><input type="text" id="meetingPlace" placeholder="офис / Zoom"></div>
             </div>
             <div class="form-row">
-                <div class="form-group"><label>Председатель</label><input type="text" id="chairperson"></div>
-                <div class="form-group"><label>Секретарь</label><input type="text" id="secretary"></div>
+                <div class="form-group"><label for="chairperson">Председатель</label><input type="text" id="chairperson"></div>
+                <div class="form-group"><label for="secretary">Секретарь</label><input type="text" id="secretary"></div>
             </div>
-            <div class="form-group"><label>Участники (через запятую)</label><input type="text" id="attendees" placeholder="Иванов И.И., Петров П.П."></div>
-            <div class="form-group"><label>Повестка дня</label><textarea id="agenda" rows="3"></textarea></div>
+            <div class="form-group"><label for="attendees">Участники (через запятую)</label><input type="text" id="attendees" placeholder="Иванов И.И., Петров П.П."></div>
+            <div class="form-group"><label for="agenda">Повестка дня</label><textarea id="agenda" rows="3"></textarea></div>
 
             <!-- Блок для оперативного совещания -->
             <div id="operationalBlock">
@@ -182,24 +183,24 @@
             <!-- Блок для S&OP (дополнительные поля) -->
             <div id="sopBlock" style="display:none;">
                 <div class="protocol-section">
-                    <h3>📈 Прогноз продаж</h3>
-                    <textarea id="salesForecast" rows="2" placeholder="Утверждённый прогноз на следующий месяц..."></textarea>
+                    <h3 id="salesForecastLabel">📈 Прогноз продаж</h3>
+                    <textarea aria-labelledby="salesForecastLabel" id="salesForecast" rows="2" placeholder="Утверждённый прогноз на следующий месяц..."></textarea>
                 </div>
                 <div class="protocol-section">
-                    <h3>🏭 Производственные мощности</h3>
-                    <textarea id="productionCapacity" rows="2" placeholder="Подтверждение объёмов, узкие места..."></textarea>
+                    <h3 id="productionCapacityLabel">🏭 Производственные мощности</h3>
+                    <textarea aria-labelledby="productionCapacityLabel" id="productionCapacity" rows="2" placeholder="Подтверждение объёмов, узкие места..."></textarea>
                 </div>
                 <div class="protocol-section">
-                    <h3>📦 Управление запасами</h3>
-                    <textarea id="inventoryManagement" rows="2" placeholder="Неликвиды, новые SKU, страховые запасы..."></textarea>
+                    <h3 id="inventoryManagementLabel">📦 Управление запасами</h3>
+                    <textarea aria-labelledby="inventoryManagementLabel" id="inventoryManagement" rows="2" placeholder="Неликвиды, новые SKU, страховые запасы..."></textarea>
                 </div>
                 <div class="protocol-section">
-                    <h3>💰 Финансовый план</h3>
-                    <textarea id="financialPlan" rows="2" placeholder="Влияние на бюджет, оборотный капитал..."></textarea>
+                    <h3 id="financialPlanLabel">💰 Финансовый план</h3>
+                    <textarea aria-labelledby="financialPlanLabel" id="financialPlan" rows="2" placeholder="Влияние на бюджет, оборотный капитал..."></textarea>
                 </div>
                 <div class="protocol-section">
-                    <h3>✅ Итоговый сбалансированный план</h3>
-                    <textarea id="balancedPlan" rows="2" placeholder="Утверждённый план на следующий период..."></textarea>
+                    <h3 id="balancedPlanLabel">✅ Итоговый сбалансированный план</h3>
+                    <textarea aria-labelledby="balancedPlanLabel" id="balancedPlan" rows="2" placeholder="Утверждённый план на следующий период..."></textarea>
                 </div>
             </div>
 

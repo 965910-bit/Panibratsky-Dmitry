@@ -159,7 +159,7 @@
     <main class="main-content">
         <div class="theme-switch" id="themeToggle"><i class="fas fa-moon"></i> <span>Тёмная тема</span></div>
         <div class="branch-selector-container">
-            <label><i class="fas fa-building"></i> Бизнес-единица:</label>
+            <label for="branchSelector"><i class="fas fa-building" aria-hidden="true"></i> Бизнес-единица:</label>
             <select id="branchSelector"></select>
         </div>
         <h1>📈 KPI-центр (расширенная версия)</h1>
@@ -174,7 +174,7 @@
         <p>Импорт KPI приостановлен до проверки схемы, бизнес-единицы и безопасного восстановления. Экспорт и существующие данные сохранены.</p>
 
         <div class="filter-bar">
-            <label>Показать категорию:</label>
+            <label for="categoryFilter">Показать категорию:</label>
             <select id="categoryFilter">
                 <option value="all">Все KPI</option>
                 <option value="operations">Операционные (склад, транспорт)</option>
@@ -189,8 +189,8 @@
         <div class="kpi-grid" id="kpiGrid"></div>
 
         <div class="chart-container">
-            <h3>Динамика KPI</h3>
-            <select id="kpiSelect"></select>
+            <h3 id="kpiChartLabel">Динамика KPI</h3>
+            <select id="kpiSelect" aria-labelledby="kpiChartLabel"></select>
             <canvas id="kpiChart" width="400" height="200" style="max-height: 300px; margin-top: 16px;"></canvas>
         </div>
     </main>
@@ -267,7 +267,7 @@
         let html = `<h3>${def.name}</h3>`;
         if (kpiId === 'transportCost') html += '<p>Проверьте старые значения и историю: раньше калькулятор рейса мог передавать рубли вместо руб./т-км. Сохранённые данные не изменены.</p>';
         def.inputs.forEach(inp => {
-            html += `<div class="input-group"><label>${inp.label}</label><input type="${inp.type}" id="${inp.id}_${kpiId}" step="${inp.step || 'any'}"></div>`;
+            html += `<div class="input-group"><label for="${inp.id}_${kpiId}">${inp.label}</label><input type="${inp.type}" id="${inp.id}_${kpiId}" step="${inp.step || 'any'}"></div>`;
         });
         html += `<div class="kpi-result" id="result_${kpiId}">—</div>`;
         html += `<div class="benchmark" id="bench_${kpiId}"></div>`;

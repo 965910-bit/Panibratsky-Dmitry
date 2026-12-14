@@ -177,7 +177,7 @@
         <div class="registry-header">
             <h1>📋 Реестр поручений SCM</h1>
             <div class="branch-selector-container">
-                <label><i class="fas fa-building"></i> Бизнес-единица:</label>
+                <label for="branchSelector"><i class="fas fa-building" aria-hidden="true"></i> Бизнес-единица:</label>
                 <select id="branchSelector"></select>
             </div>
             <div>
@@ -188,11 +188,11 @@
         </div>
 
         <div class="filter-bar">
-            <div class="filter-group"><label>Статус</label><select id="filterStatus"><option value="">Все</option><option value="new">Новое</option><option value="progress">В работе</option><option value="review">На согласовании</option><option value="done">Готово</option><option value="overdue">Просрочено</option></select></div>
-            <div class="filter-group"><label>Приоритет</label><select id="filterPriority"><option value="">Все</option><option value="high">Высокий</option><option value="medium">Средний</option><option value="low">Низкий</option></select></div>
-            <div class="filter-group"><label>Ответственный</label><input type="text" id="filterAssignee" placeholder="ФИО"></div>
-            <div class="filter-group"><label>Срок до</label><input type="date" id="filterDueDate"></div>
-            <div class="filter-group"><label>Категория (тема)</label><select id="filterTheme"><option value="">Все</option><option value="Импорт из Китая">Импорт из Китая</option><option value="Запуск поставщика">Запуск поставщика</option><option value="Внедрение WMS">Внедрение WMS</option><option value="Оптимизация маршрутов">Оптимизация маршрутов</option><option value="Таможня">Таможня</option><option value="Аудит SCM">Аудит SCM</option><option value="Чек-лист SCM">Чек-лист SCM</option><option value="Протокол совещания">Протокол совещания</option></select></div>
+            <div class="filter-group"><label for="filterStatus">Статус</label><select id="filterStatus"><option value="">Все</option><option value="new">Новое</option><option value="progress">В работе</option><option value="review">На согласовании</option><option value="done">Готово</option><option value="overdue">Просрочено</option></select></div>
+            <div class="filter-group"><label for="filterPriority">Приоритет</label><select id="filterPriority"><option value="">Все</option><option value="high">Высокий</option><option value="medium">Средний</option><option value="low">Низкий</option></select></div>
+            <div class="filter-group"><label for="filterAssignee">Ответственный</label><input type="text" id="filterAssignee" placeholder="ФИО"></div>
+            <div class="filter-group"><label for="filterDueDate">Срок до</label><input type="date" id="filterDueDate"></div>
+            <div class="filter-group"><label for="filterTheme">Категория (тема)</label><select id="filterTheme"><option value="">Все</option><option value="Импорт из Китая">Импорт из Китая</option><option value="Запуск поставщика">Запуск поставщика</option><option value="Внедрение WMS">Внедрение WMS</option><option value="Оптимизация маршрутов">Оптимизация маршрутов</option><option value="Таможня">Таможня</option><option value="Аудит SCM">Аудит SCM</option><option value="Чек-лист SCM">Чек-лист SCM</option><option value="Протокол совещания">Протокол совещания</option></select></div>
             <button id="resetFiltersBtn">Сбросить</button>
         </div>
 
@@ -210,14 +210,14 @@
 <div id="taskModal" class="modal">
     <div class="modal-content">
         <h3 id="modalTitle">Новое поручение</h3>
-        <div class="form-group"><label>Содержание</label><textarea id="taskText" rows="3"></textarea></div>
-        <div class="form-group"><label>Ответственный</label><input type="text" id="taskAssignee"></div>
-        <div class="form-group"><label>Срок исполнения</label><input type="date" id="taskDueDate"></div>
-        <div class="form-group"><label>Приоритет</label><select id="taskPriority"><option value="high">Высокий</option><option value="medium">Средний</option><option value="low">Низкий</option></select></div>
-        <div class="form-group"><label>Статус</label><select id="taskStatus"><option value="new">Новое</option><option value="progress">В работе</option><option value="review">На согласовании</option><option value="done">Готово</option></select></div>
-        <div class="form-group"><label>Контролёр</label><input type="text" id="taskController"></div>
-        <div class="form-group"><label>Категория (тематическая выборка)</label><select id="taskTheme"><option value="">-- Без категории --</option><option value="Импорт из Китая">Импорт из Китая</option><option value="Запуск поставщика">Запуск поставщика</option><option value="Внедрение WMS">Внедрение WMS</option><option value="Оптимизация маршрутов">Оптимизация маршрутов</option><option value="Таможня">Таможня</option><option value="Аудит SCM">Аудит SCM</option><option value="Чек-лист SCM">Чек-лист SCM</option><option value="Протокол совещания">Протокол совещания</option></select></div>
-        <div class="form-group"><label>Связь с совещанием (ID протокола)</label><input type="text" id="taskMeetingLink" placeholder="например, mtg_123"></div>
+        <div class="form-group"><label for="taskText">Содержание</label><textarea id="taskText" rows="3"></textarea></div>
+        <div class="form-group"><label for="taskAssignee">Ответственный</label><input type="text" id="taskAssignee"></div>
+        <div class="form-group"><label for="taskDueDate">Срок исполнения</label><input type="date" id="taskDueDate"></div>
+        <div class="form-group"><label for="taskPriority">Приоритет</label><select id="taskPriority"><option value="high">Высокий</option><option value="medium">Средний</option><option value="low">Низкий</option></select></div>
+        <div class="form-group"><label for="taskStatus">Статус</label><select id="taskStatus"><option value="new">Новое</option><option value="progress">В работе</option><option value="review">На согласовании</option><option value="done">Готово</option></select></div>
+        <div class="form-group"><label for="taskController">Контролёр</label><input type="text" id="taskController"></div>
+        <div class="form-group"><label for="taskTheme">Категория (тематическая выборка)</label><select id="taskTheme"><option value="">-- Без категории --</option><option value="Импорт из Китая">Импорт из Китая</option><option value="Запуск поставщика">Запуск поставщика</option><option value="Внедрение WMS">Внедрение WMS</option><option value="Оптимизация маршрутов">Оптимизация маршрутов</option><option value="Таможня">Таможня</option><option value="Аудит SCM">Аудит SCM</option><option value="Чек-лист SCM">Чек-лист SCM</option><option value="Протокол совещания">Протокол совещания</option></select></div>
+        <div class="form-group"><label for="taskMeetingLink">Связь с совещанием (ID протокола)</label><input type="text" id="taskMeetingLink" placeholder="например, mtg_123"></div>
         <div style="display:flex; justify-content:flex-end; gap:12px; margin-top:20px;">
             <button id="modalCancelBtn">Отмена</button>
             <button id="modalSaveBtn">Сохранить</button>
