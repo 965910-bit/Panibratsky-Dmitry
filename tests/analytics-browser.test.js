@@ -124,6 +124,11 @@ test('an inaccessible storage never starts analytics or silently reuses old cons
   await page.locator('[data-choice="yes"]').click();
   assert.match(await page.locator('[role="status"]').innerText(),/не удалось сохранить выбор/i);
   assert.deepEqual(vendors,[]);assert.equal(await page.evaluate(()=>typeof window.gtag),'undefined');
+  await page.getByRole('button',{name:'Закрыть настройки аналитики'}).click();
+  assert.equal(await page.locator('.analytics-choice').isVisible(),false);
+  await page.reload();
+  assert.equal(await page.locator('.analytics-choice').isVisible(),true,'no session dismissal can be stored');
+  assert.deepEqual(vendors,[]);assert.equal(await page.evaluate(()=>typeof window.gtag),'undefined');
  } finally {await ctx.close();await browser.close();}
 });
 
@@ -154,5 +159,89 @@ test('failed withdrawal storage stops this tab and a session refusal survives re
   assert.match(await page.locator('.analytics-choice [role="status"]').innerText(),/не удалось сохранить отказ/i);
   const count=vendors.length;await page.reload();
   assert.equal(await page.evaluate(()=>typeof window.gtag),'undefined');assert.equal(vendors.length,count);
+ } finally {await ctx.close();await browser.close();}
+});
+
+test('mobile notice can be dismissed without consent and reopened without blocking navigation', {timeout:90000}, async()=>{
+ const browser=await chromium.launch({executablePath:chrome,headless:true,args});
+ const ctx=await browser.newContext({viewport:{width:320,height:568},serviceWorkers:'block'}); const vendors=[];
+ try {
+  await ctx.route('**/*',async route=>{
+   const u=new URL(route.request().url());
+   if (u.hostname==='mc.yandex.ru'||u.hostname==='www.googletagmanager.com') {
+    vendors.push(u.hostname);return route.fulfill({status:200,contentType:'application/javascript',body:'/* vendor stub */'});
+   }
+   if (u.hostname!=='scm-news.ru') return route.abort();
+   const file=path.resolve(root,'.'+(u.pathname==='/'?'/index.html':u.pathname));
+   if (!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()) return route.fulfill({status:404,body:''});
+   return route.fulfill({status:200,contentType:file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':'application/octet-stream',body:fs.readFileSync(file)});
+  });
+  const page=await ctx.newPage();
+  await page.goto('https://scm-news.ru/scm-knowledge.html');
+  const panel=page.locator('.analytics-choice'), settings=page.locator('.analytics-settings');
+  const close=page.getByRole('button',{name:'Закрыть настройки аналитики'});
+  assert.equal(await panel.isVisible(),true);
+  assert.equal(await settings.getAttribute('aria-expanded'),'true');
+  assert.equal(await settings.getAttribute('aria-controls'),'analytics-choice-panel');
+  const size=await close.boundingBox();
+  assert.ok(size.width>=44 && size.height>=44 && size.y>=0 && size.y+size.height<=568,'close target fits the small viewport');
+  assert.deepEqual(vendors,[]);
+  await close.click();
+  assert.equal(await panel.isVisible(),false);
+  assert.equal(await settings.getAttribute('aria-expanded'),'false');
+  assert.equal(await settings.evaluate(el=>document.activeElement===el),true,'keyboard focus returns to settings');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('scm_analytics_choice_v2')),null,'closing is not a choice');
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('scm_analytics_session_deny_v2')),null,'closing is not a refusal');
+  assert.equal(await page.evaluate(()=>typeof window.gtag),'undefined');
+  const link=page.getByRole('link',{name:'Практическая справка по запасам'});
+  await link.scrollIntoViewIfNeeded(); await link.click();
+  assert.equal(new URL(page.url()).hash,'#inventory-guide');
+  await page.reload();
+  assert.equal(await panel.isVisible(),false,'notice stays dismissed in this tab for this session');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('scm_analytics_choice_v2')),null);
+  const fresh=await ctx.newPage();
+  await fresh.goto('https://scm-news.ru/scm-knowledge.html');
+  assert.equal(await fresh.locator('.analytics-choice').isVisible(),true,'a separate tab has not made a choice');
+  await fresh.close();
+  assert.deepEqual(vendors,[]);
+  await settings.click();
+  assert.equal(await panel.isVisible(),true);
+  assert.equal(await settings.getAttribute('aria-expanded'),'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await panel.isVisible(),false);
+  assert.equal(await settings.evaluate(el=>document.activeElement===el),true);
+  assert.deepEqual(vendors,[]);
+  await settings.click(); await panel.locator('[data-choice="no"]').click();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('scm_analytics_choice_v2')),'no');
+  await page.reload(); assert.deepEqual(vendors,[]);
+  await settings.click(); await panel.locator('[data-choice="yes"]').click();
+  await page.waitForFunction(()=>typeof window.gtag==='function');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('scm_analytics_choice_v2')),'yes');
+  await settings.click(); await close.click();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('scm_analytics_choice_v2')),'yes','closing settings leaves an existing choice unchanged');
+  assert.equal(await page.evaluate(()=>typeof window.gtag),'function');
+ } finally {await ctx.close();await browser.close();}
+});
+
+test('consent choices remain usable in a very short mobile viewport', {timeout:60000}, async()=>{
+ const browser=await chromium.launch({executablePath:chrome,headless:true,args});
+ const ctx=await browser.newContext({viewport:{width:320,height:240},serviceWorkers:'block'}); const vendors=[];
+ try {
+  await ctx.route('**/*',async route=>{
+   const u=new URL(route.request().url());
+   if (u.hostname==='mc.yandex.ru'||u.hostname==='www.googletagmanager.com') {vendors.push(u.hostname);return route.abort();}
+   if (u.hostname!=='scm-news.ru') return route.abort();
+   const file=path.resolve(root,'.'+(u.pathname==='/'?'/index.html':u.pathname));
+   if (!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()) return route.fulfill({status:404,body:''});
+   return route.fulfill({status:200,contentType:file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':'application/octet-stream',body:fs.readFileSync(file)});
+  });
+  const page=await ctx.newPage();await page.goto('https://scm-news.ru/scm-knowledge.html');
+  const panel=page.locator('.analytics-choice'), box=await panel.boundingBox();
+  assert.ok(box.y>=0 && box.y+box.height<=240,'the notice fits within the viewport');
+  assert.equal(await panel.evaluate(el=>getComputedStyle(el).overflowY),'auto');
+  await panel.locator('[data-choice="no"]').click();
+  assert.equal(await panel.isVisible(),false);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('scm_analytics_choice_v2')),'no');
+  assert.deepEqual(vendors,[]);
  } finally {await ctx.close();await browser.close();}
 });
