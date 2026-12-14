@@ -49,6 +49,12 @@ class SiteTests(unittest.TestCase):
                 css = (ROOT / 'css/executive.css').read_text(encoding='utf-8')
                 self.assertIn('<!-- HOME_STYLES_START -->\n<style>\n' + css + '\n</style>\n<!-- HOME_STYLES_END -->', html)
                 continue
+            if filename in ('rop-calculator.html', 'demurrage-calculator.html'):
+                for required in ('class="skip-link"', '<main class="wrap" id="main"',
+                                 'aria-label="Навигация по калькулятору"',
+                                 'href="/"', 'href="/calculators.html"'):
+                    self.assertIn(required, html, f'{filename}: {required}')
+                continue
             if filename == 'kontur-360.html':
                 # Standalone product landing: static navigation, no JavaScript dependency.
                 for required in ('class="skip-link"', '<main id="main">',

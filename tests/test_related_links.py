@@ -1,8 +1,7 @@
-"""Internal links are the only ranking signal fully under our control.
+"""Check local discoverability; sitemap membership is not index coverage.
 
-A page becomes thin when nothing links to it, and a "related" block does
-nothing when it sits on the thin page and points at the strong one -- equity
-flows the other direction.
+Links are useful to readers and crawlers but do not guarantee indexing.
+The legacy floor counts links, while new calculator coverage counts sources.
 """
 import collections, re, unittest
 from pathlib import Path
@@ -12,19 +11,20 @@ ROOT = Path(__file__).resolve().parents[1]
 NS = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
 
 
-def indexed():
+def sitemap_pages():
     tree = ET.parse(ROOT / 'sitemap.xml')
     for node in tree.getroot().findall(NS + 'url'):
         yield node.find(NS + 'loc').text.replace('https://scm-news.ru/', '') or 'index.html'
 
 
-def inbound():
+def inbound(*, distinct_sources=False):
     counts = collections.Counter()
     for path in ROOT.rglob('*.html'):
         if '.git' in str(path) or 'node_modules' in str(path):
             continue
         rel = str(path.relative_to(ROOT))
         text = path.read_text(encoding='utf-8', errors='replace')
+        targets = set()
         for m in re.finditer(r'href="([^"]+)"', text):
             target = m.group(1).split('#')[0].split('?')[0]
             if target.startswith('https://scm-news.ru/'):
@@ -33,22 +33,33 @@ def inbound():
                 continue
             target = target.lstrip('/')
             if target != rel:
-                counts[target] += 1
+                if distinct_sources:
+                    targets.add(target)
+                else:
+                    counts[target] += 1
+        if distinct_sources:
+            counts.update(targets)
     return counts
 
 
 class LinkTests(unittest.TestCase):
-    def test_no_indexed_page_is_orphaned(self):
+    def test_no_sitemap_page_is_orphaned(self):
         counts = inbound()
-        orphans = [page for page in indexed() if counts[page] == 0]
+        orphans = [page for page in sitemap_pages() if counts[page] == 0]
         self.assertEqual(orphans, [])
 
-    def test_no_indexed_page_falls_below_five_inbound(self):
-        """Five is the floor reached after pointing hubs at thin pages. A new
-        page added without links would drop under it, which is the point."""
+    def test_existing_sitemap_pages_keep_the_previous_link_floor(self):
+        """Retain the existing five-href regression guard, not a Google rule."""
         counts = inbound()
-        thin = [(counts[p], p) for p in indexed() if counts[p] < 5]
+        new_pages = {'rop-calculator.html', 'demurrage-calculator.html'}
+        thin = [(counts[p], p) for p in sitemap_pages() if p not in new_pages and counts[p] < 5]
         self.assertEqual(thin, [])
+
+    def test_new_calculators_have_contextual_source_pages(self):
+        """Count distinct sources; a number of links cannot guarantee indexing."""
+        counts = inbound(distinct_sources=True)
+        for page in ('rop-calculator.html', 'demurrage-calculator.html'):
+            self.assertGreaterEqual(counts[page], 3, page)
 
     def test_every_related_block_points_at_real_pages(self):
         broken = []

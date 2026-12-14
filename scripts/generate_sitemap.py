@@ -16,13 +16,15 @@ BASE = 'https://scm-news.ru/'
 PAGES = ['','about.html','blog.html','scm-problems.html','career.html','contact.html','experience.html',
          'expertise.html','prompts.html','trends.html','calculators.html',
          'certificates.html','projects.html','business-plan.html','tools.html','wiki.html','trends-logistics.html',
-         'scm-review-questions.html','scm-metrics.html','inventory-turnover-calculator.html','safety-stock-calculator.html','reorder-point-calculator.html','scm-diagnostic.html','scm-knowledge.html','scm-encyclopedia.html','scm-practical-guides.html','scm-academy.html','scm-internal-academy.html','scm-navigator.html','scm-advanced-practice.html','scm-case-lab.html','scm-leader-map.html','scm-sector-cases.html','scm-architect.html','scm-topic-catalog.html','scm-network-operations.html','scm-warehouse-equipment.html','scm-procurement-practice.html','scm-flow-practice.html','scm-improvement-practice.html','scm-data-practice.html','scm-future-practice.html','scm-toolkit-guide.html','scm-sustainable-practice.html','scm-reading-practice.html','analytics.html','library.html','inventory-methodology.html',
+         'scm-review-questions.html','scm-metrics.html','inventory-turnover-calculator.html','safety-stock-calculator.html','reorder-point-calculator.html','rop-calculator.html','demurrage-calculator.html','scm-diagnostic.html','scm-knowledge.html','scm-encyclopedia.html','scm-practical-guides.html','scm-academy.html','scm-internal-academy.html','scm-navigator.html','scm-advanced-practice.html','scm-case-lab.html','scm-leader-map.html','scm-sector-cases.html','scm-architect.html','scm-topic-catalog.html','scm-network-operations.html','scm-warehouse-equipment.html','scm-procurement-practice.html','scm-flow-practice.html','scm-improvement-practice.html','scm-data-practice.html','scm-future-practice.html','scm-toolkit-guide.html','scm-sustainable-practice.html','scm-reading-practice.html','analytics.html','library.html','inventory-methodology.html',
          'scm-case-studies.html','scm-book-worksheet.html','kontur-360.html']
 # The prior SCM release assigned dates to these pages without a verified content
 # revision date. Omit the optional lastmod until reliable dates are established;
 # falling back to a synthetic Git merge date would repeat the same problem.
 UNVERIFIED_LASTMOD = frozenset({
     'index.html', 'kontur-360.html', 'scm-book-worksheet.html',
+    'scm-knowledge.html', 'reorder-point-calculator.html', 'wiki.html', 'scm-metrics.html',
+    'rop-calculator.html', 'demurrage-calculator.html',
     'scm-reading-practice.html', 'scm-architect.html', 'tools.html',
     # Prompt Hub changes on this branch are real, but the Git commit date is
     # not a verified content-revision date and may change during a merge.

@@ -7,14 +7,28 @@
   <meta name="description" content="Бесплатный онлайн-калькулятор потерь от простоя транспорта и складских окон: расчёт за сутки, месяц и год.">
   <link rel="canonical" href="https://scm-news.ru/demurrage-calculator.html">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
-  <meta property="og:title" content="Калькулятор стоимости простоя транспорта и склада | SCM News">
-  <meta property="og:description" content="Быстрая оценка финансовых потерь от простоя транспорта на погрузке и разгрузке.">
+  <link rel="icon" href="icons/android/launchericon-192x192.png" sizes="192x192" type="image/png">  <meta property="og:title" content="Калькулятор стоимости простоя транспорта и склада | SCM News">
+  <meta property="og:description" content="Бесплатный онлайн-калькулятор потерь от простоя транспорта и складских окон: расчёт за сутки, месяц и год.">
   <meta property="og:image" content="https://scm-news.ru/images/social/scm-news-knowledge.jpg">
+  <meta property="og:site_name" content="SCM News">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="675">
+  <meta property="og:image:alt" content="Калькулятор стоимости простоя транспорта и склада | SCM News">
+  <meta name="twitter:image" content="https://scm-news.ru/images/social/scm-news-knowledge.jpg">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://scm-news.ru/demurrage-calculator.html">
+
+  <link rel="apple-touch-icon" href="icons/ios/icon-180.png">
+  <link rel="apple-touch-icon" href="icons/ios/icon-120.png" sizes="120x120">
+  <link rel="manifest" href="manifest.json">
   <style>
     :root { --bg:#0c0c10; --card:#16171f; --text:#eef0f6; --muted:#9aa3b2; --accent:#4ea1ff; --border:#272a36; }
     * { box-sizing:border-box; }
     body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
     .wrap { max-width:860px; margin:0 auto; padding:32px 20px 64px; }
+    .skip-link { position:absolute; left:-9999px; top:auto; }
+    .skip-link:focus { position:static; display:block; padding:8px 20px; }
+    .crumb { margin:0 0 16px; }
     a { color:var(--accent); text-decoration:none; }
     h1 { font-size:clamp(1.6rem,3vw,2.2rem); margin:8px 0 12px; }
     p.lead { color:var(--muted); margin-bottom:24px; }
@@ -34,8 +48,9 @@
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Главная","item":"https://scm-news.ru/"},{"@type":"ListItem","position":2,"name":"Калькуляторы","item":"https://scm-news.ru/calculators.html"},{"@type":"ListItem","position":3,"name":"Калькулятор стоимости простоя транспорта и склада","item":"https://scm-news.ru/demurrage-calculator.html"}]}</script>
 </head>
 <body>
-  <main class="wrap" data-standalone-calculator="demurrage">
-    <p><a href="/">← На главную</a> · <a href="/calculators.html">Каталог калькуляторов</a> · <a href="/library.html">Библиотека</a> · <a href="/rop-calculator.html">Калькулятор ROP</a></p>
+  <a class="skip-link" href="#main">Перейти к содержанию</a>
+  <main class="wrap" id="main" data-standalone-calculator="demurrage">
+    <nav class="crumb" aria-label="Навигация по калькулятору"><a href="/">← На главную</a> · <a href="/calculators.html">Каталог калькуляторов</a> · <a href="/library.html">Библиотека</a> · <a href="/rop-calculator.html">Калькулятор ROP</a></nav>
     <h1>Калькулятор стоимости простоя транспорта и склада</h1>
     <p class="lead">Оцените прямые потери от сверхнормативного ожидания машин на погрузке/разгрузке в сутки, месяц и год.</p>
 
@@ -82,6 +97,9 @@
       <p><strong>Дневные потери:</strong> <code>Машины × Часы простоя × Ставка</code>. Месячные и годовые потери масштабируются на число рабочих дней.</p>
       <p>Годовая оценка равна месячной, умноженной на 12: она предполагает одинаковое число рабочих дней и одинаковые потери в каждом месяце. Учтены только введённые прямые расходы; косвенные потери и условия договора нужно проверить отдельно, избегая двойного счёта.</p>
       <p>Показанные суммы округляются до целых рублей. Расчёт выполняется в браузере: введённые значения не отправляются сайту.</p>
+      <h3>Пример: ожидание шести машин</h3>
+      <p>Шесть машин × 2,5 часа сверхнормативного ожидания × 2 500 ₽ за час = 37 500 ₽ в день. При 22 рабочих днях получится 825 000 ₽ в месяц, а при 12 одинаковых месяцах — 9 900 000 ₽ в год. Это учебная оценка, а не подтверждённое начисление по договору.</p>
+      <p>Выделите ожидание сверх согласованной нормы, сопоставьте ставку с условиями договора и периодом наблюдения. Не складывайте расходы повторно, если часть уже включена в ставку или штраф. Для работы с причинами задержек посмотрите <a href="scm-network-operations.html#dock-scheduling">разбор складских ворот и временных окон</a>.</p>
       <div class="cta">
         Нужен аудит складских окон и снижение простоев? <a href="/#contact">Связаться с Дмитрием Герасимовым →</a>
       </div>
