@@ -22,7 +22,6 @@ from webmaster_readonly import DOMAIN_PROPERTY
 
 OPERATION = 'gsc_inventory_encrypted'
 EXTRA_PAGES = (
-    'demurrage-calculator.html', 'rop-calculator.html',
     'scm-search-console.html', 'scm-search-console-privacy.html',
     'scm-search-console-terms.html',
 )
@@ -50,7 +49,7 @@ class InventoryError(Exception):
 
 
 def validate_urls():
-    """Accept only the project sitemap and five fixed, indexable omissions."""
+    """Accept only the project sitemap and three fixed, indexable omissions."""
     if (not isinstance(inspection.URLS, tuple) or
             URLS != tuple(inspection.URLS) + tuple(inspection.BASE + page for page in EXTRA_PAGES) or
             not 1 <= len(URLS) <= MAX_URLS or len(set(URLS)) != len(URLS)):

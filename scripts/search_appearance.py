@@ -47,6 +47,8 @@ CARDS = {
     'scm-knowledge.html': 'images/social/scm-news-network.jpg',
     'wiki.html': 'images/social/scm-news-knowledge.jpg',
     'calculators.html': 'images/social/scm-news-metrics.jpg',
+    'rop-calculator.html': 'images/social/scm-news-knowledge.jpg',
+    'demurrage-calculator.html': 'images/social/scm-news-knowledge.jpg',
     'kontur-360.html': 'images/social/kontur-360.png',
     'scm-review-questions.html': 'images/social/scm-news-knowledge.jpg',
 }

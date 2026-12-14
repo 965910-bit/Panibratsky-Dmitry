@@ -74,12 +74,14 @@ class InventoryTests(unittest.TestCase):
         self.key = x25519.X25519PrivateKey.generate()
         self.env = environment(self.key)
 
-    def test_exact_fixed_inventory_contains_sitemap_and_five_extra_pages(self):
+    def test_exact_fixed_inventory_contains_sitemap_and_three_extra_pages(self):
         self.assertEqual(inventory.validate_urls(), inventory.URLS)
-        self.assertEqual(len(inventory.URLS), len(inventory.inspection.URLS) + 5)
+        self.assertEqual(len(inventory.URLS), len(inventory.inspection.URLS) + 3)
         self.assertEqual(len(inventory.URLS), len(set(inventory.URLS)))
-        self.assertEqual(inventory.URLS[-5:], tuple(inventory.inspection.BASE + x for x in inventory.EXTRA_PAGES))
+        self.assertEqual(inventory.URLS[-3:], tuple(inventory.inspection.BASE + x for x in inventory.EXTRA_PAGES))
         self.assertIn('https://scm-news.ru/scm-search-console-privacy.html', inventory.URLS)
+        for name in ('rop-calculator.html', 'demurrage-calculator.html'):
+            self.assertIn(inventory.inspection.BASE + name, inventory.inspection.URLS)
         self.assertNotIn('https://scm-news.ru/scm-platform/meeting-protocol.htm', inventory.URLS)
 
     def test_context_requires_owner_protected_main_no_writes_and_valid_key(self):

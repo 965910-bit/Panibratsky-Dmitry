@@ -40,6 +40,8 @@ test('standalone calculators reject invalid entries and update without network w
         return route.continue();
       });
       await page.goto(base + '/rop-calculator.html');
+      assert.equal(await page.getByRole('heading', {name: 'Пример: спрос 25 единиц в день'}).isVisible(), true);
+      assert.equal(await page.locator('a[href="reorder-point-calculator.html"]').isVisible(), true);
       assert.equal(compact(await page.locator('#ss').innerText()), '27шт.');
       assert.equal(compact(await page.locator('#rop').innerText()), '202шт.');
       assert.equal(compact(await page.locator('#ltDemand').innerText()), '175шт.');
@@ -57,8 +59,11 @@ test('standalone calculators reject invalid entries and update without network w
       assert.match(await page.locator('#calc-error').innerText(), /слишком велик/);
       assert.equal(await page.locator('#rop').innerText(), '—');
       await page.goto(base + '/demurrage-calculator.html');
+      assert.equal(await page.getByRole('heading', {name: 'Пример: ожидание шести машин'}).isVisible(), true);
+      assert.equal(await page.locator('a[href="scm-network-operations.html#dock-scheduling"]').isVisible(), true);
       assert.equal(compact(await page.locator('#dayCost').innerText()), '37500₽');
       assert.equal(compact(await page.locator('#monthCost').innerText()), '825000₽');
+      assert.equal(compact(await page.locator('#yearCost').innerText()), '9900000₽');
       for (const value of ['0', '32', '1.5', '']) {
         await page.locator('#days').fill(value);
         assert.equal(await page.locator('#days').getAttribute('aria-invalid'), 'true');
@@ -85,6 +90,11 @@ test('standalone calculators reject invalid entries and update without network w
     assert.equal(await page.locator('noscript p').isVisible(), true);
     assert.equal(await page.locator('noscript p').innerText(), 'Для расчёта необходим JavaScript.');
     assert.equal(await page.locator('#rop').innerText(), '—');
+    assert.equal(await page.getByRole('heading', {name: 'Пример: спрос 25 единиц в день'}).isVisible(), true);
+    assert.match(await page.locator('body').innerText(), /202 единицы/);
+    await page.goto(base + '/demurrage-calculator.html');
+    assert.equal(await page.getByRole('heading', {name: 'Пример: ожидание шести машин'}).isVisible(), true);
+    assert.match(await page.locator('body').innerText(), /9 900 000 ₽/);
     await noJs.close();
   } finally {
     if (noJsBrowser) await noJsBrowser.close();
