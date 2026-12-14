@@ -11,9 +11,11 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 from check_publication_candidate import check as check_candidate
 from run_summary import report
+from validate_hh_publication import load_files as load_hh_files, validate as validate_hh
 
 APP_LOGIN = 'scm-news-publication-965910[bot]'
 PATHS = {
@@ -117,6 +119,11 @@ def main():
             raise ValueError('Invalid workflow identity')
         if os.environ.get('GITHUB_REF') != 'refs/heads/main' or not os.environ.get('GH_TOKEN'):
             raise ValueError('A main-branch run and app token are required')
+        if args.kind == 'hh':
+            # Defense in depth: validate the exact checkout and candidate again,
+            # even if a future workflow omits its pre-token validation step.
+            baseline, candidate = load_hh_files(Path.cwd(), base)
+            validate_hh(baseline, candidate)
         policy(repository)
         branch_info = api(f'repos/{repository}/branches/main')
         if branch_info['commit']['sha'] != base or not branch_info.get('protected'):

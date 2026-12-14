@@ -39,6 +39,11 @@ jobs:
     if: inputs.test_publication_app != true && inputs.test_monitor != true && inputs.test_live_data != true
     runs-on: ubuntu-latest
     steps:
+      - name: Reject a main-branch capture-only request
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.capture_to_branch == true
+        run: |
+          echo '::error::Capture is available only on a non-main branch; no collection was started.'
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: ${{ github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.capture_to_branch == true }}
@@ -54,6 +59,14 @@ jobs:
           HH_DIAGNOSTIC_ONLY: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.capture_to_branch == true) && '1' || '0' }}
           HH_APP_ACCESS_TOKEN: ${{ secrets.HH_APP_ACCESS_TOKEN }}
         run: python scripts/hh_analytics.py
+
+      # Bounds and append-only history are checked before a capture or app token.
+      # They do not establish source permissions or full-market coverage.
+      - name: Validate collected HH aggregates before retaining or proposing
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.capture_to_branch == true)
+        env:
+          HH_BASE_SHA: ${{ github.sha }}
+        run: python scripts/validate_hh_publication.py
         
       - name: Save verified capture to the dispatched branch
         if: github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.capture_to_branch == true
