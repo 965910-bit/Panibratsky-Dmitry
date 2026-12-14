@@ -24,7 +24,7 @@ from validate_hh_publication import load_files as load_hh_files, validate as val
 APP_LOGIN = 'scm-news-publication-965910[bot]'
 PATHS = {
     'hh': ['data/hh_warehouse.json', 'data/hh_transport.json', 'data/hh_history.json'],
-    'news': ['data/news.json', 'trends.html', 'sitemap.xml', 'rss.xml'],
+    'news': ['data/news.json', 'data/news-topic-history.json', 'trends.html', 'sitemap.xml', 'rss.xml'],
     'open-data': ['data/open-logistics.json', 'data/open-logistics-archives'],
 }
 TITLES = {'hh': 'Еженедельное обновление аналитики hh.ru', 'news': 'Автоматическое обновление новостей', 'open-data': 'Автоматическое обновление открытых данных'}
