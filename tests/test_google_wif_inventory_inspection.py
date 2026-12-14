@@ -33,6 +33,17 @@ def private_key(key):
                              serialization.NoEncryption())
 
 
+def captured_annotations(output):
+    result = []
+    prefix = '::notice title=' + inventory.ANNOTATION_TITLE
+    for line in output.splitlines():
+        if line.startswith(prefix):
+            title, separator, message = line.removeprefix('::notice title=').partition('::')
+            if separator:
+                result.append({'title': title, 'message': message})
+    return result
+
+
 def environment(key):
     return {
         'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_NAME': 'workflow_dispatch',
@@ -188,11 +199,26 @@ class InventoryTests(unittest.TestCase):
         report = inventory.inspect_inventory(TOKEN, verify=lambda _: 'siteOwner', call=call)
         self.assertEqual(len(report['unclassified_labels']), inventory.MAX_UNCLASSIFIED_LABELS)
         envelope = encrypted.encrypt_report(report, public_key(self.key), '123456')
-        annotation = encrypted.encode_annotation(envelope)
-        self.assertLessEqual(len(annotation), encrypted.MAX_ANNOTATION)
-        self.assertNotIn('scm-news.ru', annotation)
-        self.assertEqual(encrypted.decrypt_report(encrypted.decode_annotation(annotation), private_key(self.key), '123456'), report)
+        parts = inventory.annotation_parts(envelope)
+        self.assertGreater(len(parts), 1)
+        self.assertLessEqual(len(parts), 9)
+        self.assertTrue(all(0 < len(part) <= inventory.ANNOTATION_PART_SIZE < 4096 for _, part in parts))
+        self.assertNotIn('scm-news.ru', ''.join(part for _, part in parts))
+        annotations = [{'title': title, 'message': part} for title, part in reversed(parts)]
+        recovered = inventory.reassemble_annotations(annotations)
+        self.assertEqual(encrypted.decrypt_report(recovered, private_key(self.key), '123456'), report)
         self.assertEqual(next(inventory.expanded_rows(report))['fetch'], 'PAGE_FETCH_STATE_UNSPECIFIED')
+
+    def test_missing_duplicate_or_malformed_annotation_parts_fail_closed(self):
+        envelope = encrypted.encrypt_report({'data': 'x' * 6000}, public_key(self.key), '123456')
+        parts = [{'title': title, 'message': part} for title, part in inventory.annotation_parts(envelope)]
+        self.assertGreater(len(parts), 1)
+        invalid = [parts[:-1], parts + parts[:1], parts + [{'title': inventory.ANNOTATION_TITLE + '1/99', 'message': 'A'}],
+                   [dict(parts[0], message='::error::injection')] + parts[1:],
+                   [dict(parts[0], message='A' * 4096)] + parts[1:]]
+        for annotations in invalid:
+            with self.subTest(parts=len(annotations)), self.assertRaises(inventory.InventoryError):
+                inventory.reassemble_annotations(annotations)
 
     def test_main_outputs_only_ciphertext_and_removes_token(self):
         report = {'complete': True, 'rows': [['private-fixture-canary']]}
@@ -204,9 +230,10 @@ class InventoryTests(unittest.TestCase):
         self.assertNotIn(TOKEN, out.getvalue() + err.getvalue())
         self.assertNotIn('private-fixture-canary', out.getvalue() + err.getvalue())
         self.assertNotIn('GSC_WIF_ACCESS_TOKEN', self.env)
-        marker = '::notice title=GSC encrypted inventory::'
-        line = next(x.removeprefix(marker) for x in out.getvalue().splitlines() if x.startswith(marker))
-        self.assertEqual(encrypted.decrypt_report(encrypted.decode_annotation(line), private_key(self.key), '123456'), report)
+        annotations = captured_annotations(out.getvalue())
+        self.assertTrue(annotations)
+        envelope = inventory.reassemble_annotations(annotations)
+        self.assertEqual(encrypted.decrypt_report(envelope, private_key(self.key), '123456'), report)
         self.assertIn('telegram_writes=0', out.getvalue())
 
     def test_partial_result_is_encrypted_and_fails(self):
@@ -216,9 +243,10 @@ class InventoryTests(unittest.TestCase):
         with patch.object(inventory, 'inspect_inventory', return_value=report), redirect_stdout(output):
             self.assertEqual(inventory.main([], self.env), 1)
         self.assertNotIn('partial-secret', output.getvalue())
-        marker = '::notice title=GSC encrypted inventory::'
-        line = next(x.removeprefix(marker) for x in output.getvalue().splitlines() if x.startswith(marker))
-        self.assertEqual(encrypted.decrypt_report(encrypted.decode_annotation(line), private_key(self.key), '123456'), report)
+        annotations = captured_annotations(output.getvalue())
+        self.assertTrue(annotations)
+        envelope = inventory.reassemble_annotations(annotations)
+        self.assertEqual(encrypted.decrypt_report(envelope, private_key(self.key), '123456'), report)
 
     def test_config_check_never_authenticates_or_reads_google(self):
         with patch.object(inventory, 'inspect_inventory') as read, redirect_stdout(io.StringIO()):
@@ -254,6 +282,7 @@ class WorkflowSafetyTests(unittest.TestCase):
                      'github.event.sender.id == 243865161', "inputs.operation == 'gsc_inventory_encrypted'",
                      'inputs.apply == false', "inputs.event_name == ''", 'group: google-full-url-inspection',
                      'access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly',
+                     'access_token_lifetime: 420s', 'timeout-minutes: 8',
                      'recipient_public_key', 'scripts/google_wif_inventory_inspection.py',
                      'persist-credentials: false'):
             self.assertIn(text, job)
@@ -263,6 +292,7 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertNotIn('analytics.edit', job)
         self.assertNotIn('access_token_scopes: https://www.googleapis.com/auth/webmasters\n', job)
         self.assertLess(job.index('--check-config'), job.index('google-github-actions/auth@'))
+        self.assertLess(inventory.MAX_SECONDS + 15, 420)
 
 
 if __name__ == '__main__':
