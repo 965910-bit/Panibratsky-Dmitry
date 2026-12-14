@@ -146,7 +146,7 @@ class OpenLogisticsTests(unittest.TestCase):
                 self.assertTrue(archive.is_dir())
                 self.assertEqual(set(module.verify_archive(archive)), {'world_bank', 'eurostat'})
 
-    def test_workflow_scopes_writes_and_paused_news_remains_paused(self):
+    def test_workflow_scopes_writes_and_news_scope_stays_separate(self):
         workflow = (ROOT / '.github/workflows/open_logistics_data.yml').read_text()
         self.assertIn('python scripts/open_logistics_data.py --archive-dir', workflow)
         self.assertIn("github.event_name == 'workflow_dispatch' && inputs.persist_diagnostic == true", workflow)
@@ -154,7 +154,11 @@ class OpenLogisticsTests(unittest.TestCase):
         self.assertIn('git add data/open-logistics.json', workflow)
         self.assertIn("if: github.ref == 'refs/heads/main'", workflow)
         self.assertNotIn('telegram', workflow.lower())
-        self.assertIn('SOURCES = []', (ROOT / 'scripts/fetch_news.py').read_text())
+        # News collection is a separate contour; the owner re-enabled the two
+        # approved direct sources on 2026-12-15 (open-data must not touch them).
+        news_sources = (ROOT / 'scripts/fetch_news.py').read_text()
+        self.assertIn('https://logistics360.ru/feed/', news_sources)
+        self.assertIn('https://news.ati.su/sitemap.xml', news_sources)
 
 
 if __name__ == '__main__': unittest.main()

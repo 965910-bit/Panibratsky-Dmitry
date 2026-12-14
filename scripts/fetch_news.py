@@ -11,9 +11,26 @@ from news_utils import merge_news
 from news_categories import normalize_category
 from run_summary import report
 
-# Direct primary sources are paused pending clarification of access rights.
-# Keep the existing feed unchanged rather than treating a paused feed as fresh data.
-SOURCES = []
+# Direct primary sources, re-enabled by the site owner on 2026-12-15 after the
+# access-rights review. Both hosts are also on the Telegram review allowlist,
+# so fresh items can be drafted to the review bot; publication to the site
+# feed stays automatic, Telegram channel posts still need the owner's tap.
+SOURCES = [
+    {
+        "name": "Логистика 360",
+        "url": "https://logistics360.ru/feed/",
+        "cat": "logistics",
+        "lang": "ru",
+        "type": "rss"
+    },
+    {
+        "name": "АТИ (новости)",
+        "url": "https://news.ati.su/sitemap.xml",
+        "cat": "logistics",
+        "lang": "ru",
+        "type": "sitemap"
+    }
+]
 
 
 HEADERS = {
