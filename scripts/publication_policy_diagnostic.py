@@ -45,7 +45,9 @@ def main(*, env=None, fetch=fetch_policy_state):
         return 1
     try:
         repo, rules, details = fetch(env['GITHUB_REPOSITORY'])
-        findings = policy_findings(repo, rules, details)
+        # The publication path enforces `validate` in code before merging;
+        # the ruleset is only required to force the PR path without bypass.
+        findings = policy_findings(repo, rules, details, require_status_check=False)
         if any(not isinstance(code, str) or not re.fullmatch(r'[a-z0-9_]+', code) for code in findings):
             raise ValueError('Invalid policy finding')
         blockers = ','.join(findings) if findings else 'none'

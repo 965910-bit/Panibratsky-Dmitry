@@ -267,7 +267,7 @@ class PublisherGuardTests(unittest.TestCase):
         baseline, new = fixtures()
         order = []
         def validation(*args): order.append('validate')
-        def policy(*args):
+        def policy(*args, **kwargs):
             order.append('policy')
             raise ValueError('fixture denies publication')
         with patch.dict(os.environ, env, clear=True), \
@@ -313,11 +313,18 @@ class PublisherGuardTests(unittest.TestCase):
                 if '?state=open' in endpoint: return []
                 if endpoint == 'repos/owner/repo/pulls':
                     writes.append('fake_pr')
-                    return {'user': {'login': publisher.APP_LOGIN}, 'head': {'sha': git('rev-parse', 'HEAD')},
+                    return {'number': 7, 'user': {'login': publisher.APP_LOGIN}, 'head': {'sha': git('rev-parse', 'HEAD')},
                             'base': {'ref': 'main'}, 'node_id': 'fixture-node', 'html_url': 'https://example.invalid/pr'}
-                if endpoint == 'graphql':
-                    writes.append('fake_auto_merge')
-                    return {'data': {'enablePullRequestAutoMerge': {'pullRequest': {'autoMergeRequest': {'enabledAt': 'now'}}}}}
+                if '/check-runs' in endpoint:
+                    return {'check_runs': [{'id': 1, 'name': 'validate', 'app': {'id': 15368},
+                                            'head_sha': git('rev-parse', 'HEAD'),
+                                            'status': 'completed', 'conclusion': 'success'}]}
+                if endpoint == 'repos/owner/repo/pulls/7':
+                    return {'user': {'login': publisher.APP_LOGIN}, 'head': {'sha': git('rev-parse', 'HEAD')},
+                            'base': {'ref': 'main'}, 'state': 'open', 'merged_at': None}
+                if endpoint == 'repos/owner/repo/pulls/7/merge':
+                    writes.append('fake_merge')
+                    return {'merged': True, 'sha': 'f' * 40}
                 raise AssertionError(endpoint)
             real_command = publisher.command
             def fake_command(*args, **kwargs):
@@ -335,7 +342,7 @@ class PublisherGuardTests(unittest.TestCase):
                      patch.object(publisher, 'command', side_effect=fake_command), patch.object(publisher, 'report'), \
                      contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(publisher.main(), 0)
-                self.assertEqual(writes, ['fake_gh_auth', 'fake_git_push', 'fake_pr', 'fake_auto_merge'])
+                self.assertEqual(writes, ['fake_gh_auth', 'fake_git_push', 'fake_pr', 'fake_merge'])
                 files = set(git('diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').splitlines())
                 self.assertEqual(files, set(check.NAMES.values()) | {publisher.MARKER})
                 self.assertFalse(deployment.should_notify(git('rev-parse', 'HEAD'), repo=root))

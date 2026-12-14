@@ -30,6 +30,19 @@ class PublicationPRPolicyTests(unittest.TestCase):
         self.assertIn('no_qualifying_ruleset', findings)
         self.assertTrue(all(isinstance(code, str) and code.islower() for code in findings))
 
+    def test_publication_mode_enforces_validate_in_code_not_ruleset(self):
+        # The ruleset intentionally has no required status check; without the
+        # check rule the publication findings pass, but a bypass still blocks.
+        self.rules.pop(1)
+        self.assertEqual(policy_findings(self.repo, self.rules, self.details,
+                                         require_status_check=False), [])
+        validate_policy(self.repo, self.rules, self.details, require_status_check=False)
+        self.details[17]['bypass_count'] = 1
+        findings = policy_findings(self.repo, self.rules, self.details,
+                                   require_status_check=False)
+        self.assertIn('bypass_actor_present_or_unknown', findings)
+        self.assertNotIn('strict_validate_check_missing', findings)
+
     def test_findings_cover_repository_and_missing_ruleset_blockers(self):
         findings = policy_findings({'allow_auto_merge': False, 'default_branch': 'other'}, [], {})
         self.assertEqual(set(findings), {
@@ -62,6 +75,48 @@ class PublicationPRPolicyTests(unittest.TestCase):
                 if change == 'requires_review': self.rules[0]['parameters']['required_approving_review_count'] = 1
                 with self.assertRaises(ValueError):
                     validate_policy(self.repo, self.rules, self.details)
+
+
+class ValidateGateTests(unittest.TestCase):
+    def fake_call(self, runs):
+        return lambda endpoint: {'check_runs': runs}
+
+    def test_requires_github_actions_validate_for_exact_head(self):
+        import publication_pr as publisher
+        head = 'a' * 40
+        good = {'id': 3, 'name': 'validate', 'app': {'id': 15368}, 'head_sha': head,
+                'status': 'completed', 'conclusion': 'success'}
+        self.assertEqual(publisher.validate_check_state('o/r', head, call=self.fake_call([good])), 'success')
+        self.assertEqual(publisher.validate_check_state(
+            'o/r', head, call=self.fake_call([dict(good, conclusion='failure')])), 'failure')
+        self.assertEqual(publisher.validate_check_state(
+            'o/r', head, call=self.fake_call([dict(good, status='in_progress', conclusion=None)])), 'waiting')
+        self.assertEqual(publisher.validate_check_state(
+            'o/r', head, call=self.fake_call([dict(good, app={'id': 42})])), 'waiting')
+        self.assertEqual(publisher.validate_check_state(
+            'o/r', head, call=self.fake_call([dict(good, head_sha='b' * 40)])), 'waiting')
+        with self.assertRaises(ValueError):
+            publisher.validate_check_state('o/r', head, call=lambda endpoint: {})
+
+    def test_wait_polls_until_success_and_never_on_failure_or_timeout(self):
+        import publication_pr as publisher
+        head = 'a' * 40
+        sequence = iter(('waiting', 'success'))
+        sleeps = []
+        original = publisher.validate_check_state
+        try:
+            publisher.validate_check_state = lambda *a, **k: next(sequence)
+            publisher.wait_for_validate('o/r', head, sleep=sleeps.append, timeout=90, interval=30)
+        finally:
+            publisher.validate_check_state = original
+        self.assertEqual(sleeps, [30])
+        with self.assertRaises(ValueError):
+            publisher.wait_for_validate('o/r', head, call=self.fake_call([
+                {'id': 1, 'name': 'validate', 'app': {'id': 15368}, 'head_sha': head,
+                 'status': 'completed', 'conclusion': 'failure'}]), sleep=lambda s: None)
+        with self.assertRaises(ValueError):
+            publisher.wait_for_validate('o/r', head, call=self.fake_call([]),
+                                        sleep=lambda s: None, timeout=0)
 
 
 class FetchPolicyStateTests(unittest.TestCase):
@@ -171,12 +226,19 @@ class PublicationPRIntegrationTests(unittest.TestCase):
                 if '?state=open' in endpoint:
                     return []
                 if endpoint == 'repos/owner/repo/pulls':
-                    return {'user': {'login': publisher.APP_LOGIN}, 'head': {'sha': git('rev-parse', 'HEAD')},
+                    return {'number': 7, 'user': {'login': publisher.APP_LOGIN}, 'head': {'sha': git('rev-parse', 'HEAD')},
                             'base': {'ref': 'main'}, 'node_id': 'fixture-node', 'html_url': 'https://example.invalid/pr'}
+                if '/check-runs' in endpoint:
+                    return {'check_runs': [{'id': 1, 'name': 'validate', 'app': {'id': 15368},
+                                            'head_sha': git('rev-parse', 'HEAD'),
+                                            'status': 'completed', 'conclusion': 'success'}]}
+                if endpoint == 'repos/owner/repo/pulls/7':
+                    return {'user': {'login': publisher.APP_LOGIN}, 'head': {'sha': git('rev-parse', 'HEAD')},
+                            'base': {'ref': 'main'}, 'state': 'open', 'merged_at': None}
+                if endpoint == 'repos/owner/repo/pulls/7/merge':
+                    return {'merged': True, 'sha': 'f' * 40}
                 if endpoint == 'graphql' and any('bypassActors' in arg for arg in args):
                     return {'data': {'node': {'bypassActors': {'totalCount': 0}}}}
-                if endpoint == 'graphql':
-                    return {'data': {'enablePullRequestAutoMerge': {'pullRequest': {'autoMergeRequest': {'enabledAt': 'now'}}}}}
                 raise AssertionError(endpoint)
             real_command = publisher.command
             def fake_command(*args, **kwargs):

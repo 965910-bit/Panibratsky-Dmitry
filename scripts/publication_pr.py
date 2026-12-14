@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from check_publication_candidate import (MARKER, MARKER_LIMIT, check as check_candidate,
@@ -78,13 +79,16 @@ def api_list(endpoint, *, max_pages=20):
     raise ValueError('Paginated response exceeds the safe limit')
 
 
-def policy_findings(repo, rules, details):
+def policy_findings(repo, rules, details, *, require_status_check=True):
     """Return fixed blocker codes for the protected publication policy.
 
     An empty list means at least one ruleset applying to ``main`` is active,
-    cannot be bypassed by the calling app or any listed actor, requires a PR
-    without human approval, and requires strict ``validate`` from GitHub
-    Actions. The result contains no repository response data or credentials.
+    cannot be bypassed by the calling app or any listed actor, and requires a
+    PR without human approval. With ``require_status_check`` it must also
+    require strict ``validate`` from GitHub Actions; the publication path
+    instead enforces that check in code before merging, because the ruleset
+    intentionally has no required status check. The result contains no
+    repository response data or credentials.
     """
     findings = []
     if not isinstance(repo, dict):
@@ -148,7 +152,7 @@ def policy_findings(repo, rules, details):
                             and check.get('integration_id') == 15368 for check in checks)):
                 strict_validate = True
                 break
-        if not strict_validate:
+        if require_status_check and not strict_validate:
             blockers.append('strict_validate_check_missing')
 
         if blockers:
@@ -161,9 +165,9 @@ def policy_findings(repo, rules, details):
     return sorted(set(findings + candidate_blockers + ['no_qualifying_ruleset']))
 
 
-def validate_policy(repo, rules, details):
-    if policy_findings(repo, rules, details):
-        raise ValueError('Need an active no-bypass ruleset requiring PR and strict validate from GitHub Actions')
+def validate_policy(repo, rules, details, *, require_status_check=True):
+    if policy_findings(repo, rules, details, require_status_check=require_status_check):
+        raise ValueError('Need an active no-bypass ruleset requiring a pull request before merging')
 
 
 def fetch_policy_state(repository, *, call=None):
@@ -202,8 +206,50 @@ def fetch_policy_state(repository, *, call=None):
     return repo, rules, details
 
 
-def policy(repository):
-    validate_policy(*fetch_policy_state(repository))
+def policy(repository, *, require_status_check=True):
+    validate_policy(*fetch_policy_state(repository), require_status_check=require_status_check)
+
+
+def validate_check_state(repository, head, *, call=None):
+    """Classify the GitHub Actions ``validate`` check for one exact head SHA."""
+    if call is None:
+        call = api
+    data = call(f'repos/{repository}/commits/{head}/check-runs?per_page=100')
+    if not isinstance(data, dict) or not isinstance(data.get('check_runs'), list):
+        raise ValueError('Validate check status is unavailable')
+    candidates = []
+    for item in data['check_runs']:
+        if not isinstance(item, dict):
+            raise ValueError('Validate check status is unavailable')
+        app = item.get('app')
+        if (item.get('name') == 'validate' and isinstance(app, dict)
+                and app.get('id') == 15368 and item.get('head_sha') == head):
+            candidates.append(item)
+    if not candidates:
+        return 'waiting'
+    latest = max(candidates, key=lambda item: item['id'] if type(item.get('id')) is int else -1)
+    if latest.get('status') != 'completed':
+        return 'waiting'
+    return 'success' if latest.get('conclusion') == 'success' else 'failure'
+
+
+def wait_for_validate(repository, head, *, call=None, sleep=time.sleep, timeout=1800, interval=30):
+    """Wait until ``validate`` succeeds for the exact head; never merge early."""
+    if call is None:
+        call = api
+    if timeout < 0 or interval <= 0:
+        raise ValueError('Invalid validate wait configuration')
+    elapsed = 0
+    while True:
+        state = validate_check_state(repository, head, call=call)
+        if state == 'success':
+            return
+        if state == 'failure':
+            raise ValueError('Validate check did not succeed; PR left open')
+        if elapsed >= timeout:
+            raise ValueError('Timed out waiting for validate; PR left open')
+        sleep(interval)
+        elapsed += interval
 
 
 def main():
@@ -227,7 +273,7 @@ def main():
             # even if a future workflow omits its pre-token validation step.
             baseline, candidate = load_hh_files(Path.cwd(), base)
             validate_hh(baseline, candidate)
-        policy(repository)
+        policy(repository, require_status_check=False)
         branch_info = api(f'repos/{repository}/branches/main')
         if branch_info['commit']['sha'] != base or not branch_info.get('protected'):
             raise ValueError('Main advanced or is not protected; rerun from the new base')
@@ -263,21 +309,26 @@ def main():
                    '-f', 'title=' + TITLES[args.kind], '-f', 'head=' + branch,
                    '-f', 'base=main', '-f', 'body=Автоматическое обновление данных. Обязательная проверка выполняется до слияния.')
         if (pull.get('user', {}).get('login') != APP_LOGIN or pull.get('head', {}).get('sha') != head
-                or pull.get('base', {}).get('ref') != 'main'):
+                or pull.get('base', {}).get('ref') != 'main' or type(pull.get('number')) is not int):
             raise ValueError('Created PR identity or head mismatch; manual review required')
-        # Recheck policy before requesting auto-merge; GitHub enforces required checks.
-        policy(repository)
-        mutation = '''mutation($id: ID!, $head: GitObjectID!) {
-          enablePullRequestAutoMerge(input:{pullRequestId:$id, expectedHeadOid:$head, mergeMethod:MERGE}) {
-            pullRequest { number autoMergeRequest { enabledAt } }
-          }
-        }'''
-        response = api('graphql', '-f', 'query=' + mutation,
-                       '-f', 'id=' + pull['node_id'], '-f', 'head=' + head)
-        if response.get('errors') or not response.get('data', {}).get('enablePullRequestAutoMerge', {}).get('pullRequest', {}).get('autoMergeRequest'):
-            raise ValueError('Auto-merge was not enabled; manual review required')
-        report('⏳ Публикация: PR создан, автослияние запрошено; проверки, слияние и развёртывание ещё не подтверждены.')
-        print('Publication PR created; waiting for required GitHub checks:', pull['html_url'])
+        # The ruleset intentionally has no required status check, so this
+        # trusted main-branch publisher is the merge gate: it merges only
+        # after GitHub Actions' `validate` succeeds for the exact head SHA.
+        wait_for_validate(repository, head)
+        current = api(f'repos/{repository}/pulls/{pull["number"]}')
+        if (not isinstance(current, dict) or current.get('user', {}).get('login') != APP_LOGIN
+                or current.get('head', {}).get('sha') != head
+                or current.get('base', {}).get('ref') != 'main'
+                or current.get('state') != 'open' or current.get('merged_at')):
+            raise ValueError('Publication PR changed before merge; manual review required')
+        # Recheck the no-bypass PR policy immediately before merging.
+        policy(repository, require_status_check=False)
+        merged = api(f'repos/{repository}/pulls/{pull["number"]}/merge', '-X', 'PUT',
+                     '-f', 'sha=' + head, '-f', 'merge_method=merge')
+        if not isinstance(merged, dict) or merged.get('merged') is not True:
+            raise ValueError('Publication PR was not merged; manual review required')
+        report('✅ Публикация: PR слит после успешной проверки validate; развёртывание Pages ещё не подтверждено.')
+        print('Publication PR merged after validate:', pull['html_url'])
         return 0
     except (KeyError, ValueError, TypeError, AttributeError, UnicodeError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
         # Never print command stderr or credentials. Failure must remain visible.

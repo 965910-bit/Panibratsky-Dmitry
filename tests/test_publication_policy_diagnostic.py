@@ -57,7 +57,9 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertIn('policy_ready=false', err)
         self.assertIn('bypass_actor_present_or_unknown', err)
-        self.assertIn('strict_validate_check_missing', err)
+        # `validate` is enforced by the publisher before merging, not by the
+        # ruleset, so its absence from the ruleset is not a blocker here.
+        self.assertNotIn('strict_validate_check_missing', err)
         self.assertIn('writes=0', err)
         self.assertNotIn(TOKEN, out + err)
 
