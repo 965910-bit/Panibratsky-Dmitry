@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 HH = {'data/hh_warehouse.json', 'data/hh_transport.json', 'data/hh_history.json'}
-NEWS = {'data/news.json', 'data/news-topic-history.json', 'trends.html', 'sitemap.xml', 'rss.xml'}
+NEWS = {'data/news.json', 'data/news-topic-history.json', 'data/gov_news.json', 'data/ati_stats.json', 'trends.html', 'sitemap.xml', 'rss.xml'}
 ARCHIVE = re.compile(r'data/open-logistics-archives/[0-9a-f]{64}/(?:manifest|world_bank|eurostat)\.json\Z')
 MARKER = '.github/skip-indexing-for-this-deployment'
 MARKER_LIMIT = 1_000_000

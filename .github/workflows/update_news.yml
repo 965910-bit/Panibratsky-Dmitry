@@ -50,8 +50,15 @@ jobs:
       - name: Fetch news (approved RSS and sitemap sources)
         run: python scripts/fetch_news.py
 
-      # Government RSS and ATI statistics collectors are paused pending review.
-      # Historical data are retained; neither collector is invoked here.
+      # Optional contours, resumed by the owner on 2026-12-15. A failed or
+      # empty harvest keeps the previous file and stays visible in the run.
+      - name: Collect government news (optional)
+        run: python scripts/collect_gov_news.py
+        continue-on-error: true
+
+      - name: Collect ATI stats (optional)
+        run: python scripts/collect_ati_stats.py
+        continue-on-error: true
 
       - name: Generate sitemap
         run: python scripts/generate_sitemap.py
@@ -85,7 +92,7 @@ jobs:
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add data/news.json data/news-topic-history.json trends.html sitemap.xml rss.xml
+          git add data/news.json data/news-topic-history.json data/gov_news.json data/ati_stats.json trends.html sitemap.xml rss.xml
           if ! git diff --cached --quiet; then
             git commit -m "Обновление новостей, sitemap, RSS, метатегов"
             git push
@@ -151,6 +158,8 @@ jobs:
           path: |
             data/news.json
             data/news-topic-history.json
+            data/gov_news.json
+            data/ati_stats.json
             trends.html
             sitemap.xml
             rss.xml
