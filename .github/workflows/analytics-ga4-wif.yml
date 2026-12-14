@@ -418,9 +418,9 @@ jobs:
           MONITOR_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: python3 scripts/google_wif_monitors.py
 
-  # Owner-only, read-only inspection of four fixed URLs. The ephemeral recipient
-  # key is public; the owner keeps its private half outside the runner. Results
-  # exist on the runner and in the short-lived artifact only as ciphertext.
+  # Owner-only, read-only inspection of four fixed URLs. The recipient's public
+  # key is supplied at dispatch; its private half stays local. The public check
+  # annotation contains only authenticated ciphertext, never provider response text.
   gsc_priority_encrypted:
     if: >-
       github.event_name == 'workflow_dispatch' && github.run_attempt == 1 &&
@@ -468,21 +468,9 @@ jobs:
           create_credentials_file: false
           export_environment_variables: false
       - name: Read and encrypt the bounded inspection
-        id: capture
         env:
           GSC_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: python3 scripts/google_wif_priority_inspection.py
-      - name: Retain only the encrypted result briefly
-        if: ${{ always() && !cancelled() && steps.capture.outputs.ready == 'true' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: gsc-priority-encrypted-${{ github.run_id }}
-          path: ${{ runner.temp }}/gsc-priority-inspection.encrypted.json
-          retention-days: 1
-          if-no-files-found: error
-      - name: Remove runner copy
-        if: ${{ always() }}
-        run: rm -f "$RUNNER_TEMP/gsc-priority-inspection.encrypted.json"
 
   # Manual, read-only proof for the separate search-demand report. No data is
   # stored or delivered, and the existing weekly schedule is not switched.

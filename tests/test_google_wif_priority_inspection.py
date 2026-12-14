@@ -3,10 +3,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 import io
 import json
-import os
 from pathlib import Path
 import sys
-import tempfile
 import unittest
 from unittest.mock import Mock, patch
 import urllib.error
@@ -182,48 +180,44 @@ class PriorityInspectionTests(unittest.TestCase):
         with self.assertRaises(priority.InspectionError):
             priority.decrypt_report(malformed, raw_private(self.key), '123456')
 
-    def test_main_writes_only_encrypted_output_and_removes_token_from_env(self):
+    def test_main_emits_only_encrypted_output_and_removes_token_from_env(self):
         report = {'complete': True, 'rows': [{'data': 'sensitive-fixture-canary'}]}
-        with tempfile.TemporaryDirectory() as tmp:
-            output = Path(tmp) / 'output'
-            output.write_text('')
-            self.env.update(RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(output), GSC_WIF_ACCESS_TOKEN=TOKEN)
-            out, err = io.StringIO(), io.StringIO()
-            with patch.object(priority, 'inspect_priorities', return_value=report) as read, redirect_stdout(out), redirect_stderr(err):
-                self.assertEqual(priority.main([], self.env), 0)
-            read.assert_called_once_with(TOKEN)
-            self.assertNotIn('GSC_WIF_ACCESS_TOKEN', self.env)
-            raw = (Path(tmp) / priority.OUTPUT).read_text()
-            self.assertNotIn('sensitive-fixture-canary', raw + out.getvalue() + err.getvalue())
-            self.assertNotIn(TOKEN, raw + out.getvalue() + err.getvalue())
-            self.assertEqual((Path(tmp) / priority.OUTPUT).stat().st_mode & 0o777, 0o600)
-            self.assertEqual(priority.decrypt_report(json.loads(raw), raw_private(self.key), '123456'), report)
-            self.assertEqual(output.read_text(), 'ready=true\n')
+        self.env['GSC_WIF_ACCESS_TOKEN'] = TOKEN
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(priority, 'inspect_priorities', return_value=report) as read, redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(priority.main([], self.env), 0)
+        read.assert_called_once_with(TOKEN)
+        self.assertNotIn('GSC_WIF_ACCESS_TOKEN', self.env)
+        self.assertNotIn('sensitive-fixture-canary', out.getvalue() + err.getvalue())
+        self.assertNotIn(TOKEN, out.getvalue() + err.getvalue())
+        marker = '::notice title=GSC encrypted inspection::'
+        encrypted_lines = [line.removeprefix(marker) for line in out.getvalue().splitlines() if line.startswith(marker)]
+        self.assertEqual(len(encrypted_lines), 1)
+        self.assertRegex(encrypted_lines[0], r'^[A-Za-z0-9_-]+={0,2}$')
+        envelope = priority.decode_annotation(encrypted_lines[0])
+        self.assertEqual(priority.decrypt_report(envelope, raw_private(self.key), '123456'), report)
 
     def test_partial_report_is_encrypted_but_step_fails(self):
         report = {'complete': False, 'rows': [{'data': 'partial-canary'}]}
-        with tempfile.TemporaryDirectory() as tmp:
-            output = Path(tmp) / 'output'; output.write_text('')
-            self.env.update(RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(output), GSC_WIF_ACCESS_TOKEN=TOKEN)
-            with patch.object(priority, 'inspect_priorities', return_value=report), redirect_stdout(io.StringIO()):
-                self.assertEqual(priority.main([], self.env), 1)
-            encrypted = json.loads((Path(tmp) / priority.OUTPUT).read_text())
-            self.assertEqual(priority.decrypt_report(encrypted, raw_private(self.key), '123456'), report)
-            self.assertEqual(output.read_text(), 'ready=true\n')
+        self.env['GSC_WIF_ACCESS_TOKEN'] = TOKEN
+        out = io.StringIO()
+        with patch.object(priority, 'inspect_priorities', return_value=report), redirect_stdout(out):
+            self.assertEqual(priority.main([], self.env), 1)
+        self.assertNotIn('partial-canary', out.getvalue())
+        marker = '::notice title=GSC encrypted inspection::'
+        line = next(line.removeprefix(marker) for line in out.getvalue().splitlines() if line.startswith(marker))
+        self.assertEqual(priority.decrypt_report(priority.decode_annotation(line), raw_private(self.key), '123456'), report)
 
-    def test_existing_file_or_symlink_is_never_overwritten(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / priority.OUTPUT
-            target.write_text('preserve')
-            with self.assertRaises(FileExistsError):
-                priority._write_envelope(tmp, {'only': 'ciphertext'})
-            self.assertEqual(target.read_text(), 'preserve')
-            target.unlink()
-            other = Path(tmp) / 'other'; other.write_text('preserve too')
-            target.symlink_to(other)
-            with self.assertRaises(FileExistsError):
-                priority._write_envelope(tmp, {'only': 'ciphertext'})
-            self.assertEqual(other.read_text(), 'preserve too')
+    def test_annotation_is_bounded_and_cannot_contain_actions_commands(self):
+        envelope = priority.encrypt_report({'secret': 'fixture'}, raw_public(self.key), '123456')
+        encoded = priority.encode_annotation(envelope)
+        self.assertNotIn(':', encoded)
+        self.assertEqual(priority.decode_annotation(encoded), envelope)
+        for invalid in ('::error::injected', 'bad%', 'A' * (priority.MAX_ANNOTATION + 1)):
+            with self.subTest(invalid=invalid[:20]), self.assertRaises(priority.InspectionError):
+                priority.decode_annotation(invalid)
+        with self.assertRaises(priority.InspectionError):
+            priority.encrypt_report({'oversized': 'x' * priority.MAX_PLAINTEXT}, raw_public(self.key), '123456')
 
 
 class WorkflowSafetyTests(unittest.TestCase):
@@ -235,10 +229,11 @@ class WorkflowSafetyTests(unittest.TestCase):
                      'github.event.sender.id == 243865161', "inputs.operation == 'gsc_priority_encrypted'",
                      'inputs.apply == false', "inputs.event_name == ''", 'group: google-full-url-inspection',
                      'access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly',
-                     'recipient_public_key', 'retention-days: 1', 'steps.capture.outputs.ready',
-                     'if-no-files-found: error', 'persist-credentials: false'):
+                     'recipient_public_key', 'scripts/google_wif_priority_inspection.py',
+                     'persist-credentials: false'):
             self.assertIn(text, job)
         self.assertNotIn('TELEGRAM', job)
+        self.assertNotIn('upload-artifact', job)
         self.assertNotIn('issues: write', job)
         self.assertNotIn('analytics.edit', job)
         self.assertNotIn('access_token_scopes: https://www.googleapis.com/auth/webmasters\n', job)

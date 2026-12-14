@@ -3,13 +3,12 @@
 
 This is a bounded read of Google's indexed version, not a live test or an
 indexing request. The recipient is chosen by the repository owner at dispatch;
-only ciphertext is written to the runner, and no report is sent to Telegram.
+only ciphertext is emitted in a GitHub check annotation, and no report is sent to Telegram.
 """
 import base64
 from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import re
 import sys
 
@@ -25,8 +24,8 @@ PRIORITY_URLS = tuple(inspection.BASE + name for name in (
     'scm-network-operations.html', 'kontur-360.html',
 ))
 CONTEXT = b'SCM-News Search Console priority inspection v1'
-OUTPUT = 'gsc-priority-inspection.encrypted.json'
-MAX_PLAINTEXT = 65536
+MAX_PLAINTEXT = 16000
+MAX_ANNOTATION = 32000
 RUN_ID = re.compile(r'[1-9][0-9]{0,19}\Z')
 SHA = re.compile(r'[a-f0-9]{40}\Z')
 
@@ -150,6 +149,32 @@ def decrypt_report(envelope, private_key, expected_run_id):
     return json.loads(cleartext)
 
 
+def encode_annotation(envelope):
+    """Use a bounded URL-safe alphabet so ciphertext cannot inject Actions commands."""
+    encoded = base64.urlsafe_b64encode(
+        json.dumps(envelope, ensure_ascii=True, separators=(',', ':')).encode('ascii')).decode('ascii')
+    if len(encoded) > MAX_ANNOTATION:
+        raise InspectionError('report_too_large')
+    return encoded
+
+
+def decode_annotation(value):
+    """Recover the encrypted envelope from a GitHub check annotation, not its plaintext."""
+    if (not isinstance(value, str) or len(value) > MAX_ANNOTATION
+            or not re.fullmatch(r'[A-Za-z0-9_-]+={0,2}', value)):
+        raise InspectionError('invalid_envelope')
+    try:
+        raw = base64.b64decode(value, altchars=b'-_', validate=True)
+        if base64.urlsafe_b64encode(raw).decode('ascii') != value:
+            raise ValueError()
+        result = json.loads(raw.decode('ascii'))
+    except (ValueError, UnicodeError):
+        raise InspectionError('invalid_envelope') from None
+    if not isinstance(result, dict):
+        raise InspectionError('invalid_envelope')
+    return result
+
+
 def _last_crawl(value):
     if not isinstance(value, str) or len(value) > 64:
         return None
@@ -187,19 +212,6 @@ def inspect_priorities(token, *, verify=gsc.verify, call=inspection.request, now
             'complete': len(rows) == len(PRIORITY_URLS), 'error': error, 'rows': rows}
 
 
-def _write_envelope(directory, envelope):
-    root = Path(directory).resolve(strict=True)
-    if not root.is_dir():
-        raise InspectionError('invalid_output')
-    target = root / OUTPUT
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
-    fd = os.open(target, flags, 0o600)
-    with os.fdopen(fd, 'w', encoding='utf-8') as output:
-        json.dump(envelope, output, ensure_ascii=True, separators=(',', ':'))
-        output.write('\n')
-    return target
-
-
 def main(args=None, env=None):
     args = sys.argv[1:] if args is None else args
     environ = os.environ if env is None else env
@@ -213,9 +225,9 @@ def main(args=None, env=None):
             return 0
         report = inspect_priorities(token)
         envelope = encrypt_report(report, recipient, run_id)
-        _write_envelope(environ['RUNNER_TEMP'], envelope)
-        with open(environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
-            output.write('ready=true\n')
+        # Only authenticated ciphertext is public. The owner's private key never
+        # leaves their local machine, and provider response text is never logged.
+        print('::notice title=GSC encrypted inspection::' + encode_annotation(envelope))
         print('::notice title=GSC priority inspection::encrypted_result_ready; complete='
               + str(report['complete']).lower() + '; google_writes=0; indexing_requests=0; telegram_writes=0')
         return 0 if report['complete'] else 1
