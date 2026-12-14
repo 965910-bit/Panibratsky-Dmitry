@@ -31,7 +31,7 @@ class NewsPublishGitTests(unittest.TestCase):
             git(repo, 'config', 'user.email', 'test@example.invalid')
             git(repo, 'remote', 'add', 'origin', str(remote))
             (repo / 'data').mkdir()
-            for name in ['data/news.json', 'data/news-topic-history.json', 'trends.html', 'sitemap.xml', 'rss.xml', 'unrelated.txt']:
+            for name in ['data/news.json', 'data/news-topic-history.json', 'data/gov_news.json', 'data/ati_stats.json', 'trends.html', 'sitemap.xml', 'rss.xml', 'unrelated.txt']:
                 (repo / name).write_text('old\n')
             git(repo, 'add', '.')
             git(repo, 'commit', '-m', 'base')
