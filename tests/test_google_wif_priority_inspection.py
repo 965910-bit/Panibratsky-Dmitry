@@ -223,7 +223,7 @@ class PriorityInspectionTests(unittest.TestCase):
 class WorkflowSafetyTests(unittest.TestCase):
     def test_priority_job_is_owner_only_read_only_and_has_no_telegram(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text(encoding='utf-8')
-        job = workflow.split('\n  gsc_priority_encrypted:\n', 1)[1].split('\n  gsc_demand_preview:', 1)[0]
+        job = workflow.split('\n  gsc_priority_encrypted:\n', 1)[1].split('\n  gsc_inventory_encrypted:', 1)[0]
         for text in ("github.event_name == 'workflow_dispatch'", 'github.run_attempt == 1',
                      "github.ref == 'refs/heads/main'", "github.actor_id == '243865161'",
                      'github.event.sender.id == 243865161', "inputs.operation == 'gsc_priority_encrypted'",

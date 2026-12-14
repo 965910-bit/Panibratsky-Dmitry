@@ -90,7 +90,13 @@ class DeploymentNotificationPolicyTests(unittest.TestCase):
         google = (workflows / 'webmaster-after-pages.yml').read_text(encoding='utf-8')
         self.assertIn("steps.policy.outputs.notify == 'true'", google)
         queue = (workflows / 'recrawl-json-queue-auto.yml').read_text(encoding='utf-8')
+        self.assertIn("if: github.event_name == 'workflow_run'", queue)
+        self.assertIn('DEPLOYED_SHA: ${{ github.event.workflow_run.head_sha }}', queue)
+        self.assertIn('run: python scripts/deployment_notification_policy.py', queue)
+        self.assertIn("- name: Reconcile the durable queue and submit eligible pages\n"
+                      "        if: github.event_name != 'workflow_run' || steps.deployment_policy.outputs.notify == 'true'", queue)
         self.assertIn('python scripts/webmaster_d1_queue_live.py', queue)
+        self.assertLess(queue.index('id: deployment_policy'), queue.index('python scripts/webmaster_d1_queue_live.py'))
         import webmaster_d1_queue_live as durable
         self.assertIsNotNone(durable.MARKER)
         self.assertIn("if not marker:", inspect.getsource(durable.deployment_changes))
