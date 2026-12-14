@@ -28,11 +28,20 @@ def _items(path):
 
 
 def _date(item):
+    raw = str(item.get('pubDate') or '')
     try:
-        dt = parsedate_to_datetime(str(item.get('pubDate') or ''))
-        return dt.isoformat()[:10] if dt else ''
+        dt = parsedate_to_datetime(raw)
+        if dt:
+            return dt.isoformat()[:10]
     except (TypeError, ValueError):
-        return ''
+        pass
+    # Sitemap-collected pages carry ISO dates (or free text); RSS carries
+    # RFC 822. Accept an ISO date prefix, then the collection stamp.
+    for value in (raw, str(item.get('collected_at') or '')):
+        match = re.match(r'(\d{4}-\d{2}-\d{2})', value)
+        if match:
+            return match.group(1)
+    return ''
 
 
 _STOP = {'и', 'в', 'на', 'по', 'с', 'для', 'от', 'до', 'не', 'что', 'как', 'из', 'у', 'о', 'об', 'за', 'при', 'это'}
