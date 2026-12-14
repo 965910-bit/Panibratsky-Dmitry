@@ -21,6 +21,11 @@ on:
         type: boolean
         required: false
         default: false
+      test_live_data:
+        description: 'Compare the three published HH files with the completed Pages build (non-main, read-only)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -31,7 +36,7 @@ concurrency:
 
 jobs:
   collect-data:
-    if: inputs.test_publication_app != true && inputs.test_monitor != true
+    if: inputs.test_publication_app != true && inputs.test_monitor != true && inputs.test_live_data != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,7 +82,7 @@ jobs:
         run: python scripts/publication_pr.py --kind hh
 
   publication-diagnostic:
-    if: github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.test_publication_app == true && inputs.test_monitor != true
+    if: github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.test_publication_app == true && inputs.test_monitor != true && inputs.test_live_data != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -109,7 +114,7 @@ jobs:
           PY
 
   monitor-diagnostic:
-    if: github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.test_monitor == true
+    if: github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.test_monitor == true && inputs.test_live_data != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -124,3 +129,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/hh_publication_monitor.py
+
+  live-data-diagnostic:
+    if: github.event_name == 'workflow_dispatch' && inputs.test_live_data == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - name: Reject main or mixed diagnostic modes
+        if: github.ref == 'refs/heads/main' || inputs.test_monitor == true || inputs.test_publication_app == true || inputs.capture_to_branch == true
+        run: |
+          echo '::error::The live check requires a non-main branch and no other modes.'
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare published HH files with the completed Pages build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/live_hh_diagnostic.py
