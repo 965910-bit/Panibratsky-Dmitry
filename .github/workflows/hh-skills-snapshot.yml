@@ -46,6 +46,16 @@ jobs:
         env:
           HH_APP_ACCESS_TOKEN: ${{ secrets.HH_APP_ACCESS_TOKEN }}
         run: python scripts/hh_skills_snapshot.py
+      - name: Build skills-change report vs the previous snapshot
+        run: python scripts/hh_skills_diff.py research/hh_skills_snapshot.json hh_skills_snapshot.json "$RUNNER_TEMP/hh-skills-diff.txt" || true
+      - name: Send skills-change report to the private report chat
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: |
+          if [ -s "$RUNNER_TEMP/hh-skills-diff.txt" ]; then
+            python scripts/telegram_report.py "$RUNNER_TEMP/hh-skills-diff.txt" || true
+          fi
       - name: Publish the report to the run summary
         run: cat hh_skills_report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload snapshot and report
