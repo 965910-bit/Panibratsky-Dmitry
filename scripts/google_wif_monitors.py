@@ -6,7 +6,6 @@ Scheduled delivery is separately gated by the protected workflow, a repository
 variable, the exact schedule, and Cloud's OIDC condition. Google requests are
 read-only, including GA4 runReport and Search Console URL Inspection POSTs.
 """
-from collections import Counter
 import os
 import re
 import sys
@@ -40,7 +39,7 @@ SCHEDULES = {
     '17 6 * * *': 'ga4_privacy',
     '53 11 * * 1': 'ga4_report',
     '29 10 * * *': 'gsc_monitor',
-    '13 9 * * 2': 'gsc_inspection',
+    # Full GSC inspection is intentionally not scheduled: owner selected no_send.
 }
 MAX_INSPECTION_URLS = 100
 INSPECTION_MAX_SECONDS = 900
@@ -177,7 +176,7 @@ def _inspection_error_category(exc):
 
 
 def read_gsc_inspection(token, *, full, verify=gsc.verify, call=inspection.request, clock=time.monotonic):
-    """Inspect one fixed URL for a preview, or the bounded sitemap on schedule."""
+    """Inspect one fixed URL for a preview, or the bounded sitemap when called explicitly."""
     _token(token)
     if type(full) is not bool or verify(token) != 'siteOwner':
         raise MonitorError('identity_unconfirmed')
@@ -306,24 +305,6 @@ def gsc_monitor_schedule(token, *, read=read_gsc_sitemap, preflight=telegram_rep
     return 0
 
 
-def inspection_schedule(token, *, read=read_gsc_inspection, preflight=telegram_report.preflight_sensitive,
-                        send=telegram_report.send_sensitive_text):
-    bot, chat = preflight()
-    rows, total = read(token, full=True)
-    counts = Counter(row['coverage'] for row in rows)
-    summary = ', '.join(f'{key}: {value}' for key, value in sorted(counts.items())) or 'нет данных'
-    formatted = ['; '.join(f'{key}={value}' for key, value in row.items()) for row in rows]
-    text = (f'Google: проверка индексированной версии, не live-тест; проверено {len(rows)} из {total}.\n'
-            f'Состояния: {summary}. Непроверенные адреса неизвестны. Индексация не запрашивалась.\n'
-            + '\n'.join(formatted))
-    send(text, bot, chat)
-    if len(rows) != total:
-        print('::error title=GSC WIF inspection::partial_private_report; indexing_requests=0', file=sys.stderr)
-        return 1
-    print('::notice title=GSC WIF inspection::private_delivery_confirmed; indexing_requests=0')
-    return 0
-
-
 def main(argv=None, env=None):
     args = list(sys.argv[1:] if argv is None else argv)
     environ = os.environ if env is None else env
@@ -346,8 +327,7 @@ def main(argv=None, env=None):
             return report_schedule(token)
         if kind == 'gsc_monitor':
             return gsc_monitor_schedule(token)
-        if kind == 'gsc_inspection':
-            return inspection_schedule(token)
+        # No scheduled full-inspection delivery path: owner selected no_send.
         raise MonitorError('invalid_inputs')
     except Exception as exc:
         # Print only an allowlisted category, never raw provider responses,

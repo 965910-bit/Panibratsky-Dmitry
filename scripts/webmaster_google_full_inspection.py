@@ -86,7 +86,12 @@ def run(creds, *, identify=inspect, refresh=refresh_google, call=request):
 
 
 def main():
-    if (os.environ.get('GITHUB_EVENT_NAME') not in ('workflow_dispatch', 'schedule') or os.environ.get('GITHUB_REF') != 'refs/heads/main'
+    # The owner chose no_send for automatic full reports. A legacy scheduled
+    # event (including an already queued one using this revision) must never
+    # collect or send. A later manual report requires an explicit confirmation.
+    if (os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch'
+            or os.environ.get('SCM_FULL_GSC_REPORT_CONFIRMATION') != 'SEND_FULL_REPORT'
+            or os.environ.get('GITHUB_REF') != 'refs/heads/main'
             or os.environ.get('GITHUB_RUN_ATTEMPT') != '1' or os.environ.get('GITHUB_REPOSITORY_ID') != '1102759388'
             or os.environ.get('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED') != 'true'):
         print('Full inspection blocked.', file=sys.stderr)

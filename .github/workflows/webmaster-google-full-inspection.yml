@@ -1,8 +1,13 @@
 name: Google sitemap URL inspection
+# Owner selected no_send: no automatic full report in either Google backend.
+# A future manual delivery requires an explicit confirmation and private preflight.
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '13 9 * * 2'
+    inputs:
+      confirmation:
+        description: 'Type SEND_FULL_REPORT only when you explicitly want the full report delivered'
+        type: string
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -11,8 +16,8 @@ concurrency:
 jobs:
   inspect:
     if: >-
+      github.event_name == 'workflow_dispatch' && inputs.confirmation == 'SEND_FULL_REPORT' &&
       github.ref == 'refs/heads/main' && github.repository_id == '1102759388' &&
-      (github.event_name != 'schedule' || vars.SCM_WIF_SCHEDULES_ENABLED == '') &&
       (vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == '' || vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -25,6 +30,7 @@ jobs:
           python-version: '3.12'
       - name: Inspect sitemap URLs and send only to the approved private chat
         env:
+          SCM_FULL_GSC_REPORT_CONFIRMATION: ${{ inputs.confirmation }}
           SCM_PRIVATE_REPORTS_OWNER_CONFIRMED: ${{ vars.SCM_PRIVATE_REPORTS_OWNER_CONFIRMED || 'true' }}
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}

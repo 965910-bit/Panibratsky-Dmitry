@@ -71,7 +71,10 @@ class PrivateSearchReportTests(unittest.TestCase):
                                      (full_inspection, 'run',
                                       [{'url': full_inspection.URLS[0], 'coverage': 'fixture-private'}])):
             log = io.StringIO()
-            with self.subTest(module=module.__name__), mock.patch.dict(os.environ, self.env(), clear=True), \
+            # The legacy full report is never scheduled and needs explicit manual confirmation.
+            env = (dict(self.env('workflow_dispatch'), SCM_FULL_GSC_REPORT_CONFIRMATION='SEND_FULL_REPORT')
+                   if module is full_inspection else self.env())
+            with self.subTest(module=module.__name__), mock.patch.dict(os.environ, env, clear=True), \
                     mock.patch.object(module.telegram_report, 'preflight_sensitive', return_value=('bot', 'chat')), \
                     mock.patch.object(module, name, return_value=result), \
                     mock.patch.object(module.telegram_report, 'send_sensitive_text', return_value=1) as send, \

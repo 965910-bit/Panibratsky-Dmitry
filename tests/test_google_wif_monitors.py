@@ -428,14 +428,18 @@ class TestScheduledDelivery(unittest.TestCase):
             self.assertEqual(monitors.gsc_monitor_schedule(TOKEN, read=read, preflight=preflight, send=send), 0)
         self.assertEqual(order, ['preflight', 'read', 'send'])
 
-    def test_inspection_partial_is_reported_as_partial_and_never_retried(self):
-        row = {'url': 'https://scm-news.ru/', 'coverage': 'submitted_indexed'}
-        read = mock.Mock(return_value=([row], 2)); send = mock.Mock(); out = io.StringIO()
-        with contextlib.redirect_stderr(out):
-            status = monitors.inspection_schedule(TOKEN, read=read, preflight=lambda: ('bot', 'chat'), send=send)
-        self.assertEqual(status, 1); read.assert_called_once_with(TOKEN, full=True); send.assert_called_once()
-        self.assertIn('проверено 1 из 2', send.call_args.args[0])
-        self.assertIn('partial_private_report; indexing_requests=0', out.getvalue())
+    def test_old_full_inspection_schedule_is_rejected_before_any_read_or_send(self):
+        values = schedule_env()
+        values.update({'SCM_WIF_MONITOR': 'gsc_inspection',
+                       'SCM_WIF_SCHEDULE_CRON': '13 9 * * 2',
+                       'MONITOR_WIF_ACCESS_TOKEN': TOKEN})
+        with mock.patch.object(monitors, 'read_gsc_inspection') as read, \
+                mock.patch.object(monitors.telegram_report, 'send_sensitive_text') as send, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(monitors.main([], values), 1)
+        read.assert_not_called()
+        send.assert_not_called()
+        self.assertNotIn('MONITOR_WIF_ACCESS_TOKEN', values)
 
     def test_main_masks_errors_and_never_retries_a_delivery(self):
         values = schedule_env('53 11 * * 1')
@@ -494,11 +498,10 @@ class TestWorkflow(unittest.TestCase):
 
     def test_existing_scheduled_jobs_are_opt_in_scoped_and_run_preflight_first(self):
         workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text()
-        self.assertEqual(workflow.count('    - cron:'), 5)
+        self.assertEqual(workflow.count('    - cron:'), 4)
         entries = (('scheduled_ga4_privacy', '17 6 * * *', 'analytics.readonly'),
                    ('scheduled_ga4_report', '53 11 * * 1', 'analytics.readonly'),
-                   ('scheduled_gsc_monitor', '29 10 * * *', 'webmasters.readonly'),
-                   ('scheduled_gsc_inspection', '13 9 * * 2', 'webmasters.readonly'))
+                   ('scheduled_gsc_monitor', '29 10 * * *', 'webmasters.readonly'))
         for name, cron, scope in entries:
             job = self.job(workflow, name)
             with self.subTest(job=name):
@@ -522,13 +525,22 @@ class TestWorkflow(unittest.TestCase):
                     self.assertNotIn('issues: write', job)
                     self.assertIn('TELEGRAM_REPORT_BOT_TOKEN', job)
                     self.assertIn('SCM_PRIVATE_REPORTS_OWNER_CONFIRMED', job)
-        self.assertIn('access_token_lifetime: 1500s', self.job(workflow, 'scheduled_gsc_inspection'))
+        self.assertNotIn('scheduled_gsc_inspection:', workflow)
+        self.assertNotIn("- cron: '13 9 * * 2'", workflow)
+        self.assertNotIn('gsc_inspection', monitors.SCHEDULES.values())
+
+    def test_full_inspection_is_manual_only_and_requires_confirmation(self):
+        workflow = (ROOT / '.github/workflows/webmaster-google-full-inspection.yml').read_text()
+        self.assertIn('workflow_dispatch:', workflow)
+        self.assertNotIn('schedule:', workflow)
+        self.assertIn("inputs.confirmation == 'SEND_FULL_REPORT'", workflow)
+        self.assertIn('SCM_FULL_GSC_REPORT_CONFIRMATION: ${{ inputs.confirmation }}', workflow)
+        self.assertIn('group: google-full-url-inspection', workflow)
 
     def test_legacy_schedule_gate_is_complementary_and_manual_runs_remain_available(self):
         entries = (('analytics-ga4-form-privacy-monitor.yml', '17 6 * * *', 'analytics-ga4-configuration'),
                    ('analytics-ga4-reports-monitor.yml', '53 11 * * 1', 'analytics-ga4-reports-monitor'),
-                   ('webmaster-google-monitor.yml', '29 10 * * *', 'daily-google-webmaster-monitor'),
-                   ('webmaster-google-full-inspection.yml', '13 9 * * 2', 'google-full-url-inspection'))
+                   ('webmaster-google-monitor.yml', '29 10 * * *', 'daily-google-webmaster-monitor'))
         expected = "(github.event_name != 'schedule' || vars.SCM_WIF_SCHEDULES_ENABLED == '')"
         for filename, cron, group in entries:
             text = (ROOT / '.github/workflows' / filename).read_text()
