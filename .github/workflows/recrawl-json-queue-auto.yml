@@ -46,7 +46,17 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      # An opted-out deployment must not drain an older pending queue or send
+      # its private receipt merely because Pages finished. Independent schedules
+      # and explicit manual queue runs keep their existing behavior.
+      - name: Honor deployment notification policy
+        id: deployment_policy
+        if: github.event_name == 'workflow_run'
+        env:
+          DEPLOYED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python scripts/deployment_notification_policy.py
       - name: Reconcile the durable queue and submit eligible pages
+        if: github.event_name != 'workflow_run' || steps.deployment_policy.outputs.notify == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           QUEUE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'run' }}
