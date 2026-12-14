@@ -1,0 +1,29 @@
+name: Morning brief
+
+on:
+  schedule:
+    # Daily 08:00 Moscow (05:00 UTC): news + hh market + contour state.
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  brief:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Build the unified morning brief
+        run: python scripts/morning_brief.py "$RUNNER_TEMP/morning-brief.txt"
+      - name: Send the morning brief to the private report chat
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: python scripts/telegram_report.py "$RUNNER_TEMP/morning-brief.txt"
