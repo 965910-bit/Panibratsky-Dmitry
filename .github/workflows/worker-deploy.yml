@@ -22,4 +22,11 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: 'false'
-        run: npx --yes wrangler@4.173.1 deploy --config worker/wrangler.toml
+        run: |
+          set -o pipefail
+          npx --yes wrangler@4.173.1 deploy --config worker/wrangler.toml 2>&1 | tee "$RUNNER_TEMP/wrangler.log"
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=PV counter deploy::$(tail -c 600 "$RUNNER_TEMP/wrangler.log" | tr '\n' ' ')"
+          fi
+          exit "$code"
