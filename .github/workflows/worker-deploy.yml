@@ -31,3 +31,16 @@ jobs:
             echo "::error title=PV counter deploy::$(tail -c 600 "$RUNNER_TEMP/wrangler.log" | tr '\n' ' ')"
           fi
           exit "$code"
+      - name: Verify the live stats endpoint
+        run: |
+          set +e
+          for i in 1 2 3 4 5 6; do
+            out=$(curl -sS --max-time 10 https://scm-news.ru/api/pv/stats 2>/dev/null)
+            if echo "$out" | grep -q '"ok":true'; then
+              echo "::notice title=PV counter::live_stats_ok; $(echo "$out" | head -c 200)"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error title=PV counter::stats_endpoint_not_live; $(echo "$out" | head -c 200)"
+          exit 1
