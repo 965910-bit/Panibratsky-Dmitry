@@ -48,6 +48,16 @@ class TotalsTests(unittest.TestCase):
         t7 = cm.totals(series, 7)
         self.assertEqual(t7, {'sessions': 7, 'views': 14, 'users': 7, 'days': 7})
 
+    def test_sparse_series_uses_calendar_window_not_last_rows(self):
+        # GA4 не отдаёт дни без трафика: без календарного окна «7 дней»
+        # захватило бы и06.12, хотя окно —09–14.12.
+        series = [{'date': '2026-12-06', 'sessions': 2, 'views': 3, 'users': 1},
+                  {'date': '2026-12-13', 'sessions': 2, 'views': 2, 'users': 2}]
+        t7 = cm.totals(series, 7, end='2026-12-14')
+        self.assertEqual(t7, {'sessions': 2, 'views': 2, 'users': 2, 'days': 1})
+        t14 = cm.totals(series, 14, end='2026-12-14')
+        self.assertEqual(t14, {'sessions': 4, 'views': 5, 'users': 3, 'days': 2})
+
 
 class NoticeTests(unittest.TestCase):
     def test_notice_contains_totals_and_series(self):
