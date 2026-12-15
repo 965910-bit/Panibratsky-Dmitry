@@ -49,7 +49,11 @@ def api(token, path, method='GET', body=None, *, opener=None):
     except ValueError:
         raise PvError('invalid_response') from None
     if not isinstance(data, dict) or data.get('success') is not True:
-        raise PvError('provider_rejected')
+        errors = data.get('errors') if isinstance(data, dict) else None
+        detail = ''
+        if isinstance(errors, list) and errors and isinstance(errors[0], dict):
+            detail = ':' + str(errors[0].get('code', '')) + ':' + str(errors[0].get('message', ''))[:80]
+        raise PvError('provider_rejected' + detail)
     return data.get('result')
 
 
@@ -124,18 +128,21 @@ def main(argv=None, env=None):
         print('::error title=PV counter::missing_account_or_token; nothing_written',
               file=sys.stderr)
         return 1
+    step = 'zone'
     try:
         zone = ensure_zone(token)
+        step = 'database'
         uuid, db_state = ensure_db(account, token)
+        step = 'schema'
         apply_schema(account, uuid, token)
+        step = 'config'
         config_state = patch_config(uuid)
     except PvError as error:
         hint = {
             'zone_not_active': 'add scm-news.ru to Cloudflare and change the NS records first',
             'provider_unreachable': 'Cloudflare API unreachable from the runner',
-            'provider_rejected': 'token lacks Zone:Read / D1:Edit permissions',
         }.get(str(error), 'bounded provisioning step failed')
-        print(f'::error title=PV counter::status={error}; hint={hint}; ga4_writes=0',
+        print(f'::error title=PV counter::step={step}; status={error}; hint={hint}; ga4_writes=0',
               file=sys.stderr)
         return 1
     print(f'::notice title=PV counter::zone={zone}; db={db_state}; {config_state}; '
