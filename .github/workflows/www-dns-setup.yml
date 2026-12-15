@@ -1,0 +1,34 @@
+name: www-dns-setup
+# One-off utility: ensure the www CNAME for GitHub Pages exists in Cloudflare.
+# Uses the same legacy global-key credentials as the PV counter deploy.
+on: workflow_dispatch
+
+jobs:
+  add-www:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ensure www.scm-news.ru CNAME ->965910-bit.github.io
+        env:
+          CF_EMAIL: ${{ secrets.CLOUDFLARE_API_EMAIL }}
+          CF_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
+          CF_ZONE: "00664f64547302d80653a6505dfddda6"
+        run: |
+          set -euo pipefail
+          auth=(-H "X-Auth-Email: ${CF_EMAIL}" -H "X-Auth-Key: ${CF_KEY}")
+          # Idempotent: drop any existing www records first.
+          ids=$(curl -sS "${auth[@]}" \
+            "https://api.cloudflare.com/client/v4/zones/${CF_ZONE}/dns_records?name=www.scm-news.ru" \
+            | python3 -c "import sys,json; [print(r['id']) for r in json.load(sys.stdin).get('result') or []]")
+          for id in ${ids}; do
+            curl -sS -X DELETE "${auth[@]}" \
+              "https://api.cloudflare.com/client/v4/zones/${CF_ZONE}/dns_records/${id}" >/dev/null
+          done
+          out=$(curl -sS -X POST "${auth[@]}" -H "Content-Type: application/json" \
+            -d '{"type":"CNAME","name":"www","content":"965910-bit.github.io","proxied":true,"ttl":1}' \
+            "https://api.cloudflare.com/client/v4/zones/${CF_ZONE}/dns_records")
+          echo "$out" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('success'), d; print('www CNAME created, id=', d['result']['id'])"
+          # Show the resulting answer for the record.
+          curl -sS "${auth[@]}" \
+            "https://api.cloudflare.com/client/v4/zones/${CF_ZONE}/dns_records?name=www.scm-news.ru" \
+            | python3 -c "import sys,json; [print(r['type'], r['name'], '->', r['content'], 'proxied=', r['proxied']) for r in json.load(sys.stdin).get('result') or []]"
