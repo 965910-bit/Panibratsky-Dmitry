@@ -18,7 +18,7 @@ class ProvisionTests(unittest.TestCase):
         def fake_call(token, path, method='GET', body=None):
             calls.append((method, path, body))
             if path.startswith('/zones'):
-                return [{'id': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+                return [{'id': 'a' * 32,
                          'name': 'scm-news.ru', 'status': 'active'}]
             if path.endswith('/d1/database') and method == 'GET':
                 return []
@@ -28,7 +28,7 @@ class ProvisionTests(unittest.TestCase):
                 return [{'success': True}]
             raise AssertionError(path)
 
-        self.assertEqual(pv.ensure_zone('t', call=fake_call), 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
+        self.assertEqual(pv.ensure_zone('t', call=fake_call), 'a' * 32)
         uuid, state = pv.ensure_db('a' * 32, 't', call=fake_call)
         self.assertEqual(state, 'created')
         self.assertEqual(pv.apply_schema('a' * 32, uuid, 't', call=fake_call), 'schema_ok')

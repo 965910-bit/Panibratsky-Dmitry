@@ -65,7 +65,7 @@ def ensure_zone(token, *, call=api):
     zone = result[0]
     if not isinstance(zone, dict) or zone.get('name') != ZONE or zone.get('status') != 'active':
         raise PvError('zone_not_active')
-    if not isinstance(zone.get('id'), str) or not UUID_RE.fullmatch(zone['id']):
+    if not isinstance(zone.get('id'), str) or not ACCOUNT_RE.fullmatch(zone['id']):
         raise PvError('invalid_response')
     return zone['id']
 
