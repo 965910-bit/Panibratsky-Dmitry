@@ -1,0 +1,50 @@
+name: Send XLSX report to Telegram
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Send the unified task list to the private reports chat
+        env:
+          TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import secrets
+          import sys
+
+          sys.path.insert(0, 'scripts')
+          import telegram_report as tr
+
+          path = pathlib.Path('ЕДИНЫЙ-СПИСОК-ЗАДАЧ-2026-12-15.xlsx')
+          content = path.read_bytes()
+          if not content.startswith(b'PK'):
+              raise SystemExit('файл не похож на xlsx')
+          filename = path.name
+          token, chat = tr.credentials()
+          tr.verify_private(token, chat)
+          boundary = 'scm-' + secrets.token_hex(24)
+          marker = boundary.encode('ascii')
+          if marker in content:
+              raise SystemExit('не удалось подготовить документ')
+          body = (
+              b'--' + marker + b'\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n'
+              + chat.encode('ascii') + b'\r\n--' + marker
+              + b'\r\nContent-Disposition: form-data; name="document"; filename="'
+              + filename.encode('utf-8') + b'"\r\n'
+              + b'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n'
+              + content + b'\r\n--' + marker + b'--'
+          )
+          result = tr._request('sendDocument', token, body, None, multipart_boundary=boundary)
+          tr._confirm_message(result, chat)
+          print('document delivered to the private reports chat')
+          PY
