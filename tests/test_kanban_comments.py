@@ -36,17 +36,30 @@ class SupabaseSchemaTests(unittest.TestCase):
 
 
 class StoreAndWidgetTests(unittest.TestCase):
-    def test_config_placeholder_is_empty(self):
+    def test_config_ships_only_public_anon_credentials(self):
+        import base64
+        import json
+        import re
         config = (ROOT / 'js' / 'scm-supabase-config.js').read_text(encoding='utf-8')
-        self.assertIn("url: ''", config)
-        self.assertIn("anonKey: ''", config)
-        self.assertNotIn('.supabase.co', config)
+        self.assertIn("url: 'https://", config)
+        self.assertIn('.supabase.co', config)
         self.assertNotIn('service_role', config)
+        self.assertNotIn('sb_secret', config)
+        self.assertNotIn('sb_publishable', config)  # legacy anon JWT is used
+        token = re.search(r'eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+', config)
+        self.assertIsNotNone(token, 'anon JWT missing')
+        payload = token.group(0).split('.')[1]
+        payload += '=' * (-len(payload) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(payload))
+        self.assertEqual(claims.get('role'), 'anon')
+        # the JWT ref must match the configured project URL
+        self.assertIn(claims.get('ref'), config)
 
     def test_store_has_local_fallback_and_owner_auth(self):
         store = (ROOT / 'js' / 'scm-store.js').read_text(encoding='utf-8')
         self.assertIn('localStorage', store)
         self.assertIn('grant_type=password', store)
+        self.assertIn('/auth/v1/signup', store)
         self.assertIn('grant_type=refresh_token', store)
         self.assertIn("'pending'", store)
         self.assertNotIn('service_role', store)
@@ -89,6 +102,7 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('id="moderationList"', page)
         self.assertIn('js/scm-store.js', page)
         self.assertIn('js/cabinet-community.js', page)
+        self.assertIn('Создать доступ', (ROOT / 'js' / 'cabinet-community.js').read_text(encoding='utf-8'))
 
     def test_decision_count_everywhere_keeps_no_page_exclusions(self):
         # Решение: счётчик работает на всех страницах — исключений нет.
