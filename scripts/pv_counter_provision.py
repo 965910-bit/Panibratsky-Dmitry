@@ -15,6 +15,7 @@ import urllib.request
 
 NAME = 'scm-pv'
 ZONE = 'scm-news.ru'
+ROUTE = 'scm-news.ru/*'
 PLACEHOLDER = 'REPLACE-WITH-D1-UUID'
 CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'worker', 'wrangler.toml')
 SCHEMA = ('CREATE TABLE IF NOT EXISTS pv_daily ('
@@ -99,6 +100,30 @@ def apply_schema(account, uuid, token, *, call=api):
     return 'schema_ok'
 
 
+def ensure_route(zone, token, *, call=api):
+    """Attach scm-news.ru/* to the script via the ZONE-level routes API.
+
+    Wrangler's account-level /workers/scripts/{name}/routes endpoint needs a
+    broader grant than Zone/Workers Routes/Edit, so the route is attached
+    here after the script upload instead.
+    """
+    if not isinstance(zone, str) or not ACCOUNT_RE.fullmatch(zone):
+        raise PvError('invalid_configuration')
+    result = call(token, '/zones/' + zone + '/workers/routes')
+    if not isinstance(result, list):
+        raise PvError('invalid_response')
+    for entry in result:
+        if isinstance(entry, dict) and entry.get('pattern') == ROUTE:
+            if entry.get('script') == NAME:
+                return 'route_exists'
+            raise PvError('route_taken')
+    created = call(token, '/zones/' + zone + '/workers/routes', 'POST',
+                   {'pattern': ROUTE, 'script': NAME})
+    if not isinstance(created, dict) or created.get('pattern') != ROUTE:
+        raise PvError('provider_rejected')
+    return 'route_created'
+
+
 def patch_config(uuid, path=CONFIG):
     if not isinstance(uuid, str) or not UUID_RE.fullmatch(uuid):
         raise PvError('invalid_configuration')
@@ -119,8 +144,8 @@ def patch_config(uuid, path=CONFIG):
 def main(argv=None, env=None):
     argv = sys.argv[1:] if argv is None else argv
     env = os.environ if env is None else env
-    if argv:
-        print('usage: pv_counter_provision.py', file=sys.stderr)
+    if argv not in ([], ['--attach-route']):
+        print('usage: pv_counter_provision.py [--attach-route]', file=sys.stderr)
         return 1
     account = env.get('CLOUDFLARE_ACCOUNT_ID', '')
     token = env.get('CLOUDFLARE_API_TOKEN', '')
@@ -131,6 +156,11 @@ def main(argv=None, env=None):
     step = 'zone'
     try:
         zone = ensure_zone(token)
+        if argv == ['--attach-route']:
+            step = 'route'
+            route_state = ensure_route(zone, token)
+            print(f'::notice title=PV counter::zone={zone}; {route_state}')
+            return 0
         step = 'database'
         uuid, db_state = ensure_db(account, token)
         step = 'schema'
