@@ -1,4 +1,6 @@
 """Свой счётчик посещаемости: провижининг, worker, beacon, деплой-workflow."""
+import contextlib
+import io
 import pathlib
 import re
 import sys
@@ -62,6 +64,24 @@ class ProvisionTests(unittest.TestCase):
             # Re-run keeps the already written id.
             self.assertEqual(pv.patch_config(uuid, path=str(config)), 'config_patched')
 
+    def test_main_accepts_legacy_global_key(self):
+        original_api, original_legacy = pv.api, pv._LEGACY
+        def blocked(*_args, **_kwargs):
+            raise pv.PvError('provider_unreachable')
+        pv.api = blocked
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()) as stderr:
+                code = pv.main([], {'CLOUDFLARE_ACCOUNT_ID': 'a' * 32,
+                                    'CLOUDFLARE_API_EMAIL': 'x@y.ru',
+                                    'CLOUDFLARE_API_KEY': 'global-key'})
+        finally:
+            pv.api, pv._LEGACY = original_api, original_legacy
+        # не missing_account_or_token: легаси-ключ принят, упали уже в zone-шаге
+        self.assertEqual(code, 1)
+        self.assertIn('provider_unreachable', stderr.getvalue())
+        self.assertNotIn('missing_account', stderr.getvalue())
+
     def test_main_requires_credentials(self):
         self.assertEqual(pv.main([], {'CLOUDFLARE_ACCOUNT_ID': '', 'CLOUDFLARE_API_TOKEN': ''}), 1)
 
@@ -90,8 +110,11 @@ class WorkerFileTests(unittest.TestCase):
         self.assertIn("html.replace('</head>', '<script src=\"/api/pv.js\" defer></script></head>')",
                       self.worker)
 
-    def test_wrangler_config_is_routed_and_d1_bound(self):
-        self.assertIn('pattern = "scm-news.ru/*"', self.config)
+    def test_wrangler_config_is_d1_bound_route_free(self):
+        # Маршрут вешает provision --attach-route под global key: оба
+        # routes-endpoint wrangler дают403 для токена.
+        self.assertNotIn('routes =', self.config)
+        self.assertIn(pv.ROUTE, (ROOT / 'scripts' / 'pv_counter_provision.py').read_text(encoding='utf-8'))
         self.assertIn('database_name = "scm-pv"', self.config)
         self.assertIn(pv.PLACEHOLDER, self.config)
         self.assertIn(pv.ROUTE, (ROOT / 'scripts' / 'pv_counter_provision.py').read_text(encoding='utf-8'))
@@ -120,7 +143,7 @@ class WorkflowTests(unittest.TestCase):
         workflow = (ROOT / '.github' / 'workflows' / 'worker-deploy.yml').read_text(encoding='utf-8')
         for required in ('secrets.CLOUDFLARE_API_TOKEN', 'secrets.CLOUDFLARE_ACCOUNT_ID',
                          'wrangler@4.173.1', 'scripts/pv_counter_provision.py',
-                         'WRANGLER_SEND_METRICS',
+                         'WRANGLER_SEND_METRICS', '--attach-route',
                          'api/pv/stats'):
             self.assertIn(required, workflow, required)
         uses = re.findall(r'uses:\s*(\S+)', workflow)
