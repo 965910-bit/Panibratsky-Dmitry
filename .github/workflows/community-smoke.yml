@@ -50,10 +50,20 @@ jobs:
           kb=$(curl -sS "${URL}/rest/v1/kanban_cards?select=id" "${auth[@]}")
           echo "::notice title=smoke::anon_kanban=$kb"
           { test "$kb" = "[]"; } || { echo "::error title=smoke::anon_kanban=$kb (expect empty)"; fail=1; }
-          #5 the counter stats endpoint answers
-          st=$(curl -sS --max-time 15 https://scm-news.ru/api/pv/stats)
-          echo "::notice title=smoke::stats=$(echo "$st" | head -c 120)"
-          echo "$st" | grep -q '"ok":true' || { echo "::error title=smoke::stats_not_ok"; fail=1; }
+          #5 the counter stats endpoint answers (retry: Cloudflare sometimes
+          #    serves a bot-challenge page to datacenter curl clients)
+          stats_ok=0
+          for i in123; do
+            code5=$(curl -sS -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" \
+              --max-time 15 -o /tmp/stats -w '%{http_code}' https://scm-news.ru/api/pv/stats || echo000)
+            head=$(head -c 100 /tmp/stats 2>/dev/null || true)
+            echo "::notice title=smoke::stats_try${i}=$code5 body=$(echo "$head" | tr -d '\n')"
+            if echo "$head" | grep -q '"ok":true'; then stats_ok=1; break; fi
+            sleep5
+          done
+          if [ "$stats_ok" -ne1 ]; then
+            echo "::error title=smoke::stats_not_ok after3 tries"; fail=1
+          fi
           if [ "$fail" -eq 0 ]; then
             echo "::notice title=community-smoke::all checks passed"
           fi
