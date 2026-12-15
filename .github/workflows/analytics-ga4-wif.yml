@@ -377,6 +377,11 @@ jobs:
         env:
           MONITOR_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: python3 scripts/google_wif_monitors.py
+      - name: Collect cabinet visits and views metrics
+        if: inputs.operation == 'ga4_report_preview'
+        env:
+          MONITOR_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: python3 scripts/cabinet_metrics.py
 
   gsc_monitor_preview:
     if: >-
@@ -740,6 +745,12 @@ jobs:
           MONITOR_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           MONITOR_GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/google_wif_monitors.py
+      - name: Collect cabinet visits and views metrics
+        if: ${{ always() && !cancelled() && steps.guard.outcome == 'success' && steps.auth.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          MONITOR_WIF_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: python3 scripts/cabinet_metrics.py
 
   scheduled_ga4_report:
     if: >-
