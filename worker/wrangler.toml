@@ -7,7 +7,9 @@ workers_dev = false
 
 # The zone must be active in this Cloudflare account (NS moved from Reg.ru);
 # scripts/pv_counter_provision.py refuses to deploy before that.
-routes = [{ pattern = "scm-news.ru/*", zone_name = "scm-news.ru" }]
+# The route itself is attached by pv_counter_provision.py --attach-route via
+# the ZONE-level API after upload (wrangler's account-level routes endpoint
+# needs a broader token grant than Zone/Workers Routes/Edit).
 
 [[d1_databases]]
 binding = "DB"

@@ -90,11 +90,31 @@ class WorkerFileTests(unittest.TestCase):
         self.assertIn("html.replace('</head>', '<script src=\"/api/pv.js\" defer></script></head>')",
                       self.worker)
 
-    def test_wrangler_config_is_routed_and_d1_bound(self):
-        self.assertIn('pattern = "scm-news.ru/*"', self.config)
+    def test_wrangler_config_is_d1_bound_and_route_is_zone_attached(self):
+        # Маршрут не в конфиге wrangler (account-level endpoint требует
+        # более широкого гранта) — его вешает provision через зональный API.
+        self.assertNotIn('routes =', self.config)
         self.assertIn('database_name = "scm-pv"', self.config)
         self.assertIn(pv.PLACEHOLDER, self.config)
-        self.assertIn(pv.PLACEHOLDER, (ROOT / 'scripts' / 'pv_counter_provision.py').read_text(encoding='utf-8'))
+        self.assertIn(pv.ROUTE, (ROOT / 'scripts' / 'pv_counter_provision.py').read_text(encoding='utf-8'))
+        self.assertEqual(pv.ROUTE, 'scm-news.ru/*')
+
+    def test_route_attach_flow(self):
+        calls = []
+        def fake_call(token, path, method='GET', body=None):
+            calls.append((method, path, body))
+            if method == 'GET':
+                return []
+            return {'pattern': pv.ROUTE, 'script': pv.NAME, 'id': 'r1'}
+        self.assertEqual(pv.ensure_route('a' * 32, 't', call=fake_call), 'route_created')
+        self.assertTrue(any(m == 'POST' and '/workers/routes' in p for m, p, _ in calls))
+        def fake_existing(token, path, method='GET', body=None):
+            return [{'pattern': pv.ROUTE, 'script': pv.NAME}]
+        self.assertEqual(pv.ensure_route('a' * 32, 't', call=fake_existing), 'route_exists')
+        def fake_taken(token, path, method='GET', body=None):
+            return [{'pattern': pv.ROUTE, 'script': 'other'}]
+        with self.assertRaises(pv.PvError):
+            pv.ensure_route('a' * 32, 't', call=fake_taken)
 
 
 class WorkflowTests(unittest.TestCase):
@@ -102,7 +122,8 @@ class WorkflowTests(unittest.TestCase):
         workflow = (ROOT / '.github' / 'workflows' / 'worker-deploy.yml').read_text(encoding='utf-8')
         for required in ('secrets.CLOUDFLARE_API_TOKEN', 'secrets.CLOUDFLARE_ACCOUNT_ID',
                          'wrangler@4.173.1', 'scripts/pv_counter_provision.py',
-                         'WRANGLER_SEND_METRICS'):
+                         'WRANGLER_SEND_METRICS', '--attach-route',
+                         'api/pv/stats'):
             self.assertIn(required, workflow, required)
         uses = re.findall(r'uses:\s*(\S+)', workflow)
         self.assertTrue(uses)
