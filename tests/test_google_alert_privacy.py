@@ -48,8 +48,11 @@ class GoogleAlertPrivacyTests(unittest.TestCase):
             def logout(self): return 'BYE', []
         mail = Mail()
         output = io.StringIO()
-        with patch.object(module.imaplib, 'IMAP4_SSL', return_value=mail), contextlib.redirect_stdout(output):
+        with patch.object(module.imaplib, 'IMAP4_SSL', return_value=mail) as imap, contextlib.redirect_stdout(output):
             result = module.GoogleAlertsCollector('user', 'password').fetch()
+        self.assertIn('timeout', imap.call_args.kwargs,
+                      'IMAP socket must be bounded or the news run can hang for hours')
+        self.assertGreater(imap.call_args.kwargs['timeout'], 0)
         self.assertEqual(mail.selected, ('INBOX', True))
         self.assertEqual(mail.fetch_mode, '(BODY.PEEK[])')
         self.assertEqual(len(result['alerts']), 1)
