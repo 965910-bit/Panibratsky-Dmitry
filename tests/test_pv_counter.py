@@ -90,10 +90,8 @@ class WorkerFileTests(unittest.TestCase):
         self.assertIn("html.replace('</head>', '<script src=\"/api/pv.js\" defer></script></head>')",
                       self.worker)
 
-    def test_wrangler_config_is_d1_bound_and_route_is_zone_attached(self):
-        # Маршрут не в конфиге wrangler (account-level endpoint требует
-        # более широкого гранта) — его вешает provision через зональный API.
-        self.assertNotIn('routes =', self.config)
+    def test_wrangler_config_is_routed_and_d1_bound(self):
+        self.assertIn('pattern = "scm-news.ru/*"', self.config)
         self.assertIn('database_name = "scm-pv"', self.config)
         self.assertIn(pv.PLACEHOLDER, self.config)
         self.assertIn(pv.ROUTE, (ROOT / 'scripts' / 'pv_counter_provision.py').read_text(encoding='utf-8'))
@@ -122,7 +120,7 @@ class WorkflowTests(unittest.TestCase):
         workflow = (ROOT / '.github' / 'workflows' / 'worker-deploy.yml').read_text(encoding='utf-8')
         for required in ('secrets.CLOUDFLARE_API_TOKEN', 'secrets.CLOUDFLARE_ACCOUNT_ID',
                          'wrangler@4.173.1', 'scripts/pv_counter_provision.py',
-                         'WRANGLER_SEND_METRICS', '--attach-route',
+                         'WRANGLER_SEND_METRICS',
                          'api/pv/stats'):
             self.assertIn(required, workflow, required)
         uses = re.findall(r'uses:\s*(\S+)', workflow)

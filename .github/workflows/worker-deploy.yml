@@ -31,11 +31,6 @@ jobs:
             echo "::error title=PV counter deploy::$(tail -c 600 "$RUNNER_TEMP/wrangler.log" | tr '\n' ' ')"
           fi
           exit "$code"
-      - name: Attach the zone route to the uploaded script
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: python3 scripts/pv_counter_provision.py --attach-route
       - name: Verify the live stats endpoint
         run: |
           set +e
