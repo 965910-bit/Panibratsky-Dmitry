@@ -161,6 +161,14 @@ def main(argv=None, env=None):
         print('::error title=PV counter::missing_account_or_token; nothing_written',
               file=sys.stderr)
         return 1
+    # Token identity is not a secret: it lets the operator confirm WHICH
+    # token in the dashboard carries the policies we exercise below.
+    try:
+        ident = api(token, '/user/tokens/verify')
+        token_id = ident.get('id') if isinstance(ident, dict) else None
+    except PvError:
+        token_id = None
+    print(f'::notice title=PV counter::token_id={token_id or "unavailable"}')
     step = 'zone'
     try:
         zone = ensure_zone(token)
