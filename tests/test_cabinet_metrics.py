@@ -77,5 +77,17 @@ class MainTests(unittest.TestCase):
         self.assertIn('Cabinet GA4 metrics', written)
 
 
+class WorkflowIntegrationTests(unittest.TestCase):
+    def test_metrics_run_only_inside_authorized_ga4_jobs(self):
+        workflow = (ROOT / '.github/workflows/analytics-ga4-wif.yml').read_text(encoding='utf-8')
+        # Шаг стоит и в превью-джобе (по запросу), и в ежедневной расписной.
+        self.assertEqual(workflow.count('python3 scripts/cabinet_metrics.py'), 2)
+        self.assertIn('Collect cabinet visits and views metrics', workflow)
+        # Отдельный workflow не получает GA4-токен: attribute condition
+        # bootstrap_ga4_wif.py привязан к analytics-ga4-wif.yml@refs/heads/main.
+        self.assertFalse((ROOT / '.github/workflows/cabinet-metrics.yml').exists())
+        self.assertNotIn('cabinet-metrics.yml', workflow)
+
+
 if __name__ == '__main__':
     unittest.main()
