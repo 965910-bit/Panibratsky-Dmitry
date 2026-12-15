@@ -37,8 +37,8 @@ def fetch_series(token, *, request=ga4_request, verify=ga4.verify):
             {'name': 'screenPageViews'},
             {'name': 'activeUsers'},
         ],
-        'order': [{'dimension': {'dimensionName': 'date',
-                                 'orderType': 'DIMENSION_ORDER_ASCENDING'}}],
+        # порядок дат обеспечивает локальный series.sort ниже; лишних полей
+        # в запросе нет, чтобы не ловить INVALID_ARGUMENT от Data API.
     }
     data = request(ga4.PROPERTY, token, 'runReport', body)
     if not isinstance(data, dict) or not isinstance(data.get('rows'), list):
@@ -115,8 +115,9 @@ def main(argv=None, env=None, now=None):
         print(f'::error title=Cabinet GA4 metrics::status={error}; ga4_writes=0',
               file=sys.stderr)
         return 1
-    except Exception:
-        print('::error title=Cabinet GA4 metrics::status=source_unavailable; ga4_writes=0',
+    except Exception as error:  # маскируем детали: в аннотацию — только класс
+        print(f'::error title=Cabinet GA4 metrics::status=source_unavailable; '
+              f'error={type(error).__name__}; ga4_writes=0',
               file=sys.stderr)
         return 1
 
