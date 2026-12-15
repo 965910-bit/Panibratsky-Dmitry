@@ -58,7 +58,10 @@ function json(body, status, headers) {
   return new Response(JSON.stringify(body), {
     status,
     headers: Object.assign({ 'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store' }, headers || {}),
+      'cache-control': 'no-store',
+      // Stats are public and credential-less: allow any origin (e.g. the
+      // local cabinet preview) to read them; no cookies are ever sent.
+      'access-control-allow-origin': '*' }, headers || {}),
   });
 }
 
