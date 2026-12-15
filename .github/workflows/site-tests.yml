@@ -91,6 +91,7 @@ jobs:
             exit 0
           fi
           echo "::error title=site-tests::unittest_failed; $(grep -E '^(FAIL|ERROR): ' /tmp/unittest.log | head -5 | tr '\n' ' '); $(grep -E '^Ran [0-9]+ tests' /tmp/unittest.log | head -1); $(grep -E '^(OK|FAILED)' /tmp/unittest.log | tail -1)"
+          grep -A14 -E '^(FAIL|ERROR): ' /tmp/unittest.log | head -45
           exit 1
       - run: node --check js/contact-goals.js && node --check js/executive.js && node --check js/executive-theme.js && node --check js/executive-pages.js && node --check js/portfolio-menu.js && node --check js/subscribe.js && node --check sw.js && node --check scripts/telegram-news.js
       - run: python scripts/run_ci_test.py node tests/calculators.test.js
