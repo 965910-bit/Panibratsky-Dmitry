@@ -50,6 +50,24 @@
     return true;
   }
 
+  async function signUp(email, password) {
+    if (!configured) throw new Error('store_not_configured');
+    var res = await fetch(url + '/auth/v1/signup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', apikey: anon },
+      body: JSON.stringify({ email: email, password: password }),
+    });
+    if (!res.ok) throw new Error('store_signup_' + res.status);
+    var data = await res.json();
+    if (data && data.access_token) {
+      accessToken = data.access_token;
+      try {
+        sessionStorage.setItem(SESSION, JSON.stringify({ refresh: data.refresh_token || '' }));
+      } catch (e) { /* private mode */ }
+    }
+    return true;
+  }
+
   async function ensureAuth() {
     if (accessToken) return true;
     var saved = null;
@@ -178,6 +196,7 @@
   window.SCMStore = {
     configured: configured,
     signIn: authSignIn,
+    signUp: signUp,
     signOut: signOut,
     ensureAuth: ensureAuth,
     listComments: listComments,

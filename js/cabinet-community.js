@@ -89,18 +89,39 @@
     var board = document.getElementById('kanbanBoard');
     if (!board) return;
     board.textContent = '';
+    var mode = 'signin'; // 'signin' | 'signup'
     var form = el('form', { class: 'kanban-login' });
-    var email = el('input', { type: 'email', required: '', placeholder: 'Email владельца', 'aria-label': 'Email владельца' });
-    var pass = el('input', { type: 'password', required: '', placeholder: 'Пароль', 'aria-label': 'Пароль Supabase' });
+    var email = el('input', { type: 'email', required: '', placeholder: 'Email', 'aria-label': 'Email' });
+    var pass = el('input', { type: 'password', required: '', minlength: '6', placeholder: 'Пароль (не менее6 символов)', 'aria-label': 'Пароль' });
     var btn = el('button', { type: 'submit' }, 'Войти в доску');
+    var toggle = el('button', { type: 'button', class: 'link' }, 'Создать доступ');
     var status = el('p', { role: 'status' });
-    form.appendChild(email); form.appendChild(pass); form.appendChild(btn); form.appendChild(status);
+    form.appendChild(email); form.appendChild(pass); form.appendChild(btn);
+    form.appendChild(toggle); form.appendChild(status);
+
+    toggle.addEventListener('click', function () {
+      mode = mode === 'signin' ? 'signup' : 'signin';
+      btn.textContent = mode === 'signin' ? 'Войти в доску' : 'Создать доступ и войти';
+      toggle.textContent = mode === 'signin' ? 'Создать доступ' : 'Уже есть доступ — войти';
+      status.textContent = '';
+    });
+
     form.addEventListener('submit', function (event) {
       event.preventDefault();
       btn.disabled = true;
-      store.signIn(email.value.trim(), pass.value)
-        .then(refreshKanban)
-        .catch(function () { status.textContent = 'Проверьте email и пароль.'; })
+      var action = mode === 'signin'
+        ? store.signIn(email.value.trim(), pass.value)
+        : store.signUp(email.value.trim(), pass.value);
+      action
+        .then(function () {
+          status.textContent = mode === 'signup' ? 'Доступ создан.' : '';
+          return refreshKanban();
+        })
+        .catch(function () {
+          status.textContent = mode === 'signin'
+            ? 'Проверьте email и пароль.'
+            : 'Не удалось создать доступ (возможно, он уже есть — попробуйте войти).';
+        })
         .then(function () { btn.disabled = false; });
     });
     board.appendChild(form);

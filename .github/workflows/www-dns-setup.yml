@@ -32,3 +32,11 @@ jobs:
           curl -sS "${auth[@]}" \
             "https://api.cloudflare.com/client/v4/zones/${CF_ZONE}/dns_records?name=www.scm-news.ru" \
             | python3 -c "import sys,json; [print(r['type'], r['name'], '->', r['content'], 'proxied=', r['proxied']) for r in json.load(sys.stdin).get('result') or []]"
+      - name: Verify both hosts serve the site
+        run: |
+          set +e
+          for url in https://www.scm-news.ru/ https://scm-news.ru/; do
+            code=$(curl -sSL -o /tmp/page.html -w '%{http_code}' --max-time 20 "$url" || echo 000)
+            title=$(grep -o '<title>[^<]*' /tmp/page.html | head -1 | cut -c1-80)
+            echo "::notice title=www-check::$url -> HTTP $code | $title"
+          done
