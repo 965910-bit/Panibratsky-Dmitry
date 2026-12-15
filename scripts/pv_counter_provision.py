@@ -41,6 +41,14 @@ def api(token, path, method='GET', body=None, *, opener=None):
     try:
         with open_page(request, timeout=20) as response:
             raw = response.read(1024 * 1024 + 1)
+    except urllib.error.HTTPError as error:
+        # HTTPError is an URLError subclass - surface the status and CF's
+        # error body instead of masking them as unreachable.
+        try:
+            body = error.read(400).decode('utf-8', 'replace').replace('\n', ' ')
+        except Exception:
+            body = ''
+        raise PvError(f'http_{error.code}:{body[:200]}') from None
     except (urllib.error.URLError, OSError, TimeoutError, ValueError):
         raise PvError('provider_unreachable') from None
     if len(raw) > 1024 * 1024:
