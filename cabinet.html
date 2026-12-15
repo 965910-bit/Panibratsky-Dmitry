@@ -304,6 +304,8 @@
             <button class="tab-btn" data-tab="warehouse-analytics">📦 Складская аналитика</button>
             <button class="tab-btn" data-tab="transport-analytics">🚛 Транспортная аналитика</button>
 
+            <button class="tab-btn" data-tab="kanban">🗂 Канбан</button>
+            <button class="tab-btn" data-tab="moderation">💬 Комментарии</button>
             <button class="tab-btn" data-tab="import">Импорт/Экспорт</button>
         </div>
 
@@ -424,6 +426,47 @@
         </div>
 
         <!-- Импорт/Экспорт -->
+<style>
+/* Kanban + moderation (inside cabinet) */
+.kanban-board { display: flex; gap: 12px; flex-wrap: wrap; }
+.kanban-col { flex: 1; min-width: 220px; background: rgba(127,127,127,.10); border-radius: 8px; padding: 10px; }
+.kanban-col h4 { margin: 0 0 8px; }
+.kanban-card { background: rgba(127,127,127,.08); border: 1px solid rgba(127,127,127,.28); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
+.kanban-card p { margin: 4px 0 0; font-size: .9em; opacity: .8; }
+.kanban-card-actions { display: flex; gap: 6px; margin-top: 6px; }
+.kanban-card-actions button { border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; border-radius: 4px; cursor: pointer; padding: 2px 8px; }
+.kanban-login { display: flex; flex-direction: column; gap: 8px; max-width: 320px; }
+.kanban-login input { padding: 8px 10px; border: 1px solid rgba(127,127,127,.4); border-radius: 6px; font: inherit; background: rgba(127,127,127,.06); color: inherit; }
+.kanban-login button { padding: 8px 12px; border: 0; border-radius: 6px; background: #1e40af; color: #fff; cursor: pointer; font: inherit; }
+.moderation-item { border: 1px solid rgba(127,127,127,.3); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.moderation-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.moderation-actions { display: flex; gap: 8px; margin-top: 8px; }
+.moderation-actions button { padding: 4px 12px; border-radius: 6px; border: 0; cursor: pointer; background: #16a34a; color: #fff; font: inherit; }
+.moderation-actions button.danger { background: #dc2626; }
+</style>
+        <!-- Личный канбан (Supabase / localStorage) -->
+        <div id="kanban" class="tab-pane">
+            <div class="card">
+                <h2>🗂 Личный канбан</h2>
+                <p id="kanbanStatus" role="status" style="min-height:1.2em;"></p>
+                <div class="flex-between" style="gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+                    <input id="kanbanTitle" type="text" maxlength="200" placeholder="Название карточки" style="flex:1; min-width:200px;" aria-label="Название карточки">
+                    <input id="kanbanNote" type="text" maxlength="1000" placeholder="Заметка (необязательно)" style="flex:2; min-width:220px;" aria-label="Заметка">
+                    <button id="kanbanAddBtn" type="button">+ Добавить</button>
+                </div>
+                <div id="kanbanBoard" class="kanban-board"></div>
+            </div>
+        </div>
+
+        <!-- Модерация комментариев -->
+        <div id="moderation" class="tab-pane">
+            <div class="card">
+                <h2>💬 Комментарии: очередь модерации</h2>
+                <p id="moderationStatus" role="status" style="min-height:1.2em;"></p>
+                <div id="moderationList"></div>
+            </div>
+        </div>
+
         <div id="import" class="tab-pane">
             <div class="card">
                 <div class="card-title"><i class="fas fa-database"></i> Резервное копирование</div>
@@ -1282,5 +1325,8 @@
 
     checkAuth();
 </script>
+<script src="js/scm-supabase-config.js"></script>
+<script src="js/scm-store.js"></script>
+<script src="js/cabinet-community.js"></script>
 </body>
 </html>

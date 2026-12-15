@@ -1,0 +1,102 @@
+"""Канбан (личный) и комментарии с модерацией: контракт файлов и RLS."""
+import pathlib
+import subprocess
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+class SupabaseSchemaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.schema = (ROOT / 'supabase' / 'schema.sql').read_text(encoding='utf-8')
+
+    def test_rls_enabled_for_both_tables(self):
+        self.assertEqual(self.schema.count('enable row level security'), 2)
+
+    def test_public_can_only_read_published_comments(self):
+        self.assertIn('for select\n  using (status = \'published\')', self.schema)
+
+    def test_public_insert_is_pending_and_honeypot_empty(self):
+        self.assertIn('with check (status = \'pending\' and website = \'\')', self.schema)
+
+    def test_no_public_update_or_delete_on_comments(self):
+        # Update/delete policies exist only for the authenticated owner.
+        for line in self.schema.splitlines():
+            if 'for update' in line or 'for delete' in line:
+                self.assertIn('to authenticated', line)
+
+    def test_kanban_is_authenticated_only(self):
+        self.assertIn('on kanban_cards for all to authenticated', self.schema)
+        # no anonymous policy mentions kanban_cards
+        for line in self.schema.splitlines():
+            if 'kanban_cards' in line and 'create policy' in line:
+                self.assertIn('to authenticated', line)
+
+
+class StoreAndWidgetTests(unittest.TestCase):
+    def test_config_placeholder_is_empty(self):
+        config = (ROOT / 'js' / 'scm-supabase-config.js').read_text(encoding='utf-8')
+        self.assertIn("url: ''", config)
+        self.assertIn("anonKey: ''", config)
+        self.assertNotIn('.supabase.co', config)
+        self.assertNotIn('service_role', config)
+
+    def test_store_has_local_fallback_and_owner_auth(self):
+        store = (ROOT / 'js' / 'scm-store.js').read_text(encoding='utf-8')
+        self.assertIn('localStorage', store)
+        self.assertIn('grant_type=password', store)
+        self.assertIn('grant_type=refresh_token', store)
+        self.assertIn("'pending'", store)
+        self.assertNotIn('service_role', store)
+
+    def test_widget_hides_until_configured_and_has_honeypot(self):
+        widget = (ROOT / 'js' / 'comments.js').read_text(encoding='utf-8')
+        self.assertIn('SCMStore.configured', widget)
+        self.assertIn("name: 'website'", widget)
+        self.assertIn('после проверки', widget)  # pending, not instant publish
+        self.assertIn('scm_comment_last', widget)  # submit throttle
+
+    def test_widget_renders_user_text_safely(self):
+        widget = (ROOT / 'js' / 'comments.js').read_text(encoding='utf-8')
+        self.assertIn('textContent', widget)
+        self.assertNotIn('innerHTML', widget)
+
+    def test_new_js_files_parse(self):
+        for name in ('scm-store.js', 'comments.js', 'cabinet-community.js',
+                     'scm-supabase-config.js'):
+            result = subprocess.run(['node', '--check', str(ROOT / 'js' / name)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, f'{name}: {result.stderr}')
+
+
+class PageWiringTests(unittest.TestCase):
+    def test_blog_mounts_comments_and_loads_scripts(self):
+        page = (ROOT / 'blog.html').read_text(encoding='utf-8')
+        self.assertIn('id="scm-comments"', page)
+        self.assertIn('js/scm-supabase-config.js', page)
+        self.assertIn('js/scm-store.js', page)
+        self.assertIn('js/comments.js', page)
+        # store must appear before the widget (defer execution order)
+        self.assertLess(page.index('js/scm-store.js'), page.index('js/comments.js'))
+
+    def test_cabinet_has_kanban_and_moderation_tabs(self):
+        page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        self.assertIn('data-tab="kanban"', page)
+        self.assertIn('data-tab="moderation"', page)
+        self.assertIn('id="kanbanBoard"', page)
+        self.assertIn('id="moderationList"', page)
+        self.assertIn('js/scm-store.js', page)
+        self.assertIn('js/cabinet-community.js', page)
+
+    def test_decision_count_everywhere_keeps_no_page_exclusions(self):
+        # Решение: счётчик работает на всех страницах — исключений нет.
+        worker = (ROOT / 'worker' / 'index.js').read_text(encoding='utf-8')
+        for banned in ('inventory-turnover', 'safety-stock', 'reorder-point',
+                       'scm-problems', 'career'):
+            self.assertNotIn(banned, worker)
+
+
+if __name__ == '__main__':
+    unittest.main()
