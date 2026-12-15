@@ -45,6 +45,8 @@ jobs:
         env:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_PASSWORD: ${{ secrets.GMAIL_PASSWORD }}
+        # Gmail is optional scratch data; never let it hold the news run.
+        timeout-minutes: 10
         continue-on-error: true
 
       - name: Fetch news (approved RSS and sitemap sources)

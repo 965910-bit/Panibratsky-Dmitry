@@ -54,7 +54,9 @@ class GoogleAlertsCollector:
 
     def _connect(self):
         try:
-            mail = imaplib.IMAP4_SSL(self.imap_server)
+            # A bounded socket keeps a blackholed IMAP path from stalling
+            # the whole Update News job for hours.
+            mail = imaplib.IMAP4_SSL(self.imap_server, timeout=30)
             mail.login(self.email_user, self.email_password)
             status, _ = mail.select("INBOX", readonly=True)
             if status != "OK":
