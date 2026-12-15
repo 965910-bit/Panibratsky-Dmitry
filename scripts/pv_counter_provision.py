@@ -76,8 +76,10 @@ def api(token, path, method='GET', body=None, *, opener=None):
     return data.get('result')
 
 
-def ensure_zone(token, *, call=api):
+def ensure_zone(token, *, call=None):
     """The worker route scm-news.ru/* needs the zone active in this account."""
+    if call is None:
+        call = api  # dynamic: tests may patch module-level api
     result = call(token, '/zones?name=' + ZONE + '&status=active')
     if not isinstance(result, list) or not result:
         raise PvError('zone_not_active')
@@ -89,7 +91,9 @@ def ensure_zone(token, *, call=api):
     return zone['id']
 
 
-def ensure_db(account, token, *, call=api):
+def ensure_db(account, token, *, call=None):
+    if call is None:
+        call = api  # dynamic: tests may patch module-level api
     if not isinstance(account, str) or not ACCOUNT_RE.fullmatch(account):
         raise PvError('invalid_configuration')
     result = call(token, '/accounts/' + account + '/d1/database')
@@ -110,7 +114,9 @@ def ensure_db(account, token, *, call=api):
     return uuid, 'created'
 
 
-def apply_schema(account, uuid, token, *, call=api):
+def apply_schema(account, uuid, token, *, call=None):
+    if call is None:
+        call = api  # dynamic: tests may patch module-level api
     result = call(token, '/accounts/' + account + '/d1/database/' + uuid + '/query',
                   'POST', {'sql': SCHEMA})
     if not isinstance(result, list) or not result:
@@ -118,13 +124,15 @@ def apply_schema(account, uuid, token, *, call=api):
     return 'schema_ok'
 
 
-def ensure_route(zone, token, *, call=api):
+def ensure_route(zone, token, *, call=None):
     """Attach scm-news.ru/* to the script via the ZONE-level routes API.
 
     Wrangler's account-level /workers/scripts/{name}/routes endpoint needs a
     broader grant than Zone/Workers Routes/Edit, so the route is attached
     here after the script upload instead.
     """
+    if call is None:
+        call = api  # dynamic: tests may patch module-level api
     if not isinstance(zone, str) or not ACCOUNT_RE.fullmatch(zone):
         raise PvError('invalid_configuration')
     result = call(token, '/zones/' + zone + '/workers/routes')
