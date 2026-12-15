@@ -1,0 +1,186 @@
+/* Cabinet: personal kanban (own tab) + comment moderation list.
+   Uses window.SCMStore — Supabase when configured, localStorage otherwise.
+   The cabinet login gate is UI-only; Supabase Auth protects the data. */
+(function () {
+  'use strict';
+  var store = window.SCMStore;
+  if (!store) return;
+
+  var COLS = [
+    { id: 'backlog', title: 'Бэклог' },
+    { id: 'doing', title: 'В работе' },
+    { id: 'done', title: 'Готово' },
+  ];
+
+  function el(tag, attrs, text) {
+    var node = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function setStatus(id, message) {
+    var box = document.getElementById(id);
+    if (box) box.textContent = message;
+  }
+
+  // ---------------- kanban ----------------
+  function renderBoard(cards) {
+    var board = document.getElementById('kanbanBoard');
+    if (!board) return;
+    board.textContent = '';
+    COLS.forEach(function (col) {
+      var lane = el('div', { class: 'kanban-col', 'data-col': col.id });
+      lane.appendChild(el('h4', null, col.title));
+      var items = cards.filter(function (c) { return c.col === col.id; })
+        .sort(function (a, b) { return (a.position || 0) - (b.position || 0); });
+      items.forEach(function (card) {
+        var box = el('div', { class: 'kanban-card' });
+        box.appendChild(el('strong', null, card.title || ''));
+        if (card.note) box.appendChild(el('p', null, card.note));
+        var bar = el('div', { class: 'kanban-card-actions' });
+        var idx = COLS.findIndex(function (c) { return c.id === card.col; });
+        if (idx > 0) {
+          var left = el('button', { type: 'button', title: 'Назад' }, '◀');
+          left.addEventListener('click', function () { moveCard(card, COLS[idx - 1].id); });
+          bar.appendChild(left);
+        }
+        if (idx < COLS.length - 1) {
+          var right = el('button', { type: 'button', title: 'Вперёд' }, '▶');
+          right.addEventListener('click', function () { moveCard(card, COLS[idx + 1].id); });
+          bar.appendChild(right);
+        }
+        var del = el('button', { type: 'button', title: 'Удалить' }, '🗑');
+        del.addEventListener('click', function () {
+          store.kanban.remove(card.id).then(refreshKanban).catch(function () {
+            setStatus('kanbanStatus', 'Не удалось удалить карточку.');
+          });
+        });
+        bar.appendChild(del);
+        box.appendChild(bar);
+        lane.appendChild(box);
+      });
+      board.appendChild(lane);
+    });
+  }
+
+  function moveCard(card, col) {
+    store.kanban.move(card.id, col).then(refreshKanban).catch(function () {
+      setStatus('kanbanStatus', 'Не удалось переместить карточку.');
+    });
+  }
+
+  function refreshKanban() {
+    if (!store.configured) {
+      store.kanban.list().then(renderBoard);
+      return;
+    }
+    store.ensureAuth().then(function (ok) {
+      if (!ok) { renderKanbanLogin(); return; }
+      setStatus('kanbanStatus', '');
+      return store.kanban.list().then(renderBoard).catch(function (e) {
+        setStatus('kanbanStatus', String(e.message || e).indexOf('auth') >= 0
+          ? 'Нужен вход в Supabase.' : 'Доска недоступна.');
+      });
+    });
+  }
+
+  function renderKanbanLogin() {
+    var board = document.getElementById('kanbanBoard');
+    if (!board) return;
+    board.textContent = '';
+    var form = el('form', { class: 'kanban-login' });
+    var email = el('input', { type: 'email', required: '', placeholder: 'Email владельца', 'aria-label': 'Email владельца' });
+    var pass = el('input', { type: 'password', required: '', placeholder: 'Пароль', 'aria-label': 'Пароль Supabase' });
+    var btn = el('button', { type: 'submit' }, 'Войти в доску');
+    var status = el('p', { role: 'status' });
+    form.appendChild(email); form.appendChild(pass); form.appendChild(btn); form.appendChild(status);
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      btn.disabled = true;
+      store.signIn(email.value.trim(), pass.value)
+        .then(refreshKanban)
+        .catch(function () { status.textContent = 'Проверьте email и пароль.'; })
+        .then(function () { btn.disabled = false; });
+    });
+    board.appendChild(form);
+  }
+
+  function wireKanban() {
+    var addBtn = document.getElementById('kanbanAddBtn');
+    if (!addBtn) return;
+    addBtn.addEventListener('click', function () {
+      var title = (document.getElementById('kanbanTitle') || {}).value || '';
+      var note = (document.getElementById('kanbanNote') || {}).value || '';
+      title = title.trim();
+      if (!title) { setStatus('kanbanStatus', 'Введите название карточки.'); return; }
+      store.kanban.add(title, note.trim(), 'backlog')
+        .then(function () {
+          var t = document.getElementById('kanbanTitle'); if (t) t.value = '';
+          var n = document.getElementById('kanbanNote'); if (n) n.value = '';
+          setStatus('kanbanStatus', '');
+          return refreshKanban();
+        })
+        .catch(function (e) {
+          setStatus('kanbanStatus', String(e.message || e).indexOf('auth') >= 0
+            ? 'Сначала войдите в доску.' : 'Не удалось добавить карточку.');
+        });
+    });
+    refreshKanban();
+  }
+
+  // ---------------- moderation ----------------
+  function renderPending(items) {
+    var list = document.getElementById('moderationList');
+    if (!list) return;
+    list.textContent = '';
+    if (!items.length) {
+      list.appendChild(el('p', null, 'Новых комментариев нет.'));
+      return;
+    }
+    items.forEach(function (item) {
+      var box = el('div', { class: 'moderation-item' });
+      var head = el('div', { class: 'moderation-head' });
+      head.appendChild(el('strong', null, (item.author || 'Аноним') + ' · ' + item.page));
+      head.appendChild(el('time', null, String(item.created_at || '').slice(0, 16).replace('T', ' ')));
+      box.appendChild(head);
+      box.appendChild(el('p', null, item.body || ''));
+      var bar = el('div', { class: 'moderation-actions' });
+      var ok = el('button', { type: 'button' }, '✅ Одобрить');
+      var no = el('button', { type: 'button', class: 'danger' }, '✖ Отклонить');
+      ok.addEventListener('click', function () { decide(item.id, 'published'); });
+      no.addEventListener('click', function () { decide(item.id, 'rejected'); });
+      bar.appendChild(ok); bar.appendChild(no);
+      box.appendChild(bar);
+      list.appendChild(box);
+    });
+  }
+
+  function decide(id, status) {
+    store.moderation.setStatus(id, status)
+      .then(refreshPending)
+      .catch(function () { setStatus('moderationStatus', 'Не удалось обновить статус.'); });
+  }
+
+  function refreshPending() {
+    if (!store.configured) { setStatus('moderationStatus', 'Supabase не настроен — модерация появится после подключения.'); return; }
+    store.ensureAuth().then(function (ok) {
+      if (!ok) { setStatus('moderationStatus', 'Войдите в Supabase на вкладке «Канбан», чтобы пройти модерацию.'); return; }
+      return store.moderation.list('pending').then(function (items) {
+        setStatus('moderationStatus', '');
+        renderPending(items);
+      }).catch(function () { setStatus('moderationStatus', 'Список недоступен.'); });
+    });
+  }
+
+  function init() {
+    wireKanban();
+    refreshPending();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
