@@ -2,6 +2,11 @@ name: Send XLSX report to Telegram
 
 on:
   workflow_dispatch:
+    inputs:
+      filename:
+        description: 'XLSX file in the repository root'
+        required: false
+        default: 'ЕДИНЫЙ-СПИСОК-ЗАДАЧ-2026-12-15.xlsx'
 
 permissions:
   contents: read
@@ -16,16 +21,24 @@ jobs:
         env:
           TELEGRAM_REPORT_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
           TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}
+          FILE_NAME: ${{ inputs.filename }}
         run: |
           python3 - <<'PY'
+          import os
           import pathlib
+          import re
           import secrets
           import sys
 
           sys.path.insert(0, 'scripts')
           import telegram_report as tr
 
-          path = pathlib.Path('ЕДИНЫЙ-СПИСОК-ЗАДАЧ-2026-12-15.xlsx')
+          name = os.environ.get('FILE_NAME', '').strip()
+          if not re.fullmatch(r'[^/\\]+\.xlsx', name):
+              raise SystemExit('имя файла должно быть .xlsx в корне репозитория')
+          path = pathlib.Path(name)
+          if not path.is_file():
+              raise SystemExit('файл не найден в корне репозитория')
           content = path.read_bytes()
           if not content.startswith(b'PK'):
               raise SystemExit('файл не похож на xlsx')
