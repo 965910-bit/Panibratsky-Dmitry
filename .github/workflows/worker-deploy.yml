@@ -23,6 +23,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: 'false'
         run: |
+          set +e
           set -o pipefail
           npx --yes wrangler@4.173.1 deploy --config worker/wrangler.toml 2>&1 | tee "$RUNNER_TEMP/wrangler.log"
           code=${PIPESTATUS[0]}
