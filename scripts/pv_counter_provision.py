@@ -29,14 +29,24 @@ class PvError(Exception):
     pass
 
 
+_LEGACY = None  # (email, global_key) - set by main() when both are provided
+
+
 def api(token, path, method='GET', body=None, *, opener=None):
-    if not isinstance(token, str) or not token or '\n' in token or '\r' in token:
+    if _LEGACY:
+        pass  # legacy X-Auth-Email/X-Auth-Key carries its own credentials
+    elif not isinstance(token, str) or not token or '\n' in token or '\r' in token:
         raise PvError('invalid_token')
     url = 'https://api.cloudflare.com/client/v4' + path
     payload = json.dumps(body).encode() if body is not None else None
-    request = urllib.request.Request(url, data=payload, method=method, headers={
-        'Authorization': 'Bearer ' + token, 'Accept': 'application/json',
-        'Content-Type': 'application/json', 'User-Agent': 'SCM-pv-counter/1.0'})
+    if _LEGACY:
+        auth_headers = {'X-Auth-Email': _LEGACY[0], 'X-Auth-Key': _LEGACY[1]}
+    else:
+        auth_headers = {'Authorization': 'Bearer ' + token}
+    request = urllib.request.Request(url, data=payload, method=method, headers=dict(
+        auth_headers, **{'Accept': 'application/json',
+                         'Content-Type': 'application/json',
+                         'User-Agent': 'SCM-pv-counter/1.0'}))
     open_page = opener or urllib.request.urlopen
     try:
         with open_page(request, timeout=20) as response:
@@ -157,7 +167,11 @@ def main(argv=None, env=None):
         return 1
     account = env.get('CLOUDFLARE_ACCOUNT_ID', '')
     token = env.get('CLOUDFLARE_API_TOKEN', '')
-    if not ACCOUNT_RE.fullmatch(account or '') or not token:
+    email = env.get('CLOUDFLARE_API_EMAIL', '')
+    global_key = env.get('CLOUDFLARE_API_KEY', '')
+    global _LEGACY
+    _LEGACY = (email, global_key) if email and global_key else None
+    if not ACCOUNT_RE.fullmatch(account or '') or not (token or _LEGACY):
         print('::error title=PV counter::missing_account_or_token; nothing_written',
               file=sys.stderr)
         return 1
