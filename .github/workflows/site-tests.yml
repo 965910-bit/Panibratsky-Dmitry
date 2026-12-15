@@ -84,7 +84,14 @@ jobs:
       - name: Verify archived public data and snapshot
         run: python scripts/check_open_data_archives.py
       - run: python scripts/sync_home_styles.py --check
-      - run: python scripts/run_ci_test.py python -m unittest discover -s tests -v
+      - name: Full unittest suite
+        run: |
+          set -o pipefail
+          if python scripts/run_ci_test.py python -m unittest discover -s tests -v 2>&1 | tee /tmp/unittest.log; then
+            exit 0
+          fi
+          echo "::error title=site-tests::unittest_failed; $(grep -E '^(FAIL|ERROR): ' /tmp/unittest.log | head -5 | tr '\n' ' '); $(grep -E '^Ran [0-9]+ tests' /tmp/unittest.log | head -1); $(grep -E '^(OK|FAILED)' /tmp/unittest.log | tail -1)"
+          exit 1
       - run: node --check js/contact-goals.js && node --check js/executive.js && node --check js/executive-theme.js && node --check js/executive-pages.js && node --check js/portfolio-menu.js && node --check js/subscribe.js && node --check sw.js && node --check scripts/telegram-news.js
       - run: python scripts/run_ci_test.py node tests/calculators.test.js
       - run: python scripts/run_ci_test.py npm run test:node
