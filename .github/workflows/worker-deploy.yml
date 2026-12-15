@@ -38,16 +38,55 @@ jobs:
           CLOUDFLARE_API_EMAIL: ${{ secrets.CLOUDFLARE_API_EMAIL }}
           CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
         run: python3 scripts/pv_counter_provision.py --attach-route
-      - name: Verify the live stats endpoint
+      - name: Verify the live stats endpoint and the write path
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_EMAIL: ${{ secrets.CLOUDFLARE_API_EMAIL }}
+          CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
         run: |
           set +e
           for i in 1 2 3 4 5 6; do
             out=$(curl -sS --max-time 10 https://scm-news.ru/api/pv/stats 2>/dev/null)
             if echo "$out" | grep -q '"ok":true'; then
               echo "::notice title=PV counter::live_stats_ok; $(echo "$out" | head -c 200)"
-              exit 0
+              break
             fi
             sleep 10
           done
-          echo "::error title=PV counter::stats_endpoint_not_live; $(echo "$out" | head -c 200)"
-          exit 1
+          if ! echo "$out" | grep -q '"ok":true'; then
+            echo "::error title=PV counter::stats_endpoint_not_live; $(echo "$out" | head -c 200)"
+            exit 1
+          fi
+          # Write-path probe: one beacon with a browser UA to a selftest path.
+          curl -sS --max-time 10 -X POST https://scm-news.ru/api/pv \
+            -H 'content-type: text/plain;charset=UTF-8' \
+            -H 'origin: https://scm-news.ru' \
+            -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' \
+            --data '{"p":"/__pv_selftest"}' -o /dev/null -w 'beacon_http=%{http_code}\n'
+          DB_ID=$(grep -o 'database_id = "[^"]*"' worker/wrangler.toml | cut -d'"' -f2)
+          count=""
+          for i in 1 2 3 4; do
+            resp=$(curl -sS --max-time 15 -X POST \
+              "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${DB_ID}/query" \
+              -H "X-Auth-Email: ${CLOUDFLARE_API_EMAIL}" -H "X-Auth-Key: ${CLOUDFLARE_API_KEY}" \
+              -H 'content-type: application/json' \
+              --data '{"sql":"SELECT COUNT(*) AS c FROM pv_daily WHERE path = '"'"'/__pv_selftest'"'"'"}')
+            count=$(echo "$resp" | grep -o '"c":[0-9]*' | head -1 | cut -d: -f2)
+            if [ -n "$count" ] && [ "$count" -ge 1 ] 2>/dev/null; then
+              echo "::notice title=PV counter::write_path_ok; probe_rows=$count"
+              break
+            fi
+            sleep 5
+          done
+          # Clean the probe row so stats stay honest.
+          curl -sS --max-time 15 -X POST \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${DB_ID}/query" \
+            -H "X-Auth-Email: ${CLOUDFLARE_API_EMAIL}" -H "X-Auth-Key: ${CLOUDFLARE_API_KEY}" \
+            -H 'content-type: application/json' \
+            --data "{\"sql\":\"DELETE FROM pv_daily WHERE path = '/__pv_selftest'\"}" \
+            -o /dev/null -w 'probe_cleanup_http=%{http_code}\n'
+          if [ -z "$count" ] || [ "$count" -lt 1 ] 2>/dev/null; then
+            echo "::error title=PV counter::write_path_failed; beacon sent but the probe row never appeared in D1"
+            exit 1
+          fi
+          exit 0
