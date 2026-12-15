@@ -66,17 +66,31 @@ def fetch_series(token, *, request=ga4_request, verify=ga4.verify):
     return series
 
 
-def totals(series, days):
-    tail = series[-days:]
-    return {'sessions': sum(r['sessions'] for r in tail),
-            'views': sum(r['views'] for r in tail),
-            'users': sum(r['users'] for r in tail),
-            'days': len(tail)}
+def totals(series, days, end=None):
+    """Суммы за days календарных дней, заканчивающихся на end (включительно).
+
+    GA4 опускае�� дни без трафика, поэтому окно считается от календаря,
+    а не от последних N строк series: иначе «7 дней» на разреженных данных
+    превращается в «последние 7 строк с данными».
+    """
+    if not series:
+        return {'sessions': 0, 'views': 0, 'users': 0, 'days': 0}
+    last = end or series[-1]['date']
+    cutoff = (datetime.date.fromisoformat(last)
+              - datetime.timedelta(days=days - 1)).isoformat()
+    rows = [r for r in series if r['date'] >= cutoff]
+    return {'sessions': sum(r['sessions'] for r in rows),
+            'views': sum(r['views'] for r in rows),
+            'users': sum(r['users'] for r in rows),
+            'days': len(rows)}
 
 
 def build_notice(series, generated):
-    t7 = totals(series, 7)
-    t14 = totals(series, 14)
+    # Окна заканчиваются ВЧЕРА (как и запрос14daysAgo..yesterday).
+    end = (datetime.date.fromisoformat(generated[:10])
+           - datetime.timedelta(days=1)).isoformat()
+    t7 = totals(series, 7, end=end)
+    t14 = totals(series, 14, end=end)
     compact = ','.join(f"{r['date'][5:]}:{r['sessions']}/{r['views']}/{r['users']}"
                        for r in series)
     return ('::notice title=Cabinet GA4 metrics::'
@@ -103,9 +117,11 @@ def main(argv=None, env=None, now=None):
         if not series:
             raise MetricsError('empty_series')
         print(build_notice(series, generated))
+        end = (datetime.date.fromisoformat(generated[:10])
+               - datetime.timedelta(days=1)).isoformat()
         payload = {'generated': generated, 'source': 'GA4 WIF read-only',
-                   'totals_7d': totals(series, 7),
-                   'totals_14d': totals(series, 14),
+                   'totals_7d': totals(series, 7, end=end),
+                   'totals_14d': totals(series, 14, end=end),
                    'series': series}
         if argv:
             with open(argv[0], 'w', encoding='utf-8') as handle:

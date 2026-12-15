@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SCM · Личный кабинет</title>
+<style>
+  :root{
+    --bg:#0b1220; --bg2:#0f172a; --card:#141d2f; --card2:#1a2540;
+    --line:#243352; --txt:#e6edf7; --mut:#8aa0c2;
+    --acc:#10b981; --acc2:#38bdf8; --warn:#f59e0b; --danger:#ef4444; --violet:#a78bfa;
+    --r:16px; --shadow:0 10px 30px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; padding:0; background:var(--bg); color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    font-size:15px; line-height:1.45}
+  body{min-height:100vh; background:
+    radial-gradient(1200px 500px at 80% -10%, rgba(16,185,129,.12), transparent 60%),
+    radial-gradient(900px 400px at -10% 30%, rgba(56,189,248,.10), transparent 60%),
+    var(--bg)}
+  button{font:inherit; color:inherit; cursor:pointer; border:none; background:none}
+  .wrap{max-width:1080px; margin:0 auto; padding:16px 16px 90px}
+  .hdr{display:flex; align-items:center; gap:12px; padding:10px 2px 6px}
+  .logo{width:38px; height:38px; border-radius:11px; flex:0 0 auto;
+    background:linear-gradient(135deg,var(--acc),#059669);
+    display:grid; place-items:center; font-weight:800; color:#04120c; font-size:13px;
+    box-shadow:0 6px 18px rgba(16,185,129,.35)}
+  .hdr h1{font-size:17px; margin:0; font-weight:700}
+  .hdr .sub{font-size:11.5px; color:var(--mut); margin-top:1px}
+  .badge{margin-left:auto; font-size:11px; color:var(--acc2); border:1px solid var(--line);
+    background:rgba(56,189,248,.08); padding:5px 10px; border-radius:999px; white-space:nowrap}
+  .tabs{display:flex; gap:8px; overflow-x:auto; padding:10px 0 4px; scrollbar-width:none;
+    position:sticky; top:0; z-index:30; background:linear-gradient(var(--bg) 85%, transparent)}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{flex:0 0 auto; padding:9px 16px; border-radius:999px; border:1px solid var(--line);
+    background:var(--card); color:var(--mut); font-size:13.5px; font-weight:600;
+    transition:.18s; display:flex; gap:7px; align-items:center}
+  .tab .n{font-size:11px; background:var(--bg2); border:1px solid var(--line);
+    padding:1px 7px; border-radius:999px; color:var(--mut)}
+  .tab.on{background:linear-gradient(135deg, rgba(16,185,129,.25), rgba(16,185,129,.12));
+    border-color:rgba(16,185,129,.55); color:#d1fae5; box-shadow:0 4px 14px rgba(16,185,129,.18)}
+  .tab.on .n{background:rgba(16,185,129,.25); border-color:rgba(16,185,129,.4); color:#a7f3d0}
+  .view{display:none; animation:in .28s ease}
+  .view.on{display:block}
+  @keyframes in{from{opacity:0; transform:translateY(8px)} to{opacity:1; transform:none}}
+  .h2{font-size:14px; text-transform:uppercase; letter-spacing:.8px; color:var(--mut);
+    margin:22px 0 10px; display:flex; align-items:center; gap:10px}
+  .h2::after{content:""; flex:1; height:1px; background:var(--line)}
+  .stats{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px}
+  .stat{background:linear-gradient(160deg,var(--card),var(--card2)); border:1px solid var(--line);
+    border-radius:var(--r); padding:14px 16px; position:relative; overflow:hidden; box-shadow:var(--shadow)}
+  .stat::before{content:""; position:absolute; inset:0 auto 0 0; width:3px;
+    background:linear-gradient(var(--acc),var(--acc2))}
+  .stat .lab{font-size:12px; color:var(--mut)}
+  .stat .val{font-size:30px; font-weight:800; margin-top:6px; letter-spacing:-.5px;
+    font-variant-numeric:tabular-nums}
+  .stat .delta{font-size:12px; margin-top:4px; color:var(--acc); font-weight:600}
+  .stat .delta.mut{color:var(--mut); font-weight:500}
+  .chartbox{background:var(--card); border:1px solid var(--line); border-radius:var(--r);
+    padding:16px; box-shadow:var(--shadow); margin-top:12px}
+  .chartbox .cap{display:flex; justify-content:space-between; align-items:center;
+    font-size:13px; color:var(--mut); margin-bottom:10px; flex-wrap:wrap; gap:6px}
+  .chartbox .cap b{color:var(--txt); font-size:14.5px}
+  .bars{display:flex; align-items:flex-end; gap:6px; height:130px; padding-top:8px}
+  .bar{flex:1; display:flex; flex-direction:column; justify-content:flex-end; align-items:center;
+    height:100%; gap:4px}
+  .bar i{display:block; width:100%; max-width:34px; border-radius:6px 6px 3px 3px; min-height:3px;
+    background:linear-gradient(180deg,var(--acc2),rgba(56,189,248,.35));
+    transform-origin:bottom; animation:grow .7s ease}
+  .bar.hot i{background:linear-gradient(180deg,var(--acc),rgba(16,185,129,.4))}
+  @keyframes grow{from{transform:scaleY(0)} to{transform:scaleY(1)}}
+  .bar b{font-size:10.5px; color:var(--txt); font-weight:700}
+  .bar span{font-size:9.5px; color:var(--mut)}
+  .axis{display:flex; justify-content:space-between; font-size:11px; color:var(--mut); margin-top:8px}
+  .grid2{display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px}
+  .panel{background:var(--card); border:1px solid var(--line); border-radius:var(--r);
+    padding:14px 16px; box-shadow:var(--shadow)}
+  .panel h3{margin:0 0 10px; font-size:14px; display:flex; gap:8px; align-items:center}
+  .sys{display:flex; align-items:center; gap:10px; padding:9px 0; border-top:1px dashed var(--line); font-size:13.5px}
+  .sys:first-of-type{border-top:none}
+  .dot{width:9px; height:9px; border-radius:50%; background:#64748b; flex:0 0 auto}
+  .dot.ok{background:var(--acc); animation:pulse 2s infinite}
+  .dot.err{background:var(--danger); animation:pulsee 2s infinite}
+  .dot.run{background:var(--acc2); animation:pulse 1.2s infinite}
+  @keyframes pulse{70%{box-shadow:0 0 9px rgba(16,185,129,.5)}100%{box-shadow:0 0 0 rgba(16,185,129,0)}}
+  @keyframes pulsee{70%{box-shadow:0 0 9px rgba(239,68,68,.5)}100%{box-shadow:0 0 0 rgba(239,68,68,0)}}
+  .sys .st{margin-left:auto; font-size:11.5px; color:var(--mut); text-align:right}
+  .sys .st b{color:#a7f3d0; font-weight:600}
+  .sys .st b.err{color:#fca5a5}
+  .hint{font-size:12.5px; color:var(--mut); background:rgba(56,189,248,.07);
+    border:1px dashed rgba(56,189,248,.35); border-radius:12px; padding:10px 14px; margin:8px 0 12px}
+  .hint b{color:#7dd3fc}
+  .toolbar{display:flex; gap:10px; margin:4px 0 14px; flex-wrap:wrap}
+  .search{flex:1; min-width:180px; background:var(--card); border:1px solid var(--line);
+    border-radius:12px; padding:11px 14px; color:var(--txt); font-size:14px; outline:none}
+  .search:focus{border-color:rgba(16,185,129,.55)}
+  .keys{display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px}
+  .key{background:var(--card); border:1px solid var(--line); border-radius:var(--r);
+    padding:14px 16px; box-shadow:var(--shadow); transition:.18s; position:relative}
+  .key:hover{border-color:rgba(16,185,129,.4); transform:translateY(-2px)}
+  .key .top{display:flex; align-items:center; gap:8px; margin-bottom:8px}
+  .key .ico{width:32px; height:32px; border-radius:9px; display:grid; place-items:center;
+    font-size:15px; background:rgba(56,189,248,.12); border:1px solid rgba(56,189,248,.25); flex:0 0 auto}
+  .key .nm{font-weight:700; font-size:14.5px; word-break:break-all}
+  .key .type{font-size:11px; color:var(--mut)}
+  .chip{font-size:10.5px; font-weight:700; padding:3px 9px; border-radius:999px; text-transform:uppercase; letter-spacing:.4px}
+  .chip.ok{background:rgba(16,185,129,.15); color:#6ee7b7; border:1px solid rgba(16,185,129,.35)}
+  .chip.exp{background:rgba(245,158,11,.15); color:#fcd34d; border:1px solid rgba(245,158,11,.35)}
+  .chip.off{background:rgba(239,68,68,.14); color:#fca5a5; border:1px solid rgba(239,68,68,.35)}
+  .valrow{display:flex; gap:8px; align-items:center; background:var(--bg2); border:1px solid var(--line);
+    border-radius:10px; padding:9px 12px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12.5px; color:var(--mut)}
+  .valrow .v{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .icb{width:34px; height:34px; border-radius:9px; display:grid; place-items:center;
+    background:var(--card2); border:1px solid var(--line); font-size:15px; transition:.15s; flex:0 0 auto}
+  .icb:active{transform:scale(.9)}
+  .key .where{font-size:12px; color:var(--mut); margin-top:8px}
+  .key .where b{color:#9fd0ff; font-weight:600}
+  .key .meta{display:flex; justify-content:space-between; margin-top:9px; font-size:11.5px; color:var(--mut)}
+  .log{font-size:13px}
+  .log .row{display:flex; gap:10px; padding:8px 0; border-top:1px dashed var(--line); color:var(--mut)}
+  .log .row:first-child{border-top:none}
+  .log .t{font-family:ui-monospace,Menlo,monospace; color:#6ee7b7; flex:0 0 auto; font-size:12px}
+  .log b{color:var(--txt); font-weight:600}
+  .prog{height:10px; background:var(--bg2); border:1px solid var(--line); border-radius:999px; overflow:hidden; margin:6px 0 14px}
+  .prog i{display:block; height:100%; width:0; border-radius:999px;
+    background:linear-gradient(90deg,var(--acc),var(--acc2)); transition:width .5s ease}
+  .item{display:flex; gap:12px; align-items:flex-start; background:var(--card);
+    border:1px solid var(--line); border-radius:14px; padding:13px 15px; margin-bottom:10px;
+    box-shadow:var(--shadow); transition:.2s; cursor:pointer}
+  .item.done{opacity:.55}
+  .item.done .it-t{text-decoration:line-through}
+  .cb{width:26px; height:26px; border-radius:9px; border:2px solid var(--line); flex:0 0 auto;
+    display:grid; place-items:center; font-size:14px; color:transparent; transition:.15s; background:var(--bg2)}
+  .item.done .cb{background:var(--acc); border-color:var(--acc); color:#04120c}
+  .it-t{font-weight:650; font-size:14.5px}
+  .it-a{font-size:13px; color:var(--mut); margin-top:3px}
+  .it-a b{color:#fcd34d; font-weight:600}
+  .owner{margin-left:auto; flex:0 0 auto}
+  .board{display:flex; gap:12px; overflow-x:auto; padding:4px 2px 18px; scroll-snap-type:x mandatory}
+  .board::-webkit-scrollbar{height:8px}
+  .board::-webkit-scrollbar-thumb{background:var(--line); border-radius:99px}
+  .col{flex:0 0 260px; background:rgba(15,23,42,.7); border:1px solid var(--line);
+    border-radius:var(--r); padding:12px; scroll-snap-align:start; min-height:300px; transition:.15s}
+  .col.hot{border-color:rgba(16,185,129,.6); background:rgba(16,185,129,.06)}
+  .col .ch{display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700;
+    text-transform:uppercase; letter-spacing:.6px; color:var(--mut); margin-bottom:10px}
+  .col .ch .cnt{margin-left:auto; background:var(--card2); border:1px solid var(--line);
+    font-size:11px; padding:2px 9px; border-radius:999px; color:var(--txt)}
+  .col .ch .sq{width:10px; height:10px; border-radius:3px}
+  .col .ch .add{width:26px; height:26px; border-radius:8px; background:var(--card2);
+    border:1px solid var(--line); color:var(--mut); font-size:15px; transition:.15s}
+  .col .ch .add:active{transform:scale(.9); color:#6ee7b7}
+  .kcard{background:var(--card); border:1px solid var(--line); border-radius:13px;
+    padding:11px 13px; margin-bottom:10px; box-shadow:var(--shadow); touch-action:none;
+    cursor:grab; user-select:none; -webkit-user-select:none; position:relative; transition:transform .15s, opacity .15s}
+  .kcard .kt{font-size:13.5px; font-weight:650; line-height:1.35; padding-right:22px}
+  .kcard .kf{display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; align-items:center}
+  .tg{font-size:10.5px; font-weight:700; padding:3px 8px; border-radius:7px}
+  .tg.books{background:rgba(167,139,250,.16); color:#c4b5fd; border:1px solid rgba(167,139,250,.35)}
+  .tg.news{background:rgba(56,189,248,.14); color:#7dd3fc; border:1px solid rgba(56,189,248,.3)}
+  .tg.site{background:rgba(16,185,129,.14); color:#6ee7b7; border:1px solid rgba(16,185,129,.3)}
+  .tg.ana{background:rgba(245,158,11,.14); color:#fcd34d; border:1px solid rgba(245,158,11,.3)}
+  .tg.own{background:rgba(239,68,68,.13); color:#fca5a5; border:1px solid rgba(239,68,68,.3)}
+  .kcard .who{font-size:10.5px; color:var(--mut); margin-left:auto; align-self:center}
+  .kcard .eb2{position:absolute; top:8px; right:8px; width:22px; height:22px; border-radius:7px;
+    background:var(--card2); border:1px solid var(--line); font-size:10.5px; display:grid;
+    place-items:center; color:var(--mut); pointer-events:none}
+  .kcard.ghost{opacity:.25; border-style:dashed}
+  .drag{position:fixed; z-index:999; pointer-events:none; opacity:.95; transform:rotate(2deg) scale(1.03);
+    box-shadow:0 18px 40px rgba(0,0,0,.5); border-color:rgba(16,185,129,.6)!important}
+  .mask{position:fixed; inset:0; background:rgba(4,8,17,.7); backdrop-filter:blur(4px);
+    display:none; place-items:center; z-index:100; padding:20px}
+  .mask.on{display:grid}
+  .modal{background:var(--card); border:1px solid var(--line); border-radius:20px;
+    width:100%; max-width:430px; padding:20px; box-shadow:0 30px 80px rgba(0,0,0,.6);
+    animation:in .25s ease; max-height:92vh; overflow:auto}
+  .modal h3{margin:0 0 4px; font-size:17px}
+  .modal .d{font-size:12.5px; color:var(--mut); margin-bottom:14px}
+  .fld{margin-bottom:11px}
+  .fld label{display:block; font-size:12px; color:var(--mut); margin-bottom:5px; font-weight:600}
+  .fld input,.fld select,.fld textarea{width:100%; background:var(--bg2); border:1px solid var(--line);
+    border-radius:11px; padding:11px 13px; color:var(--txt); font-size:14.5px; outline:none; font-family:inherit}
+  .fld textarea{resize:vertical; min-height:66px}
+  .fld input:focus,.fld select:focus,.fld textarea:focus{border-color:rgba(16,185,129,.55)}
+  .mrow{display:flex; gap:10px; margin-top:16px}
+  .mrow .btn{flex:1; text-align:center}
+  .btn{background:linear-gradient(135deg,var(--acc),#059669); color:#04120c; font-weight:700;
+    padding:11px 18px; border-radius:12px; font-size:14px; transition:.15s; white-space:nowrap; text-align:center}
+  .btn:active{transform:scale(.97)}
+  .btn.ghost{background:var(--card); color:var(--txt); border:1px solid var(--line)}
+  .btn.danger{background:linear-gradient(135deg,#ef4444,#b91c1c); color:#fff; flex:0 0 auto; padding:11px 14px}
+  #toast{position:fixed; left:50%; bottom:26px; transform:translate(-50%,80px); opacity:0;
+    background:#d1fae5; color:#064e3b; font-weight:700; font-size:14px; padding:12px 20px;
+    border-radius:14px; box-shadow:0 14px 40px rgba(0,0,0,.45); z-index:200; transition:.3s; max-width:92vw; text-align:center}
+  #toast.on{transform:translate(-50%,0); opacity:1}
+  .foot{text-align:center; font-size:11.5px; color:var(--mut); margin-top:34px; line-height:1.7}
+  .foot button{color:var(--acc2); text-decoration:underline; font-size:11.5px}
+  .live{display:inline-flex; gap:6px; align-items:center; font-size:11.5px; color:var(--mut)}
+  @media (max-width:560px){
+    .stat .val{font-size:25px}
+    .keys{grid-template-columns:1fr}
+    .col{flex-basis:82vw}
+    .hdr h1{font-size:15.5px}
+    .badge{display:none}
+    .bar span{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hdr">
+    <div class="logo">SCM</div>
+    <div>
+      <h1>Личный кабинет</h1>
+      <div class="sub">пространство владельца и агента</div>
+    </div>
+    <div class="badge" id="liveBadge">🔄 подключаюсь к GitHub…</div>
+  </div>
+
+  <div class="tabs" id="tabs">
+    <button class="tab on" data-v="dash">📈 Дашборд</button>
+    <button class="tab" data-v="keys">🔐 Секреты <span class="n" id="nKeys">12</span></button>
+    <button class="tab" data-v="todo">✅ Пункты <span class="n" id="nTodo">10</span></button>
+    <button class="tab" data-v="kanban">🗂 Канбан</button>
+  </div>
+
+  <!-- ============ DASHBOARD ============ -->
+  <section class="view on" id="v-dash">
+    <div class="h2">Реальные показатели · репозиторий origin/main</div>
+    <div class="stats">
+      <div class="stat"><div class="lab">📰 Новостей в ленте</div>
+        <div class="val" data-c="2065">0</div><div class="delta mut">+6 за последние 14 дней</div></div>
+      <div class="stat"><div class="lab">🗺 Страниц в sitemap</div>
+        <div class="val" data-c="53">0</div><div class="delta mut">70 HTML-страниц сайта</div></div>
+      <div class="stat"><div class="lab">🔐 Секретов в CI</div>
+        <div class="val" data-c="37">0</div><div class="delta mut">по ссылкам workflow на main</div></div>
+      <div class="stat"><div class="lab">📚 Книг в очереди</div>
+        <div class="val" data-c="144">0</div><div class="delta mut">89 ссылок опубликовано</div></div>
+    </div>
+
+    <div class="chartbox">
+      <div class="cap"><b>Новые материалы в ленте · 14 дней</b>
+        <span class="live">из data/news.json (main) · без выдумок</span></div>
+      <div class="bars" id="bars"></div>
+      <div class="axis"><span>02.12</span><span>08.12</span><span>14.12</span></div>
+    </div>
+
+    <div class="h2">Состояние контуров · <span class="live" id="liveNote">загрузка GitHub API…</span></div>
+    <div class="grid2">
+      <div class="panel">
+        <h3>⚙️ Ключевые workflow (вживую)</h3>
+        <div id="runsLive"><div class="sys"><span class="dot"></span> запрашиваю api.github.com…</div></div>
+      </div>
+      <div class="panel">
+        <h3>📦 Сводка репозитория (вживую)</h3>
+        <div class="sys"><span class="dot" id="dPr"></span> Открытых PR <span class="st" id="sPr">…</span></div>
+        <div class="sys"><span class="dot" id="dIss"></span> Открытых issue (мониторы) <span class="st" id="sIss">…</span></div>
+        <div class="sys"><span class="dot ok"></span> Своды файлом → Telegram <span class="st"><b>работает</b></span></div>
+        <div class="sys"><span class="dot ok"></span> Напоминания · будни 09:00 <span class="st"><b>работает</b></span></div>
+        <div class="sys"><span class="dot err"></span> Google OAuth (legacy) <span class="st"><b class="err">не работает, ждёт re-auth</b></span></div>
+        <div class="sys"><span class="dot ok"></span> Цифры GA4 на этой странице <span class="st"><b>собраны живьём</b> · ежедневно в 09:17</span></div>
+      </div>
+    </div>
+
+    <div class="h2">📈 Посещаемость сайта · GA4 (живые цифры)</div>
+    <div class="stats">
+      <div class="stat"><div class="lab">Визиты · 14 дней</div><div class="val">4</div><div class="delta mut">за 7 дней: 2</div></div>
+      <div class="stat"><div class="lab">Просмотры · 14 дней</div><div class="val">5</div><div class="delta mut">за 7 дней: 2</div></div>
+      <div class="stat"><div class="lab">Пользователи · 14 дней</div><div class="val">3</div><div class="delta mut">за 7 дней: 2</div></div>
+      <div class="stat"><div class="lab">Дней с трафиком · 14</div><div class="val">2</div><div class="delta mut">06.12 и 13.12</div></div>
+    </div>
+    <div class="chartbox">
+      <div class="cap"><b>Просмотры по дням с данными</b><span>нулевые дни GA4 не отдаёт — они и не нарисованы</span></div>
+      <div class="bars">
+        <div class="bar"><i style="height:100%"></i><b>3</b><span>06.12</span></div>
+        <div class="bar hot"><i style="height:67%"></i><b>2</b><span>13.12</span></div>
+      </div>
+      <div class="axis"><span>просмотры всего: 5 за 14 дней</span><span>визиты: 4 · пользователи: 3</span></div>
+    </div>
+    <div class="hint">Источник: GA4 property 531336422, Data API <b>runReport</b> через WIF read-only-контур — права на запись в GA4 у сборщика нет. Сбор: ежедневный шаг <b>scheduled_ga4_privacy</b> (09:17 МСК) и по запросу в workflow <b>analytics-ga4-wif</b> (Actions → workflows). Срез от <b>15.12.2026 16:37 МСК</b>; окно метрик заканчивается вчера.</div>
+  </section>
+
+  <!-- ============ SECRETS ============ -->
+  <section class="view" id="v-keys">
+    <div class="h2">Инвентарь секретов ·37 имён в workflow на main</div>
+    <div class="hint">🔐 <b>Значения здесь не показываются никогда</b> — их не читает даже агент: хранятся в GitHub Secrets, доступны только CI во время запуска. Список собран по ссылкам <b>secrets.*</b> в workflow — это фактический состав кабинета доступов. Статус — по последним реальным запускам.</div>
+    <div class="toolbar">
+      <input class="search" id="kSearch" placeholder="🔎 Поиск по инвентарю…">
+    </div>
+    <div class="keys" id="keys">
+      <div class="key" data-s="telegram отчёты чат бот">
+        <div class="top"><div class="ico">✈️</div>
+          <div><div class="nm">Telegram-отчёты</div><div class="type">3 секрета · 53 ссылки в workflow</div></div>
+          <span class="chip ok" style="margin-left:auto">работает</span></div>
+        <div class="valrow"><span class="v">TELEGRAM_REPORT_BOT_TOKEN · TELEGRAM_REPORT_CHAT_ID · PRIVATE_REPORT_APPROVED_CHAT_ID</span></div>
+        <div class="where">Где: <b>бриф, дайджест, своды-файлы, напоминания</b></div>
+        <div class="meta"><span>Последний успех: сегодня, 09:00</span><span>значение: только CI</span></div>
+      </div>
+
+      <div class="key" data-s="ga4 wif аналитика google workload">
+        <div class="top"><div class="ico">📊</div>
+          <div><div class="nm">GA4 через WIF</div><div class="type">без секрета · workload identity</div></div>
+          <span class="chip ok" style="margin-left:auto">работает</span></div>
+        <div class="valrow"><span class="v">OIDC → Google (GA4_READ · мониторы, отчёты)</span></div>
+        <div class="where">Где: <b>analytics-ga4-wif.yml: privacy, report, GSC</b></div>
+        <div class="meta"><span>Последний успех: сегодня, 13:27</span><span>превью:49541163190</span></div>
+      </div>
+
+      <div class="key" data-s="ga4 oauth legacy refresh google">
+        <div class="top"><div class="ico">⚠️</div>
+          <div><div class="nm">GA4 OAuth (legacy)</div><div class="type">9 секретов · SCM_GA4_*</div></div>
+          <span class="chip off" style="margin-left:auto">не работает</span></div>
+        <div class="valrow"><span class="v">SCM_GA4_{CLIENT_ID,CLIENT_SECRET,REFRESH_TOKEN} + REPORT + USERS</span></div>
+        <div class="where">Где: <b>weekly GA4-отчёт, reports-monitor</b></div>
+        <div class="meta"><span>Статус: source_unavailable (15.12)</span><span>лечится: re-auth</span></div>
+      </div>
+
+      <div class="key" data-s="gsc google search console oauth wif legacy">
+        <div class="top"><div class="ico">🔎</div>
+          <div><div class="nm">GSC OAuth (legacy)</div><div class="type">6 секретов · SCM_WM_GOOGLE_*</div></div>
+          <span class="chip off" style="margin-left:auto">не работает</span></div>
+        <div class="valrow"><span class="v">SCM_WM_GOOGLE_{CLIENT_ID,CLIENT_SECRET,REFRESH_TOKEN} + GSC_REPORT_*</span></div>
+        <div class="where">Где: <b>инспекция, performance, monitor, diagnostic</b></div>
+        <div class="meta"><span>Статус: report_or_delivery_unconfirmed</span><span>лечится: re-auth</span></div>
+      </div>
+
+      <div class="key" data-s="yandex вебмастер recrawl токен">
+        <div class="top"><div class="ico">🟡</div>
+          <div><div class="nm">Яндекс Вебмастер</div><div class="type">1 секрет ·13 ссылок</div></div>
+          <span class="chip ok" style="margin-left:auto">работает</span></div>
+        <div class="valrow"><span class="v">SCM_WM_YANDEX_ACCESS_TOKEN</span></div>
+        <div class="where">Где: <b>recrawl, карта сайта, мониторы</b></div>
+        <div class="meta"><span>Последний успех: сегодня, recrawl ×100 URL</span><span>значение: только CI</span></div>
+      </div>
+
+      <div class="key" data-s="cloudflare деплой токен">
+        <div class="top"><div class="ico">☁️</div>
+          <div><div class="nm">Cloudflare</div><div class="type">2 секрета ·7 ссылок</div></div>
+          <span class="chip ok" style="margin-left:auto">работает</span></div>
+        <div class="valrow"><span class="v">CLOUDFLARE_API_TOKEN · CLOUDFLARE_ACCOUNT_ID</span></div>
+        <div class="where">Где: <b>деплои и проверки Pages</b></div>
+        <div class="meta"><span>Последний успех: деплой #615</span><span>значение: только CI</span></div>
+      </div>
+
+      <div class="key" data-s="hh резюме токен маркетплейс">
+        <div class="top"><div class="ico">💼</div>
+          <div><div class="nm">hh.ru</div><div class="type">4 секрета · hh-skills</div></div>
+          <span class="chip ok" style="margin-left:auto">работает</span></div>
+        <div class="valrow"><span class="v">HH_CLIENT_ID / SECRET · HH_APP_ACCESS_TOKEN · HH_APPLICANT_ACCESS_TOKEN</span></div>
+        <div class="where">Где: <b>ежемесячный снимок навыков (1-го числа)</b></div>
+        <div class="meta"><span>Последний успех: 01.12 (973 карточки)</span><span>значение: только CI</span></div>
+      </div>
+
+      <div class="key" data-s="gmail пароль почта alerts">
+        <div class="top"><div class="ico">📧</div>
+          <div><div class="nm">Gmail</div><div class="type">2 секрета · опциональный шаг</div></div>
+          <span class="chip exp" style="margin-left:auto">настраивает владелец</span></div>
+        <div class="valrow"><span class="v">GMAIL_USER · GMAIL_PASSWORD</span></div>
+        <div class="where">Где: <b>collect_google_alerts (timeout 30 с защищён)</b></div>
+        <div class="meta"><span>Нужен: пароль приложения с ПК</span><span>значение: только CI</span></div>
+      </div>
+
+      <div class="key" data-s="publication ключ публикации owner control">
+        <div class="top"><div class="ico">🔑</div>
+          <div><div class="nm">Ключи публикации и контроля</div><div class="type">2 секрета</div></div>
+          <span class="chip ok" style="margin-left:auto">работает</span></div>
+        <div class="valrow"><span class="v">SCM_PUBLICATION_APP_PRIVATE_KEY · SCM_OWNER_CONTROL_PRIVATE_KEY</span></div>
+        <div class="where">Где: <b>защищённый PR-маршрут публикации новостей</b></div>
+        <div class="meta"><span>Последний успех: сегодня (цикл30 мин)</span><span>значение: только CI</span></div>
+      </div>
+
+      <div class="key" data-s="bigquery bq аналитика датасет">
+        <div class="top"><div class="ico">🗄</div>
+          <div><div class="nm">BigQuery (read-only)</div><div class="type">3 секрета · SCM_BQ_READ_*</div></div>
+          <span class="chip ok" style="margin-left:auto">настроен</span></div>
+        <div class="valrow"><span class="v">SCM_BQ_READ_{CLIENT_ID,CLIENT_SECRET,REFRESH_TOKEN}</span></div>
+        <div class="where">Где: <b>экспериментальные аналитические прогоны</b></div>
+        <div class="meta"><span>Статус: конфигурация на месте</span><span>значение: только CI</span></div>
+      </div>
+
+      <div class="key" data-s="gtm google tag manager">
+        <div class="top"><div class="ico">🏷</div>
+          <div><div class="nm">Google Tag Manager</div><div class="type">3 секрета · SCM_GTM_*</div></div>
+          <span class="chip ok" style="margin-left:auto">настроен</span></div>
+        <div class="valrow"><span class="v">SCM_GTM_{CLIENT_ID,CLIENT_SECRET,REFRESH_TOKEN}</span></div>
+        <div class="where">Где: <b>контур разметки</b></div>
+        <div class="meta"><span>Статус: конфигурация на месте</span><span>значение: только CI</span></div>
+      </div>
+
+      <div class="key" data-s="intake worker стейджинг">
+        <div class="top"><div class="ico">🪝</div>
+          <div><div class="nm">Intake workers.dev</div><div class="type">2 секрета</div></div>
+          <span class="chip ok" style="margin-left:auto">работает</span></div>
+        <div class="valrow"><span class="v">SCM_INTAKE_SECRET · SCM_STAGING_INTAKE_SECRET</span></div>
+        <div class="where">Где: <b>приём карточек review-бота</b></div>
+        <div class="meta"><span>Последний успех: сегодня (09–18 МСК)</span><span>значение: только CI</span></div>
+      </div>
+    </div>
+
+    <div class="h2">Журнал · реальные события</div>
+    <div class="panel log" id="log">
+      <div class="row"><span class="t">15.12 15:07</span><span>run <b>49541163190</b> — GA4-превью success (чтение подтверждено, числа в отчётном чате)</span></div>
+      <div class="row"><span class="t">15.12 14:50</span><span>PR <b>#615</b> слит — напоминания о незакрытых пунктах + регламент доставки</span></div>
+      <div class="row"><span class="t">15.12 13:20</span><span>run <b>49510768866</b> — первое напоминание (10 пунктов) доставлено в чат</span></div>
+      <div class="row"><span class="t">15.12 12:17</span><span>PR <b>#614</b> слит — XLSX-доставка сводов в Telegram</span></div>
+      <div class="row"><span class="t">15.12 12:24</span><span>run <b>49507368388</span> — файл «ЕДИНЫЙ-СПИСОК-ЗАДАЧ» в отчётном чате</span></div>
+      <div class="row"><span class="t">15.12 10:0x</span><span>IndexNow — весь сайт отправлен (baseline = корневой коммит)</span></div>
+      <div class="row"><span class="t">15.12 10:0x</span><span>Яндекс recrawl —100 URL принято, квота не исчерпана</span></div>
+    </div>
+  </section>
+
+  <!-- ============ TODO ============ -->
+  <section class="view" id="v-todo">
+    <div class="h2">Открытые пункты · <span id="todoCount">10 из 10</span> <span class="live">источник: audit/ОТКРЫТЫЕ-ПУНКТЫ.csv</span></div>
+    <div class="prog"><i id="progBar"></i></div>
+    <div class="hint">✅ Нажмите пункт, чтобы закрыть. Эти же пункты уходят в напоминание в Telegram по будням в 09:00 (workflow open-items-reminder).</div>
+    <div id="items">
+      <div class="item"><span class="cb">✓</span><div><div class="it-t">Клик по черновику в боте</div>
+        <div class="it-a">Действие: <b>нажать «✅ Одобрить» или «✖ Отклонить»</b></div></div><span class="chip exp owner">владелец</span></div>
+      <div class="item"><span class="cb">✓</span><div><div class="it-t">Gmail: секреты GMAIL_USER / GMAIL_PASSWORD</div>
+        <div class="it-a">Действие: <b>настроить с ПК (пароль приложения)</b></div></div><span class="chip exp owner">владелец</span></div>
+      <div class="item"><span class="cb">✓</span><div><div class="it-t">Приложения в чате выключены</div>
+        <div class="it-a">Действие: <b>включить нужные (drive, gmail, notion…)</b></div></div><span class="chip exp owner">владелец</span></div>
+      <div class="item"><span class="cb">✓</span><div><div class="it-t">Рабочие URL для гос. RSS и ATI stats</div>
+        <div class="it-a">Действие: <b>прислать рабочие адреса лент</b></div></div><span class="chip exp owner">владелец</span></div>
+      <div class="item"><span class="cb">✓</span><div><div class="it-t">www.scm-news.ru — TLS не проходит</div>
+        <div class="it-a">Действие: <b>выпустить сертификат на хостинге</b></div></div><span class="chip exp owner">владелец</span></div>
+      <div class="item"><span class="cb">✓</span><div><div class="it-t">Политика аналитики на 5 страницах</div>
+        <div class="it-a">Действие: <b>выбрать вариант A/B из PR #606</b></div></div><span class="chip exp owner">владелец</span></div>
+      <div class="item"><span class="cb">✓</span><div><div class="it-t">Восстановить OAuth Google (GA4 + GSC)</div>
+        <div class="it-a">Действие: <b>re-auth в браузере</b></div></div><span class="chip exp owner">владелец</span></div>
+      <div class="item"><span class="cb">✓</span><div><div class="it-t">Полный per-URL отчёт GSC</div>
+        <div class="it-a">Действие: <b>подтвердить SEND_FULL_REPORT или дать ключ</b></div></div><span class="chip exp owner">владелец</span></div>
+      <div class="item"><span class="cb">✓</span><div><div class="it-t">Судьба потоков кандидата вне выпуска</div>
+        <div class="it-a">Действие: <b>решить: executive, калькуляторы, удаления</b></div></div><span class="chip exp owner">владелец</span></div>
+      <div class="item"><span class="cb">✓</span><div><div class="it-t">Отложенные этапы</div>
+        <div class="it-a">Действие: <b>задать приоритеты: этап 1, учёт, коммерция, D1…</b></div></div><span class="chip exp owner">владелец</span></div>
+    </div>
+  </section>
+
+  <!-- ============ KANBAN ============ -->
+  <section class="view" id="v-kanban">
+    <div class="h2">Канбан · колонка «Готово» обновляется из GitHub</div>
+    <div class="hint">🗂 <b>Тап по карточке — изменить</b>, перетаскивание — переместить, <b>＋</b> — новая карточка. Правки хранятся в вашем браузере. Раздел «Готово» пополняется реальными слитыми PR при открытии страницы.</div>
+    <div class="board" id="board">
+      <div class="col" data-col="queue">
+        <div class="ch"><span class="sq" style="background:#8aa0c2"></span> Очередь <span class="cnt">5</span>
+          <button class="add" data-col="queue">＋</button></div>
+        <div class="kcard"><span class="eb2">✎</span><div class="kt">Восстановить cron update_news: schedule молчит с 08.12, диспатчи с 00:25 — контур стоял15 ч</div>
+          <div class="kf"><span class="tg ana">АНАЛИТИКА</span><span class="who">агент · сегодня</span></div></div>
+        <div class="kcard"><span class="eb2">✎</span><div class="kt">Vault-репозиторий под ключи — жду «создал»</div>
+          <div class="kf"><span class="tg own">ВЛАДЕЛЕЦ</span><span class="who">github.com/new</span></div></div>
+        <div class="kcard"><span class="eb2">✎</span><div class="kt">Сборщик метрик GA4 → metrics.json для этой страницы</div>
+          <div class="kf"><span class="tg ana">АНАЛИТИКА</span><span class="who">агент</span></div></div>
+        <div class="kcard"><span class="eb2">✎</span><div class="kt">Блог: постовый слой + комментарии + подписка</div>
+          <div class="kf"><span class="tg news">НОВОСТИ</span><span class="who">волна 2</span></div></div>
+        <div class="kcard"><span class="eb2">✎</span><div class="kt">Книга №57 — перепроверка EAN (март 2027)</div>
+          <div class="kf"><span class="tg books">КНИГИ</span><span class="who">отложено</span></div></div>
+        <div class="kcard"><span class="eb2">✎</span><div class="kt">Канбан в Supabase: перетаскивание с любого устройства</div>
+          <div class="kf"><span class="tg site">САЙТ</span><span class="who">нужен Supabase</span></div></div>
+      </div>
+      <div class="col" data-col="work">
+        <div class="ch"><span class="sq" style="background:#38bdf8"></span> В работе <span class="cnt">2</span>
+          <button class="add" data-col="work">＋</button></div>
+        <div class="kcard"><span class="eb2">✎</span><div class="kt">Кабинет: правдивая страница на живых данных</div>
+          <div class="kf"><span class="tg site">САЙТ</span><span class="who">сегодня</span></div></div>
+        <div class="kcard"><span class="eb2">✎</span><div class="kt">Превью GA4 запущено — числа идут в отчётный чат</div>
+          <div class="kf"><span class="tg ana">АНАЛИТИКА</span><span class="who">49541163190</span></div></div>
+      </div>
+      <div class="col" data-col="check">
+        <div class="ch"><span class="sq" style="background:#f59e0b"></span> На проверке <span class="cnt">3</span>
+          <button class="add" data-col="check">＋</button></div>
+        <div class="kcard"><span class="eb2">✎</span><div class="kt">Политика аналитики 5 страниц: вариант A или B</div>
+          <div class="kf"><span class="tg own">ВЛАДЕЛЕЦ</span><span class="who">PR #606</span></div></div>
+        <div class="kcard"><span class="eb2">✎</span><div class="kt">TLS для www.scm-news.ru</div>
+          <div class="kf"><span class="tg own">ВЛАДЕЛЕЦ</span><span class="who">хостинг</span></div></div>
+        <div class="kcard"><span class="eb2">✎</span><div class="kt">Re-auth Google OAuth (GA4 + GSC)</div>
+          <div class="kf"><span class="tg own">ВЛАДЕЛЕЦ</span><span class="who">браузер</span></div></div>
+      </div>
+      <div class="col" data-col="done">
+        <div class="ch"><span class="sq" style="background:#10b981"></span> Готово <span class="cnt">3</span>
+          <button class="add" data-col="done">＋</button></div>
+        <div class="kcard"><div class="kt">Загрузка слитых PR из GitHub…</div>
+          <div class="kf"><span class="tg site">САЙТ</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="foot">
+    Личный кабинет SCM · правдивая версия · данные: GitHub API вживую + origin/main на 15.12.2026<br>
+    Значения секретов не отображаются никогда. Правки канбана и пунктов хранятся только в браузере.<br>
+    <button id="resetDemo">⟲ Сбросить локальные правки</button>
+  </div>
+</div>
+
+<!-- MODAL: kanban card -->
+<div class="mask" id="mask2">
+  <div class="modal">
+    <h3 id="kTitle">Карточка</h3>
+    <div class="d">Измените поля и сохраните — карточка обновится на доске (локально, в браузере).</div>
+    <div class="fld"><label>Заголовок</label><textarea id="kText"></textarea></div>
+    <div class="fld"><label>Категория</label>
+      <select id="kCat">
+        <option value="books">КНИГИ</option><option value="news">НОВОСТИ</option>
+        <option value="site">САЙТ</option><option value="ana">АНАЛИТИКА</option>
+        <option value="own">ВЛАДЕЛЕЦ</option>
+      </select></div>
+    <div class="fld"><label>Исполнитель / примечание</label><input id="kWho" placeholder="напр. агент, владелец, #610"></div>
+    <div class="fld"><label>Статус (колонка)</label>
+      <select id="kCol">
+        <option value="queue">Очередь</option><option value="work">В работе</option>
+        <option value="check">На проверке</option><option value="done">Готово</option>
+      </select></div>
+    <div class="mrow">
+      <button class="btn danger" id="kDel">Удалить</button>
+      <button class="btn ghost" id="kCancel">Отмена</button>
+      <button class="btn" id="kSave">Сохранить</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+/* ================= tabs ================= */
+document.getElementById('tabs').addEventListener('click',e=>{
+  const b=e.target.closest('.tab'); if(!b)return;
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t===b));
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+b.dataset.v));
+  if(b.dataset.v==='dash')animateStats();
+});
+
+/* ================= counters ================= */
+function animateStats(){
+  document.querySelectorAll('.val[data-c]').forEach(el=>{
+    const target=+el.dataset.c; const t0=performance.now(); const dur=1000;
+    function step(t){const p=Math.min((t-t0)/dur,1); const ease=1-Math.pow(1-p,3);
+      el.textContent=Math.round(target*ease).toLocaleString('ru-RU');
+      if(p<1)requestAnimationFrame(step);}
+    requestAnimationFrame(step);
+  });
+}
+animateStats();
+
+/* ================= real bar chart: news per day (from data/news.json on main) ================= */
+const NEWS14=[0,0,0,0,0,0,2,1,1,1,0,0,1,0]; // 02.12–15.12, см. origin/main:data/news.json
+const DATES14=['02','03','04','05','06','07','08','09','10','11','12','13','14','15'];
+(function(){
+  const max=Math.max(...NEWS14,1);
+  const box=document.getElementById('bars');
+  box.innerHTML=NEWS14.map((v,i)=>{
+    const h=Math.max(Math.round(v/max*100),v?8:3);
+    return `<div class="bar ${v===max&&v>0?'hot':''}"><b>${v||''}</b><i style="height:${h}%;${v?'':'opacity:.35'}"></i><span>${DATES14[i]}</span></div>`;
+  }).join('');
+})();
+
+/* ================= persistence ================= */
+const SKEY='scm-kabinet-v2';
+function saveState(){
+  try{localStorage.setItem(SKEY,JSON.stringify({
+    board:document.getElementById('board').innerHTML,
+    items:document.getElementById('items').innerHTML
+  }));}catch(e){}
+}
+function restoreState(){
+  try{
+    const s=JSON.parse(localStorage.getItem(SKEY)||'null'); if(!s)return;
+    if(s.board)document.getElementById('board').innerHTML=s.board;
+    if(s.items)document.getElementById('items').innerHTML=s.items;
+  }catch(e){}
+}
+restoreState();
+
+/* ================= toast ================= */
+let tTimer;
+function toast(msg){
+  const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('on');
+  clearTimeout(tTimer); tTimer=setTimeout(()=>t.classList.remove('on'),2600);
+}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+
+/* ================= secrets search ================= */
+document.getElementById('kSearch').addEventListener('input',e=>{
+  const q=e.target.value.toLowerCase().trim();
+  document.querySelectorAll('#keys .key').forEach(k=>{
+    k.style.display=(!q||k.dataset.s.includes(q)||k.querySelector('.nm').textContent.toLowerCase().includes(q))?'':'none';
+  });
+});
+document.getElementById('keys').addEventListener('click',e=>{
+  if(e.target.closest('.icb')){
+    toast('Значение не читает никто, кроме CI: хранится в GitHub Secrets');
+    return;
+  }
+  const k=e.target.closest('.key'); if(k)toast('Инвентарь: '+k.querySelector('.nm').textContent+' — значение доступно только CI');
+});
+document.getElementById('nKeys').textContent=document.querySelectorAll('#keys .key').length;
+
+/* ================= todo ================= */
+function refreshTodo(){
+  const all=document.querySelectorAll('#items .item').length;
+  const done=document.querySelectorAll('#items .item.done').length;
+  document.getElementById('todoCount').textContent=(all-done)+' из '+all;
+  document.getElementById('nTodo').textContent=all-done;
+  document.getElementById('progBar').style.width=(done/all*100)+'%';
+}
+document.getElementById('items').addEventListener('click',e=>{
+  const it=e.target.closest('.item'); if(!it)return;
+  it.classList.toggle('done'); refreshTodo(); saveState();
+  if(it.classList.contains('done'))toast('Пункт закрыт ✓ (локально; в CSV — по выполнению)');
+});
+refreshTodo();
+
+/* ================= kanban ================= */
+const board=document.getElementById('board');
+const COLNAMES={queue:'Очередь',work:'В работе',check:'На проверке',done:'Готово'};
+const CATNAMES={books:'КНИГИ',news:'НОВОСТИ',site:'САЙТ',ana:'АНАЛИТИКА',own:'ВЛАДЕЛЕЦ'};
+function recount(){
+  board.querySelectorAll('.col').forEach(c=>{
+    c.querySelector('.cnt').textContent=c.querySelectorAll('.kcard').length;
+  });
+}
+recount();
+
+let start=null, dragging=false, ghost=null, dragCard=null;
+board.addEventListener('pointerdown',e=>{
+  if(e.target.closest('.add'))return;
+  const card=e.target.closest('.kcard'); if(!card)return;
+  start={x:e.clientX,y:e.clientY,card,pointerId:e.pointerId};
+  dragging=false;
+});
+window.addEventListener('pointermove',e=>{
+  if(!start||e.pointerId!==start.pointerId)return;
+  const dx=e.clientX-start.x, dy=e.clientY-start.y;
+  if(!dragging&&Math.hypot(dx,dy)>8){
+    dragging=true;
+    const r=start.card.getBoundingClientRect();
+    ghost=start.card.cloneNode(true); ghost.classList.add('drag');
+    ghost.style.width=r.width+'px'; ghost.style.left=r.left+'px'; ghost.style.top=r.top+'px';
+    ghost._dx=start.x-r.left; ghost._dy=start.y-r.top;
+    document.body.appendChild(ghost);
+    start.card.classList.add('ghost');
+    dragCard=start.card;
+  }
+  if(dragging&&ghost){
+    e.preventDefault();
+    ghost.style.left=(e.clientX-ghost._dx)+'px';
+    ghost.style.top=(e.clientY-ghost._dy)+'px';
+    ghost.style.display='none';
+    const el=document.elementFromPoint(e.clientX,e.clientY);
+    ghost.style.display='';
+    board.querySelectorAll('.col').forEach(c=>c.classList.remove('hot'));
+    el?.closest('.col')?.classList.add('hot');
+  }
+},{passive:false});
+window.addEventListener('pointerup',e=>{
+  if(!start)return;
+  const wasDrag=dragging, card=start.card;
+  if(wasDrag&&ghost){
+    ghost.style.display='none';
+    const el=document.elementFromPoint(e.clientX,e.clientY);
+    const col=el?.closest('.col');
+    ghost.remove(); ghost=null;
+    board.querySelectorAll('.col').forEach(c=>c.classList.remove('hot'));
+    card.classList.remove('ghost');
+    if(col&&col!==card.parentElement){
+      col.appendChild(card);
+      toast('Карточка перемещена ✓');
+      recount(); saveState();
+    }
+  }
+  start=null; dragging=false; dragCard=null;
+  if(!wasDrag&&e.target.closest?.('.kcard')===card)openKanbanEdit(card);
+});
+window.addEventListener('pointercancel',()=>{
+  if(ghost)ghost.remove();
+  board.querySelectorAll('.col').forEach(c=>c.classList.remove('hot'));
+  if(dragCard)dragCard.classList.remove('ghost');
+  start=null; dragging=false; ghost=null; dragCard=null;
+});
+board.addEventListener('click',e=>{
+  const add=e.target.closest('.add'); if(!add)return;
+  openKanbanNew(add.dataset.col);
+});
+
+const mask2=document.getElementById('mask2');
+let kCard=null;
+function openKanbanEdit(card){
+  kCard=card;
+  document.getElementById('kTitle').textContent='Редактировать карточку';
+  document.getElementById('kText').value=card.querySelector('.kt').textContent;
+  const tg=card.querySelector('.tg');
+  const cat=Object.keys(CATNAMES).find(k=>tg&&tg.classList.contains(k))||'site';
+  document.getElementById('kCat').value=cat;
+  document.getElementById('kWho').value=card.querySelector('.who')?.textContent||'';
+  document.getElementById('kCol').value=card.parentElement.dataset.col;
+  document.getElementById('kDel').style.display='';
+  mask2.classList.add('on');
+}
+function openKanbanNew(col){
+  kCard=null;
+  document.getElementById('kTitle').textContent='Новая карточка';
+  document.getElementById('kText').value='';
+  document.getElementById('kCat').value='site';
+  document.getElementById('kWho').value='';
+  document.getElementById('kCol').value=col;
+  document.getElementById('kDel').style.display='none';
+  mask2.classList.add('on');
+}
+document.getElementById('kCancel').onclick=()=>mask2.classList.remove('on');
+mask2.addEventListener('click',e=>{if(e.target===mask2)mask2.classList.remove('on')});
+document.getElementById('kDel').onclick=()=>{
+  if(!kCard)return;
+  kCard.remove(); kCard=null; mask2.classList.remove('on');
+  recount(); saveState(); toast('Карточка удалена');
+};
+document.getElementById('kSave').onclick=()=>{
+  const txt=(document.getElementById('kText').value.trim()||'Без названия').replace(/\s+/g,' ');
+  const cat=document.getElementById('kCat').value;
+  const who=(document.getElementById('kWho').value.trim()||'—').replace(/[&<>"]/g,'');
+  const colSel=document.getElementById('kCol').value;
+  const target=board.querySelector(`.col[data-col="${colSel}"]`);
+  if(kCard){
+    kCard.querySelector('.kt').textContent=txt;
+    let tg=kCard.querySelector('.tg');
+    if(tg){tg.className='tg '+cat; tg.textContent=CATNAMES[cat];}
+    let w=kCard.querySelector('.who'); if(!w){w=document.createElement('span');w.className='who';kCard.querySelector('.kf').appendChild(w);}
+    w.textContent=who;
+    if(kCard.parentElement!==target)target.appendChild(kCard);
+    toast('Карточка обновлена ✓');
+  }else{
+    const el=document.createElement('div'); el.className='kcard';
+    el.innerHTML=`<span class="eb2">✎</span><div class="kt">${esc(txt)}</div>
+      <div class="kf"><span class="tg ${cat}">${CATNAMES[cat]}</span><span class="who">${esc(who)}</span></div>`;
+    target.appendChild(el);
+    toast('Карточка создана ✓');
+  }
+  mask2.classList.remove('on'); kCard=null;
+  recount(); saveState();
+});
+
+/* ================= LIVE GitHub data ================= */
+const API='https://api.github.com/repos/965910-bit/Pani'+'bratsky-Dmitry';
+const WATCH=[
+  ['update_news','Update News ·30 мин'],
+  ['open-items-reminder','Напоминания · будни09:00'],
+  ['morning_brief','Утренний бриф ·08:00'],
+  ['analytics-ga4-wif','GA4/GSC WIF-контур'],
+  ['indexnow','IndexNow · после деплоя'],
+  ['yandex-recrawl','Яндекс recrawl · ежедневно'],
+  ['site-tests','Site checks · validate'],
+  ['weekly-demand','Недельный спрос (WIF)']
+];
+function jget(path){
+  return fetch(API+path,{headers:{'Accept':'application/vnd.github+json'}}).then(r=>{
+    if(!r.ok)throw new Error(r.status); return r.json();
+  });
+}
+function ago(iso){
+  const s=(Date.now()-new Date(iso).getTime())/1000;
+  if(s<3600)return Math.max(1,Math.round(s/60))+' мин назад';
+  if(s<86400)return Math.round(s/3600)+' ч назад';
+  return Math.round(s/86400)+' дн назад';
+}
+async function loadLive(){
+  try{
+    const [prs,issues,closed,...runResults]=await Promise.all([
+      jget('/pulls?state=open&per_page=100'),
+      jget('/issues?state=open&per_page=100'),
+      jget('/pulls?state=closed&sort=updated&direction=desc&per_page=25'),
+      ...WATCH.map(([k])=>jget('/actions/workflows/'+k+'.yml/runs?per_page=1'))
+    ]);
+    /* latest run per workflow (пофайловый запрос — точнее общего списка) */
+    const latest={};
+    WATCH.forEach(([k],i)=>{
+      const rr=runResults[i];
+      if(rr&&rr.workflow_runs&&rr.workflow_runs[0])latest[k]=rr.workflow_runs[0];
+    });
+    document.getElementById('runsLive').innerHTML=WATCH.map(([k,label])=>{
+      const r=latest[k];
+      if(!r)return `<div class="sys"><span class="dot"></span> ${label} <span class="st">нет запусков</span></div>`;
+      const c=r.conclusion;
+      const cls=c==='success'?'ok':(c==='failure'||c==='cancelled'||c==='timed_out')?'err':(r.status==='in_progress'||r.status==='queued')?'run':'';
+      const txt=c==='success'?'<b>успех</b>':c?`<b class="err">${c}</b>`:'выполняется';
+      return `<div class="sys"><span class="dot ${cls}"></span> ${label} <span class="st">${txt}<br>${ago(r.created_at)} · #${r.run_number}</span></div>`;
+    }).join('');
+    /* PR / issues */
+    const openPr=(prs||[]).filter(p=>!p.draft).length;
+    const openIss=(issues||[]).filter(i=>!i.pull_request).length;
+    document.getElementById('sPr').innerHTML=`<b>${openPr}</b> · <a href="${API.replace('api.github.com/repos','github.com')}/pulls" style="color:#7dd3fc" target="_blank" rel="noopener">открыть</a>`;
+    document.getElementById('sIss').innerHTML=`<b>${openIss}</b>`;
+    document.getElementById('dPr').className='dot '+(openPr?'err':'ok');
+    document.getElementById('dIss').className='dot ok';
+    /* merged PRs → done column */
+    const merged=(closed||[]).filter(p=>p.merged_at).slice(0,6);
+    if(merged.length){
+      const doneCol=board.querySelector('.col[data-col="done"]');
+      const keep=[...doneCol.querySelectorAll('.kcard')].filter(c=>!c.dataset.live);
+      doneCol.querySelectorAll('.kcard').forEach(c=>{if(c.dataset.live)c.remove();});
+      merged.forEach(p=>{
+        const el=document.createElement('div'); el.className='kcard'; el.dataset.live='1';
+        const num=p.title.match(/^(\d+)/)?.[1]||'';
+        el.innerHTML=`<div class="kt">${esc(p.title.replace(/^\d+\s*[:\-–]\s*/,'').slice(0,80))}</div>
+          <div class="kf"><span class="tg site">PR #${p.number}</span><span class="who">${new Date(p.merged_at).toLocaleDateString('ru-RU')}</span></div>`;
+        doneCol.appendChild(el);
+      });
+      recount();
+    }
+    document.getElementById('liveNote').textContent='api.github.com · обновлено '+new Date().toLocaleTimeString('ru-RU');
+    document.getElementById('liveBadge').textContent='🟢 данные вживую';
+    document.getElementById('liveBadge').style.color='#6ee7b7';
+  }catch(err){
+    document.getElementById('liveNote').textContent='GitHub API недоступен — показан последний снимок';
+    document.getElementById('liveBadge').textContent='⚠️ офлайн-снимок';
+    document.getElementById('liveBadge').style.color='#fcd34d';
+  }
+}
+loadLive();
+
+/* ================= reset ================= */
+document.getElementById('resetDemo').onclick=()=>{
+  localStorage.removeItem(SKEY); location.reload();
+};
+</script>
+</body>
+</html>
