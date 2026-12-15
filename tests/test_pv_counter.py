@@ -1,0 +1,121 @@
+"""Свой счётчик посещаемости: провижининг, worker, beacon, деплой-workflow."""
+import pathlib
+import re
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import pv_counter_provision as pv
+
+
+class ProvisionTests(unittest.TestCase):
+    def test_zone_and_db_and_schema_flow(self):
+        calls = []
+
+        def fake_call(token, path, method='GET', body=None):
+            calls.append((method, path, body))
+            if path.startswith('/zones'):
+                return [{'id': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+                         'name': 'scm-news.ru', 'status': 'active'}]
+            if path.endswith('/d1/database') and method == 'GET':
+                return []
+            if path.endswith('/d1/database') and method == 'POST':
+                return {'name': pv.NAME, 'uuid': '11111111-2222-3333-4444-555555555555'}
+            if path.endswith('/query'):
+                return [{'success': True}]
+            raise AssertionError(path)
+
+        self.assertEqual(pv.ensure_zone('t', call=fake_call), 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
+        uuid, state = pv.ensure_db('a' * 32, 't', call=fake_call)
+        self.assertEqual(state, 'created')
+        self.assertEqual(pv.apply_schema('a' * 32, uuid, 't', call=fake_call), 'schema_ok')
+        self.assertTrue(any('query' in path for _, path, _ in calls))
+
+    def test_existing_database_is_reused(self):
+        def fake_call(token, path, method='GET', body=None):
+            if path.endswith('/d1/database') and method == 'GET':
+                return [{'name': pv.NAME, 'uuid': 'ffffffff-0000-0000-0000-000000000000'}]
+            raise AssertionError(path)
+
+        uuid, state = pv.ensure_db('a' * 32, 't', call=fake_call)
+        self.assertEqual(state, 'reused')
+        self.assertTrue(pv.UUID_RE.fullmatch(uuid))
+
+    def test_inactive_zone_fails_closed(self):
+        def fake_call(token, path, method='GET', body=None):
+            return []
+        with self.assertRaises(pv.PvError):
+            pv.ensure_zone('t', call=fake_call)
+
+    def test_patch_config_replaces_placeholder_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = pathlib.Path(tmp) / 'wrangler.toml'
+            config.write_text('database_id = "%s"\n' % pv.PLACEHOLDER, encoding='utf-8')
+            uuid = '11111111-2222-3333-4444-555555555555'
+            self.assertEqual(pv.patch_config(uuid, path=str(config)), 'config_patched')
+            text = config.read_text(encoding='utf-8')
+            self.assertIn(uuid, text)
+            self.assertNotIn(pv.PLACEHOLDER, text)
+            # Re-run keeps the already written id.
+            self.assertEqual(pv.patch_config(uuid, path=str(config)), 'config_patched')
+
+    def test_main_requires_credentials(self):
+        self.assertEqual(pv.main([], {'CLOUDFLARE_ACCOUNT_ID': '', 'CLOUDFLARE_API_TOKEN': ''}), 1)
+
+
+class WorkerFileTests(unittest.TestCase):
+    def setUp(self):
+        self.worker = (ROOT / 'worker' / 'index.js').read_text(encoding='utf-8')
+        self.config = (ROOT / 'worker' / 'wrangler.toml').read_text(encoding='utf-8')
+
+    def test_beacon_and_endpoints(self):
+        self.assertIn("'/api/pv.js'", self.worker)
+        self.assertIn("'/api/pv/stats'", self.worker)
+        self.assertIn('pv_daily', self.worker)
+        self.assertIn('ON CONFLICT (day, hour, path)', self.worker)
+        self.assertIn('Europe/Moscow', self.worker)
+
+    def test_privacy_pins(self):
+        for forbidden in ('localStorage', 'sessionStorage', 'document.cookie',
+                          'cf.connecting_ip', 'request.headers.get(\'cookie\')'):
+            self.assertNotIn(forbidden, self.worker, forbidden)
+        # Beacon sends only the path and an optional cross-site referrer origin.
+        self.assertIn('payload = { p: location.pathname }', self.worker)
+
+    def test_bot_filter_and_injection(self):
+        self.assertRegex(self.worker, r'const BOT_RE = /bot\|crawl')
+        self.assertIn("html.replace('</head>', '<script src=\"/api/pv.js\" defer></script></head>')",
+                      self.worker)
+
+    def test_wrangler_config_is_routed_and_d1_bound(self):
+        self.assertIn('pattern = "scm-news.ru/*"', self.config)
+        self.assertIn('database_name = "scm-pv"', self.config)
+        self.assertIn(pv.PLACEHOLDER, self.config)
+        self.assertIn(pv.PLACEHOLDER, (ROOT / 'scripts' / 'pv_counter_provision.py').read_text(encoding='utf-8'))
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_deploy_workflow_is_pinned_and_uses_existing_secrets(self):
+        workflow = (ROOT / '.github' / 'workflows' / 'worker-deploy.yml').read_text(encoding='utf-8')
+        for required in ('secrets.CLOUDFLARE_API_TOKEN', 'secrets.CLOUDFLARE_ACCOUNT_ID',
+                         'wrangler@4.173.1', 'scripts/pv_counter_provision.py',
+                         'WRANGLER_SEND_METRICS'):
+            self.assertIn(required, workflow, required)
+        uses = re.findall(r'uses:\s*(\S+)', workflow)
+        self.assertTrue(uses)
+        for action in uses:
+            self.assertRegex(action, r'^actions/[a-z-]+@[0-9a-f]{40}$', action)
+
+
+class CabinetBlockTests(unittest.TestCase):
+    def test_cabinet_reads_own_counter_stats(self):
+        page = (ROOT / 'kabinet-demo' / 'index.html').read_text(encoding='utf-8')
+        self.assertIn("/api/pv/stats", page)
+        self.assertIn('Своя посещаемость', page)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,12 @@
+name = "scm-pv"
+main = "index.js"
+compatibility_date = "2026-11-01"
+
+# The zone must be active in this Cloudflare account (NS moved from Reg.ru);
+# scripts/pv_counter_provision.py refuses to deploy before that.
+routes = [{ pattern = "scm-news.ru/*", zone_name = "scm-news.ru" }]
+
+[d1_databases]
+binding = "DB"
+database_name = "scm-pv"
+database_id = "REPLACE-WITH-D1-UUID"
