@@ -280,6 +280,30 @@
       <div class="axis"><span>просмотры всего: 5 за 14 дней</span><span>визиты: 4 · пользователи: 3</span></div>
     </div>
     <div class="hint">Источник: GA4 property 531336422, Data API <b>runReport</b> через WIF read-only-контур — права на запись в GA4 у сборщика нет. Сбор: ежедневный шаг <b>scheduled_ga4_privacy</b> (09:17 МСК) и по запросу в workflow <b>analytics-ga4-wif</b> (Actions → workflows). Срез от <b>15.12.2026 16:37 МСК</b>; окно метрик заканчивается вчера.</div>
+
+    <div class="h2">⚡ Своя посещаемость · счётчик на домене (первопартийный)</div>
+    <div class="stats">
+      <div class="stat"><div class="lab">Сегодня (МСК)</div><div class="val" id="pvToday">…</div><div class="delta mut" id="pvState">проверяю /api/pv/stats…</div></div>
+      <div class="stat"><div class="lab">За 14 дней</div><div class="val" id="pv14">…</div><div class="delta mut">данные идут сразу, без задержки</div></div>
+      <div class="stat"><div class="lab">Дней с трафиком</div><div class="val" id="pvDays">…</div><div class="delta mut">свой счётчик: без Google и Яндекс</div></div>
+    </div>
+    <div class="hint">Без cookie и без хранения IP: Worker на <b>scm-news.ru</b> вставляет бит в HTML, считает путь/день/час в своей D1. Не зависит от согласия на аналитику и от адблокеров. Разворачивается workflow <b>worker-deploy</b> после переноса NS в Cloudflare; до деплоя здесь «нет данных».</div>
+    <script>
+    (function () {
+      function state(text) { var el = document.getElementById('pvState'); if (el) el.textContent = text; }
+      function put(id, value) { var el = document.getElementById(id); if (el) el.textContent = String(value); }
+      fetch('/api/pv/stats', { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('bad'); return r.json(); })
+        .then(function (d) {
+          if (!d || d.ok !== true) throw new Error('bad');
+          put('pvToday', d.today);
+          put('pv14', d.total14);
+          put('pvDays', d.activeDays);
+          state('счётчик живой · обновлено ' + d.generated.slice(0, 16).replace('T', ' ') + 'Z');
+        })
+        .catch(function () { state('счётчик ещё не развёрнут — жду NS → Cloudflare + worker-deploy'); });
+    })();
+    </script>
   </section>
 
   <!-- ============ SECRETS ============ -->
