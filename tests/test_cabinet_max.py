@@ -75,7 +75,22 @@ class CabinetMaxTests(unittest.TestCase):
         for src in ('js/scm-supabase-config.js', 'js/scm-store.js',
                     'js/cabinet-dashboard.js', 'js/cabinet-hh.js',
                     'js/cabinet-community.js', 'js/cabinet-cloud.js'):
-            self.assertIn(src + '?v=20261218', page)
+            self.assertIn(src + '?v=20261219', page)
+
+    def test_network_never_hangs_forever(self):
+        """Вечная «Загрузка…» = дефект: таймаут10с + «Повторить» + резерв конфига."""
+        page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        # inline fallback config (anon key is publishable) — works even when
+        # the config file request is blocked by VPN/adblock
+        self.assertIn('window.SCM_SUPABASE = window.SCM_SUPABASE ||', page)
+        for f in ('js/cabinet-dashboard.js', 'js/cabinet-hh.js'):
+            src = (ROOT / f).read_text(encoding='utf-8')
+            self.assertIn('AbortController', src)
+            self.assertIn('10000', src)            #10s timeout
+            self.assertIn('retry-btn', src)
+            self.assertIn('Повторить', src)
+        dash = (ROOT / 'js' / 'cabinet-dashboard.js').read_text(encoding='utf-8')
+        self.assertIn('Файл конфигурации Supabase не загрузился', dash)
 
     def test_clickability_and_hh_dashboards(self):
         page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
