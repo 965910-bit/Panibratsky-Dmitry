@@ -22,7 +22,8 @@ class CabinetMaxTests(unittest.TestCase):
         dash = (ROOT / 'js' / 'cabinet-dashboard.js').read_text(encoding='utf-8')
         self.assertIn('/api/pv/stats', dash)
         self.assertIn('/api/rss', dash)
-        self.assertIn('временно недоступна', dash)   # friendly fallbacks
+        self.assertIn('временно недоступны', dash)   # friendly fallbacks (netMessage)
+        self.assertIn('fetchJson', dash)             #10s timeouts, no eternal loading
         self.assertIn('ensureAuth', dash)             # cloud counts only after login
 
     def test_kanban_max_features(self):
