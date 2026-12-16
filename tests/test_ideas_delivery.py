@@ -6,9 +6,8 @@ the standalone pages/config must keep their entry points.
 """
 import json
 import pathlib
+import re
 import unittest
-
-import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / '.github' / 'workflows'
@@ -31,19 +30,17 @@ def cron_minutes_ok(cron: str) -> bool:
 
 class WorkflowIdeaTests(unittest.TestCase):
     def _load(self, name):
+        """Stdlib-only: CI has no PyYAML, and we only need triggers+crons."""
         path = WORKFLOWS / name
         self.assertTrue(path.exists(), f'{name} missing')
-        data = yaml.safe_load(path.read_text(encoding='utf-8'))
-        # YAML1.1 parses the bare key `on` as boolean True.
-        self.assertTrue('on' in data or True in data, f'{name}: no trigger section')
-        return data
+        return path.read_text(encoding='utf-8')
 
-    def _assert_scheduled_and_dispatchable(self, name, data):
-        on = data.get('on', data.get(True))
-        self.assertIn('workflow_dispatch', on, f'{name}: manual run required')
-        self.assertIn('schedule', on, f'{name}: cron required')
-        for entry in on['schedule']:
-            cron = entry['cron']
+    def _assert_scheduled_and_dispatchable(self, name, body):
+        self.assertIn('workflow_dispatch:', body, f'{name}: manual run required')
+        self.assertIn('schedule:', body, f'{name}: cron required')
+        crons = re.findall(r"cron:\s*'([^']+)'", body)
+        self.assertTrue(crons, f'{name}: no cron expression found')
+        for cron in crons:
             self.assertTrue(cron_minutes_ok(cron), f'{name}: bad cron {cron!r}')
 
     def test_site_monitor_runs_hourly_and_can_alert(self):
