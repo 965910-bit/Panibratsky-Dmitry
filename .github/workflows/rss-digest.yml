@@ -90,6 +90,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          set -E
+          trap 'echo "::error title=RSS digest::failed at line $LINENO (exit $?)"' ERR
           if [ -z "$(git status --porcelain digest-data.json)" ]; then
             echo "digest unchanged - nothing to commit"
             exit 0
