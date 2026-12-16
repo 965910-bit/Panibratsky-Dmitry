@@ -182,6 +182,6 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (VitrineError, OSError, ValueError, KeyError) as exc:
-        print(f'vitrine failed: {exc}', file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 — one clear line for CI annotations
+        print(f'vitrine failed: {type(exc).__name__}: {exc}', file=sys.stderr)
         sys.exit(1)
