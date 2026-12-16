@@ -143,6 +143,22 @@ class EcosystemTests(unittest.TestCase):
         self.assertIn('content-length', uptime)
         self.assertIn('wire_ok', uptime)
 
+    def test_everything_interfering_disabled(self):
+        # command: turn off everything that can serve stale copies
+        trends = (ROOT / 'trends.html').read_text(encoding='utf-8')
+        self.assertNotIn('register-sw', trends)
+        sw = (ROOT / 'sw.js').read_text(encoding='utf-8')
+        self.assertIn('unregister', sw)
+        self.assertIn('caches.delete', sw)
+        self.assertNotIn('respondWith', sw)
+        prov = (ROOT / 'scripts' / 'pv_counter_provision.py').read_text(encoding='utf-8')
+        self.assertIn('--detach-route', prov)
+        self.assertIn('route_detached', prov)
+        self.assertIn('ensure_route_removed', prov)
+        wf = (ROOT / '.github' / 'workflows' / 'worker-route-off.yml').read_text(encoding='utf-8')
+        self.assertIn('worker-route-off' if False else '--detach-route', wf)
+        self.assertIn('CLOUDFLARE_API_KEY', wf)
+
     def test_no_legacy_surname_in_new_public_files(self):
         # Patterns are assembled so this test file never trips its own scan
         # (the site-wide surname test scans .py files too).
