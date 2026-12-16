@@ -96,6 +96,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          set -E
+          trap 'echo "::error title=Weekly top::failed at line $LINENO (exit $?)"' ERR
           if [ -z "$(git status --porcelain stats/)" ]; then
             echo "no stats changes"
             exit 0
