@@ -119,6 +119,26 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('scm-comment-reply', widget)
         self.assertIn("'Редакция'", widget)
 
+    def test_cabinet_community_scripts_are_cache_busted(self):
+        # Устаревший кэш JS = молчаливая смерть доски: версионные URL принуждают к обновлению.
+        page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        for src in ('js/scm-supabase-config.js', 'js/scm-store.js', 'js/cabinet-community.js'):
+            self.assertIn(src + '?v=', page)
+
+    def test_kanban_never_silently_empty(self):
+        # Владелец видел пустой бокс: любая ошибка загрузки должна показать инструкцию.
+        cab = (ROOT / 'js' / 'cabinet-community.js').read_text(encoding='utf-8')
+        self.assertIn('Компоненты кабинета не загрузились', cab)
+        self.assertIn('Ctrl+F5', cab)
+        self.assertIn('Загрузка доски', cab)          # мгновенный плейсхолдер
+        self.assertIn('showBoardMessage', cab)
+        self.assertIn('Auth service unreachable', cab)  # ensureAuth не умирает молча
+        self.assertIn('Ошибка инициализации кабинета', cab)
+        self.assertIn("col.title + ' · ' + items.length", cab)  # счётчики карточек (эталон с фото)
+        page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        self.assertIn('.kanban-error', page)
+        self.assertIn('.kanban-note', page)
+
     def test_decision_count_everywhere_keeps_no_page_exclusions(self):
         # Решение: счётчик работает на всех страницах — исключений нет.
         worker = (ROOT / 'worker' / 'index.js').read_text(encoding='utf-8')
