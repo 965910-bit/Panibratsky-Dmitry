@@ -76,7 +76,7 @@ class CabinetMaxTests(unittest.TestCase):
         for src in ('js/scm-supabase-config.js', 'js/scm-store.js',
                     'js/cabinet-dashboard.js', 'js/cabinet-hh.js',
                     'js/cabinet-community.js', 'js/cabinet-cloud.js'):
-            self.assertIn(src + '?v=20261220', page)
+            self.assertIn(src + '?v=20261221', page)
 
     def test_network_never_hangs_forever(self):
         """Вечная «Загрузка…» = дефект: таймаут10с + «Повторить» + резерв конфига."""
@@ -125,6 +125,7 @@ class CabinetMaxTests(unittest.TestCase):
         for marker in ('id="paletteOverlay"', 'id="paletteInput"', 'id="toastBox"',
                        'id="dashAttention"', 'id="dashInsights"', 'id="dashCharts"',
                        'id="dashGuardian"', 'id="dashRefresh"', 'id="dashUpdated"',
+                       'id="dashIdeas"',
                        'js/cabinet-palette.js', 'js/cabinet-guardian.js',
                        'live-dot', 'dashCatChart', 'dashHourChart', 'dashClickBars'):
             self.assertIn(marker, page)
@@ -136,6 +137,8 @@ class CabinetMaxTests(unittest.TestCase):
         self.assertIn('60000', dash)                   # live refresh each60s
         self.assertIn('lastStats', dash)               # keep last-good data
         self.assertIn('downloadStatsCsv', dash)
+        self.assertIn('renderIdeas', dash)          # content-factory ideas (П3)
+        self.assertIn('hh_history', dash)
         palette = (ROOT / 'js' / 'cabinet-palette.js').read_text(encoding='utf-8')
         self.assertIn('ctrlKey', palette)
         self.assertIn('COMMANDS', palette)

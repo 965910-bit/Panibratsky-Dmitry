@@ -1,0 +1,68 @@
+name: Lead alert (new leads → Telegram)
+on:
+  schedule:
+    - cron: '23 7 * * *'   # ежедневно 10:23 МСК
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Fetch leads from the last24h and notify
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+          SUPABASE_URL: 'https://wutccqywflfwqmjnjssi.supabase.co'
+          SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind1dGNjcXl3Zmxmd3Ftam5qc3NpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjEwMDEsImV4cCI6MjExMjkzNzAwMX0.gfbL63TRv6U7jLOJ4x8Y-TjUe6AsmLkE9YepW9D3HYA'
+        run: |
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ]; then
+            echo "::error title=Lead alert::secrets.TELEGRAM_REPORT_BOT_TOKEN is not set"
+            exit 1
+          fi
+          since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          resp=$(curl -sS --max-time 20 \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "authorization: Bearer ${SUPABASE_ANON_KEY}" \
+            -H "accept: application/json" \
+            "${SUPABASE_URL}/rest/v1/leads?select=name,contact,kind,created_at&created_at=gt.${since}&order=created_at.desc&limit=20" \
+            || true)
+          count=$(printf '%s' "$resp" | python3 -c 'import json,sys
+          try:
+              d=json.load(sys.stdin)
+              print(len(d) if isinstance(d,list) else -1)
+          except Exception:
+              print(-1)' 2>/dev/null || echo -1)
+          if [ "$count" = "-1" ]; then
+            echo "::warning title=Lead alert::Supabase ответил некорректно (RLS/сеть): $(printf '%s' "$resp" | head -c 300)"
+            exit 0
+          fi
+          if [ "$count" = "0" ]; then
+            echo "No new leads in the last24h"
+            exit 0
+          fi
+          chat="${TELEGRAM_TECH_CHAT_ID:-${TELEGRAM_REPORT_CHAT_ID:-}}"
+          if [ -z "$chat" ]; then
+            updates=$(curl -sS --max-time 10 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates" || true)
+            chat=$(printf '%s' "$updates" | python3 -c 'import json,sys;d=json.load(sys.stdin);ids=[u["message"]["chat"]["id"] for u in d.get("result",[]) if "message" in u];print(ids[-1] if ids else "")' 2>/dev/null || true)
+          fi
+          if [ -z "$chat" ]; then
+            echo "::error title=Lead alert::chat not resolved"
+            exit 1
+          fi
+          text=$(printf '%s' "$resp" | python3 -c 'import json,sys
+          rows=json.load(sys.stdin)
+          lines=[f"📋 Новых заявок: {len(rows)}", ""]
+          for r in rows[:10]:
+              lines.append(f"• {r.get(chr(110)+chr(97)+chr(109)+chr(101), chr(63))} — {r.get(chr(99)+chr(111)+chr(110)+chr(116)+chr(97)+chr(99)+chr(116), chr(45))} [{r.get(chr(107)+chr(105)+chr(110)+chr(100), chr(45))}]")
+          lines.append("")
+          lines.append("Кабинет → вкладка «Заявки»")
+          print(chr(10).join(lines))')
+          code=$(curl -sS --max-time 20 -o /tmp/tg_resp.json -w "%{http_code}" \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=$chat" --data-urlencode "text=$text")
+          if [ "$code" != "200" ]; then
+            echo "::error title=Lead alert::Telegram sendMessage HTTP $code: $(head -c 300 /tmp/tg_resp.json)"
+            exit 1
+          fi
+          echo "Alert sent for $count lead(s)"

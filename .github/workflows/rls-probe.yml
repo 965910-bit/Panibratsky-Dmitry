@@ -1,0 +1,46 @@
+name: RLS probe (lead/subscribe access)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe anon INSERT/SELECT policies
+        env:
+          SUPABASE_URL: 'https://wutccqywflfwqmjnjssi.supabase.co'
+          SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind1dGNjcXl3Zmxmd3Ftam5qc3NpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjEwMDEsImV4cCI6MjExMjkzNzAwMX0.gfbL63TRv6U7jLOJ4x8Y-TjUe6AsmLkE9YepW9D3HYA'
+        run: |
+          # INSERT probe: a NULL name violates NOT NULL without creating a
+          # row. RLS is evaluated before constraints, so:
+          #   403 -> anon INSERT policy missing;  400/422 -> policy exists.
+          probe_insert() {
+            local table="$1"
+            code=$(curl -sS --max-time 15 -o /tmp/probe_body.json -w "%{http_code}" \
+              -X POST "${SUPABASE_URL}/rest/v1/${table}" \
+              -H "apikey: ${SUPABASE_ANON_KEY}" \
+              -H "authorization: Bearer ${SUPABASE_ANON_KEY}" \
+              -H "content-type: application/json" \
+              -H "prefer: return=minimal" \
+              -d '{"name":null,"contact":null}' || echo 000)
+            echo "INSERT ${table}: HTTP ${code} $(head -c 200 /tmp/probe_body.json)"
+            if [ "$code" = "403" ]; then
+              echo "::warning title=RLS probe::anon INSERT on ${table} is blocked (policy missing)"
+            elif [ "$code" = "400" ] || [ "$code" = "422" ]; then
+              echo "::notice title=RLS probe::anon INSERT on ${table} allowed (constraint rejected probe)"
+            else
+              echo "::warning title=RLS probe::unexpected HTTP ${code} for ${table}"
+            fi
+          }
+          probe_insert leads
+          probe_insert subscribers
+          code=$(curl -sS --max-time 15 -o /tmp/select.json -w "%{http_code}" \
+            "${SUPABASE_URL}/rest/v1/leads?select=id&limit=1" \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "authorization: Bearer ${SUPABASE_ANON_KEY}" || echo 000)
+          echo "SELECT leads: HTTP ${code} $(head -c 200 /tmp/select.json)"
+          if [ "$code" = "401" ] || [ "$code" = "403" ]; then
+            echo "::warning title=RLS probe::anon SELECT on leads is blocked (lead-alert workflow will degrade gracefully)"
+          fi
