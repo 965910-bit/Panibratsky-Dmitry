@@ -104,6 +104,21 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('js/cabinet-community.js', page)
         self.assertIn('Создать доступ', (ROOT / 'js' / 'cabinet-community.js').read_text(encoding='utf-8'))
 
+    def test_auto_reply_templates_and_reply_column(self):
+        # Идея «авто-ответы»: reply-колонка + шаблоны в модерации.
+        schema = (ROOT / 'supabase' / 'schema.sql').read_text(encoding='utf-8')
+        self.assertIn('reply text', schema)
+        store = (ROOT / 'js' / 'scm-store.js').read_text(encoding='utf-8')
+        self.assertIn('replyWith', store)
+        self.assertIn('author,body,reply,created_at', store)
+        self.assertIn("status: 'published',\n        reply:", store)
+        cab = (ROOT / 'js' / 'cabinet-community.js').read_text(encoding='utf-8')
+        self.assertIn('REPLY_TEMPLATES', cab)
+        self.assertIn('Одобрить с ответом', cab)
+        widget = (ROOT / 'js' / 'comments.js').read_text(encoding='utf-8')
+        self.assertIn('scm-comment-reply', widget)
+        self.assertIn("'Редакция'", widget)
+
     def test_decision_count_everywhere_keeps_no_page_exclusions(self):
         # Решение: счётчик работает на всех страницах — исключений нет.
         worker = (ROOT / 'worker' / 'index.js').read_text(encoding='utf-8')
