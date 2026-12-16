@@ -30,11 +30,11 @@ jobs:
           if [ -n "$bad" ]; then
             echo "bad=${bad}" >> "$GITHUB_OUTPUT"
             echo "::error title=Site monitor::broken:${bad}"
-          else
-            echo "::notice title=Site monitor::all key pages HTTP200, stats ok"
+            exit1
           fi
+          echo "::notice title=Site monitor::all key pages HTTP200, stats ok"
       - name: Open (or update) a GitHub issue
-        if: steps.probe.outputs.bad != ''
+        if: always() && steps.probe.outputs.bad != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -49,7 +49,7 @@ jobs:
               || gh issue create --repo "$GITHUB_REPOSITORY" --title "Site monitor: битые страницы" --body "$(printf '%b' "$body")"
           fi
       - name: Optional Telegram alert (when secrets are configured)
-        if: steps.probe.outputs.bad != ''
+        if: always() && steps.probe.outputs.bad != ''
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

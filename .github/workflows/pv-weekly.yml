@@ -42,7 +42,7 @@ jobs:
 
           cutoff = time.strftime('%Y-%m-%d', time.gmtime(time.time() - 7 * 86400))
           by_day = query("SELECT day, SUM(views) v FROM pv_daily WHERE day >= '%s' GROUP BY day ORDER BY day" % cutoff)
-          by_path = query("SELECT path, SUM(views) v FROM pv_daily WHERE day >= '%s' GROUP BY path ORDER BY v DESC LIMIT10" % cutoff)
+          by_path = query("SELECT path, SUM(views) v FROM pv_daily WHERE day >= '%s' GROUP BY path ORDER BY v DESC LIMIT 10" % cutoff)
           by_cat = query("SELECT COALESCE(cat,'portfolio') c, SUM(views) v FROM pv_daily WHERE day >= '%s' GROUP BY c ORDER BY v DESC" % cutoff)
           total = sum(int(r.get('v') or 0) for r in by_day)
 
