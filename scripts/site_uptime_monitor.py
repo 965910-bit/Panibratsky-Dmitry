@@ -35,17 +35,40 @@ def _probe_one(url):
     req = urllib.request.Request(
         url, headers={'User-Agent': 'SCM-News-Availability-Monitor/1.0',
                       'Accept': 'text/html', 'Accept-Encoding': 'gzip'})
+    name = url.rsplit('/', 1)[-1] or 'home'
     try:
         with urllib.request.build_opener(telegram_report.NoRedirect).open(req, timeout=15) as response:
             if response.status != 200 or response.headers.get_content_type() != 'text/html':
+                print(f'::notice title=Probe {name}::status={response.status}; not_html')
                 return False
-            raw = response.read(65536)
-            if (response.headers.get('content-encoding') or '').lower() in ('gzip', 'x-gzip'):
+            raw = response.read(1048576)
+            # A browser stops reading at content-length: a mismatch with the
+            # bytes on the wire truncates the page (the blank-screen bug).
+            cl = response.headers.get('content-length')
+            wire_ok = True
+            if cl is not None:
+                try:
+                    wire_ok = int(cl) == len(raw)
+                except ValueError:
+                    wire_ok = False
+            enc = (response.headers.get('content-encoding') or '').lower()
+            body = raw
+            if enc in ('gzip', 'x-gzip'):
                 import gzip as _gzip
-                raw = _gzip.decompress(raw)
-            content = raw.lower()
-            return b'<html' in content or b'<!doctype html' in content
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+                try:
+                    body = _gzip.decompress(raw)
+                except Exception:
+                    print(f'::notice title=Probe {name}::enc=gzip; undecodable; wire={len(raw)}')
+                    return False
+            content = body.lower()
+            ok = wire_ok and (b'<html' in content or b'<!doctype html' in content)
+            print(f'::notice title=Probe {name}::enc={enc or "none"}; cl={cl or "none"}; '
+                  f'wire={len(raw)}; body={len(body)}; wire_ok={str(wire_ok).lower()}; '
+                  f'cf={response.headers.get("cf-cache-status", "-")}; '
+                  f'age={response.headers.get("age", "-")}; ok={str(ok).lower()}')
+            return ok
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        print(f'::notice title=Probe {name}::error={type(exc).__name__}')
         return False
 
 
