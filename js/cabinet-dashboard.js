@@ -67,8 +67,56 @@
         top.appendChild(ol);
         box.appendChild(top);
       }
+      renderClicks(data);
     } catch (e) {
       set('dashViews', el('p', 'kpi-note', 'Статистика просмотров временно недоступна.'));
+      set('dashClicks', el('p', 'kpi-note', 'Кликабельность появится после доступности статистики.'));
+    }
+  }
+
+  // ---- Clickability: first-party goal events (pv_events) ----------------
+  function renderClicks(data) {
+    var box = document.getElementById('dashClicks');
+    if (!box) return;
+    box.textContent = '';
+    var clicks = data.clicks || [];
+    if (!clicks.length) {
+      box.appendChild(el('p', 'kpi-note',
+        'Пока нет данных о кликах: цели копятся со следующего обновления воркера (просмотры выше уже живые).'));
+      return;
+    }
+    var total = clicks.reduce(function (s, c) { return s + c.clicks; }, 0);
+    var grid = el('div', 'kpi-grid');
+    [
+      { label: '🖱 Кликов за14 дней', value: fmt(total) },
+      { label: '🎯 Целей срабатывало', value: String(clicks.length) },
+    ].forEach(function (c) {
+      var k = el('div', 'kpi-card');
+      k.appendChild(el('div', 'kpi-value', c.value));
+      k.appendChild(el('div', 'kpi-label', c.label));
+      grid.appendChild(k);
+    });
+    box.appendChild(grid);
+
+    var list = el('div', 'kpi-top');
+    list.appendChild(el('div', 'kpi-label', 'Топ целей (клики):'));
+    var ol = el('ol', 'kpi-toplist');
+    clicks.slice(0, 8).forEach(function (c) {
+      ol.appendChild(el('li', null, c.ev + ' — ' + fmt(c.clicks)));
+    });
+    list.appendChild(ol);
+    box.appendChild(list);
+
+    var byPath = (data.clicksByPath || []).slice(0, 6);
+    if (byPath.length) {
+      var pl = el('div', 'kpi-top');
+      pl.appendChild(el('div', 'kpi-label', 'Где кликали (страница → цель):'));
+      var pol = el('ol', 'kpi-toplist');
+      byPath.forEach(function (c) {
+        pol.appendChild(el('li', null, c.path + ' → ' + c.ev + ' — ' + fmt(c.clicks)));
+      });
+      pl.appendChild(pol);
+      box.appendChild(pl);
     }
   }
 

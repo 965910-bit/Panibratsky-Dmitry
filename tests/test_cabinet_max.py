@@ -73,8 +73,34 @@ class CabinetMaxTests(unittest.TestCase):
     def test_scripts_cache_busted_v2(self):
         page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
         for src in ('js/scm-supabase-config.js', 'js/scm-store.js',
-                    'js/cabinet-dashboard.js', 'js/cabinet-community.js', 'js/cabinet-cloud.js'):
-            self.assertIn(src + '?v=20261217', page)
+                    'js/cabinet-dashboard.js', 'js/cabinet-hh.js',
+                    'js/cabinet-community.js', 'js/cabinet-cloud.js'):
+            self.assertIn(src + '?v=20261218', page)
+
+    def test_clickability_and_hh_dashboards(self):
+        page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        for marker in ('id="dashClicks"', 'id="dashHhIndustries"', 'id="dashHhHistory"',
+                       'id="dashHhSkills"', 'js/cabinet-hh.js'):
+            self.assertIn(marker, page)
+        dash = (ROOT / 'js' / 'cabinet-dashboard.js').read_text(encoding='utf-8')
+        self.assertIn('renderClicks', dash)
+        self.assertIn('data.clicks', dash)
+        hh = (ROOT / 'js' / 'cabinet-hh.js').read_text(encoding='utf-8')
+        self.assertIn('data/hh_warehouse.json', hh)
+        self.assertIn('data/hh_transport.json', hh)
+        self.assertIn('data/hh_history.json', hh)
+        self.assertIn('research/hh_skills_snapshot.json', hh)
+        self.assertIn('top_key_skills', hh)
+
+    def test_responsive_phone_and_pc(self):
+        page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        self.assertIn('name="viewport"', page)
+        self.assertIn('@media (max-width: 768px)', page)
+        # tab strip scrolls horizontally on phones; kanban stacks vertically
+        self.assertIn('overflow-x: auto', page)
+        self.assertIn('.kanban-board { flex-direction: column; }', page)
+        self.assertIn('@media (min-width: 1200px)', page)  # desktop grid
+        self.assertIn('data-label', (ROOT / 'js' / 'cabinet-cloud.js').read_text(encoding='utf-8'))
 
     def test_never_silent_empty_kept(self):
         js = (ROOT / 'js' / 'cabinet-community.js').read_text(encoding='utf-8')

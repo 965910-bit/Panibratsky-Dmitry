@@ -317,12 +317,30 @@
                 <div id="dashViews" class="dash-section"><p class="kpi-note">Загрузка статистики просмотров…</p></div>
                 <div class="dash-grid">
                     <div class="dash-block">
+                        <h3>🖱 Кликабельность (цели за14 дней)</h3>
+                        <div id="dashClicks"><p class="kpi-note">Загрузка…</p></div>
+                    </div>
+                    <div class="dash-block">
                         <h3>🗂 Облако (после входа)</h3>
                         <div id="dashCloud"><p class="kpi-note">Загрузка…</p></div>
                     </div>
                     <div class="dash-block">
                         <h3>📰 Свежие публикации (RSS)</h3>
                         <div id="dashRss"><p class="kpi-note">Загрузка ленты…</p></div>
+                    </div>
+                </div>
+                <div class="dash-block" style="margin-bottom:14px;">
+                    <h3>📦 HH: отрасли — склад vs транспорт</h3>
+                    <div id="dashHhIndustries"><p class="kpi-note">Загрузка отраслевых данных…</p></div>
+                </div>
+                <div class="dash-grid">
+                    <div class="dash-block">
+                        <h3>📈 Динамика вакансий по отраслям</h3>
+                        <div id="dashHhHistory"><p class="kpi-note">Загрузка динамики…</p></div>
+                    </div>
+                    <div class="dash-block">
+                        <h3>🧠 HH: топ ключевых навыков</h3>
+                        <div id="dashHhSkills"><p class="kpi-note">Загрузка снапшота навыков…</p></div>
                     </div>
                 </div>
                 <div class="dash-links">
@@ -574,6 +592,34 @@ button.small { padding: 2px 8px; font-size: .85em; }
 .lead-head time { margin-left: auto; font-size: .8em; opacity: .7; }
 .lead-actions { display: flex; gap: 8px; margin-top: 8px; }
 .lead-actions select { padding: 4px 8px; border-radius: 6px; font: inherit; background: rgba(127,127,127,.08); color: inherit; border: 1px solid rgba(127,127,127,.4); }
+/* HH skills bars */
+.skill-row { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-size: .88em; }
+.skill-name { flex: 0 0 45%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-bar { flex: 1; height: 12px; background: rgba(127,127,127,.18); border-radius: 6px; overflow: hidden; }
+.skill-bar-fill { height: 100%; background: linear-gradient(90deg, #2563eb, #1e40af); border-radius: 6px; }
+.skill-count { flex: 0 0 40px; text-align: right; font-weight: 700; }
+/* ==== Responsive: телефон и ПК ==== */
+@media (max-width: 768px) {
+    .tabs { flex-wrap: nowrap !important; overflow-x: auto; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; padding-bottom: 6px; }
+    .tab-btn { flex: 0 0 auto; scroll-snap-align: start; white-space: nowrap; }
+    .flex-between { flex-direction: column; align-items: stretch !important; }
+    .kanban-board { flex-direction: column; }
+    .kanban-col { min-width: 0; width: 100%; }
+    .kpi-value { font-size: 1.3em; }
+    .kpi-bars { height: 64px; }
+    .dash-links { gap: 8px 14px; font-size: .9em; }
+    .kanban-toolbar, .moderation-toolbar, .cloud-toolbar { flex-direction: column; align-items: stretch; }
+    .kanban-toolbar input, .kanban-toolbar select,
+    .moderation-toolbar input, .cloud-toolbar input, .cloud-toolbar select { width: 100%; min-width: 0 !important; }
+    .kanban-toolbar label { justify-content: flex-start; }
+    .cloud-card, #subsCloudList, #leadsCloudList { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .skill-name { flex-basis: 40%; }
+    .queue-btn { white-space: nowrap; }
+    .header { flex-direction: column; gap: 10px; align-items: flex-start !important; }
+}
+@media (min-width: 1200px) {
+    .dash-grid { grid-template-columns: repeat(3, 1fr); }
+}
 .kanban-login input { padding: 8px 10px; border: 1px solid rgba(127,127,127,.4); border-radius: 6px; font: inherit; background: rgba(127,127,127,.06); color: inherit; }
 .kanban-login button { padding: 8px 12px; border: 0; border-radius: 6px; background: #1e40af; color: #fff; cursor: pointer; font: inherit; }
 .moderation-item { border: 1px solid rgba(127,127,127,.3); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
@@ -1503,10 +1549,11 @@ button.small { padding: 2px 8px; font-size: .85em; }
 
     checkAuth();
 </script>
-<script src="js/scm-supabase-config.js?v=20261217"></script>
-<script src="js/scm-store.js?v=20261217"></script>
-<script src="js/cabinet-dashboard.js?v=20261217"></script>
-<script src="js/cabinet-community.js?v=20261217"></script>
-<script src="js/cabinet-cloud.js?v=20261217"></script>
+<script src="js/scm-supabase-config.js?v=20261218"></script>
+<script src="js/scm-store.js?v=20261218"></script>
+<script src="js/cabinet-dashboard.js?v=20261218"></script>
+<script src="js/cabinet-hh.js?v=20261218"></script>
+<script src="js/cabinet-community.js?v=20261218"></script>
+<script src="js/cabinet-cloud.js?v=20261218"></script>
 </body>
 </html>
