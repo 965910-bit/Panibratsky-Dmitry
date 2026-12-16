@@ -97,6 +97,15 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B main origin/main 2>/dev/null || true
+          echo "::notice title=RSS digest::branch=$(git branch --show-current || echo detached) head=$(git rev-parse --short HEAD)"
           git add digest-data.json
           git commit -m "digest: refresh RSS digest [skip ci]"
-          git push
+          set +e
+          git push origin HEAD:main 2>&1 | tee /tmp/push.log
+          pc=${PIPESTATUS[0]}
+          set -e
+          if [ "$pc" -ne 0 ]; then
+            echo "::error title=RSS digest::push_failed: $(tail -c 500 /tmp/push.log | tr '\n' ' ')"
+            exit1
+          fi
