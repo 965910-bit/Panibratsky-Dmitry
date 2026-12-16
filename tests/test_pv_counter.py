@@ -104,6 +104,13 @@ class WorkerFileTests(unittest.TestCase):
             self.assertNotIn(forbidden, self.worker, forbidden)
         # Beacon sends only the path and an optional cross-site referrer origin.
         self.assertIn('payload = { p: location.pathname }', self.worker)
+        # idea: счётчик по категориям - server-side, no client change
+        self.assertIn('function catOf(path)', self.worker)
+        self.assertIn('byCategory', self.worker)
+        self.assertIn("COALESCE(cat, 'portfolio')", self.worker)
+        provision = (ROOT / 'scripts' / 'pv_counter_provision.py').read_text(encoding='utf-8')
+        self.assertIn('ADD COLUMN cat TEXT', provision)
+        self.assertIn('CAT_BACKFILL', provision)
 
     def test_bot_filter_and_injection(self):
         self.assertRegex(self.worker, r'const BOT_RE = /bot\|crawl')
