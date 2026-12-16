@@ -118,7 +118,16 @@
   function fail(msgEl, text) {
     msgEl.className = 'lead-msg err';
     msgEl.textContent = text + ' ';
-    var a = el('a', null, 'Написать через страницу контактов →');
+    // Immediate working channel (no DB needed): the technical Telegram bot.
+    var tg = el('a', null, '📝 В Telegram-бота →');
+    tg.href = 'https://t.me/OtchetyPoSaytuBot';
+    tg.target = '_blank';
+    tg.rel = 'noopener';
+    tg.style.color = 'inherit';
+    tg.style.textDecoration = 'underline';
+    tg.style.marginRight = '10px';
+    msgEl.appendChild(tg);
+    var a = el('a', null, 'или страница контактов →');
     a.href = 'contact.html';
     a.style.color = 'inherit';
     a.style.textDecoration = 'underline';
