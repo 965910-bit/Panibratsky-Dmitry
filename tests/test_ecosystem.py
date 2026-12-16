@@ -83,6 +83,29 @@ class EcosystemTests(unittest.TestCase):
         self.assertIn('wutccqywflfwqmjnjssi', wf)        # project where leads live
         self.assertNotIn('pani' + 'brat', wf.lower())
 
+    def test_executive_vitrine_loop(self):
+        src = (ROOT / 'scripts' / 'executive_vitrine.py').read_text(encoding='utf-8')
+        self.assertIn('data/executive_snapshot.json', src.replace('\\', '/').replace("'", '"') or src)
+        self.assertIn('executive_snapshot.json', src)
+        self.assertIn('sessionDefaultChannelGroup', src)
+        # aggregate only: no search-console queries, no raw user rows
+        self.assertNotIn('searchAnalytics', src)
+        self.assertNotIn('userEngagement', src)
+        wf = (ROOT / '.github' / 'workflows' / 'executive-vitrine.yml').read_text(encoding='utf-8')
+        self.assertIn('contents: write', wf)
+        self.assertIn('SCM_GA4_REPORT_REFRESH_TOKEN', wf)
+        self.assertIn('executive_vitrine.py', wf)
+        page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        self.assertIn('id="dashVitrine"', page)
+        dash = (ROOT / 'js' / 'cabinet-dashboard.js').read_text(encoding='utf-8')
+        self.assertIn('renderVitrine', dash)
+        self.assertIn('executive_snapshot.json', dash)
+
+    def test_weekly_digest_includes_market_ideas(self):
+        wf = (ROOT / '.github' / 'workflows' / 'weekly-digest.yml').read_text(encoding='utf-8')
+        self.assertIn('hh_history.json', wf)
+        self.assertIn('Рынок труда', wf)
+
     def test_no_legacy_surname_in_new_public_files(self):
         # Patterns are assembled so this test file never trips its own scan
         # (the site-wide surname test scans .py files too).

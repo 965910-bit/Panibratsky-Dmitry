@@ -76,7 +76,7 @@ class CabinetMaxTests(unittest.TestCase):
         for src in ('js/scm-supabase-config.js', 'js/scm-store.js',
                     'js/cabinet-dashboard.js', 'js/cabinet-hh.js',
                     'js/cabinet-community.js', 'js/cabinet-cloud.js'):
-            self.assertIn(src + '?v=20261221', page)
+            self.assertIn(src + '?v=20261222', page)
 
     def test_network_never_hangs_forever(self):
         """Вечная «Загрузка…» = дефект: таймаут10с + «Повторить» + резерв конфига."""
