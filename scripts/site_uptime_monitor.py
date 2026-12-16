@@ -15,6 +15,7 @@ from live_seo_issue import REPOSITORY_ID
 import telegram_report
 
 URL = 'https://scm-news.ru/'
+CABINET_URL = URL.rstrip('/') + '/cabinet.html'
 STATE_NAME = 'homepage-uptime-state.json'
 OUTAGE = ('SCM News: три проверки главной страницы из одного региона GitHub Actions '
           'не получили ожидаемый ответ. Это не доказывает глобальную недоступность. '
@@ -27,9 +28,9 @@ class MonitorError(Exception):
     pass
 
 
-def probe():
+def _probe_one(url):
     req = urllib.request.Request(
-        URL, headers={'User-Agent': 'SCM-News-Availability-Monitor/1.0', 'Accept': 'text/html'})
+        url, headers={'User-Agent': 'SCM-News-Availability-Monitor/1.0', 'Accept': 'text/html'})
     try:
         with urllib.request.build_opener(telegram_report.NoRedirect).open(req, timeout=15) as response:
             if response.status != 200 or response.headers.get_content_type() != 'text/html':
@@ -38,6 +39,12 @@ def probe():
             return b'<html' in content or b'<!doctype html' in content
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         return False
+
+
+def probe():
+    # The cabinet loads as often as the homepage and used to fail unnoticed:
+    # both URLs must answer, or the visitor experience is "opens every other time".
+    return all(_probe_one(url) for url in (URL, CABINET_URL))
 
 
 def availability(*, check=probe, wait=time.sleep):
@@ -137,7 +144,7 @@ def main():
         if changed and os.environ.get('GITHUB_OUTPUT'):
             with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
                 output.write('state_changed=true\n')
-        print('::notice title=Homepage availability::reachable=' + str(up).lower()
+        print('::notice title=Site availability (home+cabinet)::reachable=' + str(up).lower()
               + '; private_notification=' + action + '; state=' + state_status
               + '; single_region_periodic; not_sla')
         return 0 if up else 1

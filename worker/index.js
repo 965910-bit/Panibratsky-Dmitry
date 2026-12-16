@@ -275,6 +275,52 @@ async function injectBeacon(response) {
   }
 }
 
+const STATIC_EXT = /\.(?:css|js|map|jpe?g|png|webp|gif|svg|ico|woff2?|ttf|otf|pdf|mp4|webm|mp3)$/i;
+
+/* Origin resilience: static assets live at the edge for an hour (survives
+   origin blips and shortens the path for RU visitors), HTML gets a60-second
+   edge copy so a flaky origin cannot make the site open "every other time".
+   One transparent retry covers transient origin errors. No cookies are
+   involved anywhere on this origin, so shared caching is safe. */
+async function proxyOrigin(request, url) {
+  const isGet = request.method === 'GET';
+  if (isGet && STATIC_EXT.test(url.pathname)) {
+    try {
+      const hit = await caches.default.match(request);
+      if (hit) return hit;
+    } catch (_) {}
+    try {
+      const res = await fetch(request, { cf: { cacheEverything: true, cacheTtl: 3600 } });
+      if (res && res.status === 200) {
+        try { caches.default.put(request, res.clone()); } catch (_) {}
+      }
+      return res;
+    } catch (_) {
+      return new Response('asset_unavailable', { status: 502 });
+    }
+  }
+  let fresh = null;
+  try {
+    fresh = await fetch(request);
+  } catch (_) {
+    try { fresh = await fetch(request); } catch (_) {
+      return new Response('origin_unavailable', { status: 502 });
+    }
+  }
+  if (isGet && fresh && fresh.status === 200
+      && (fresh.headers.get('content-type') || '').indexOf('text/html') === 0
+      && !fresh.headers.get('set-cookie')) {
+    try {
+      const headers = new Headers(fresh.headers);
+      headers.set('cache-control', 'public, max-age=60');
+      const stored = new Response(await fresh.text(), { status: fresh.status, statusText: fresh.statusText, headers });
+      caches.default.put(request, stored.clone());
+      return stored;
+    } catch (_) { return fresh; }
+  }
+  return fresh;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -290,7 +336,7 @@ export default {
     if (url.pathname === '/api/pv' && request.method !== 'POST') return json({ ok: false }, 405);
     if (url.pathname === '/api/pv/stats') return handleStats(env);
     if (url.pathname === '/api/rss') return handleRss();
-    const response = await fetch(request);
+    const response = await proxyOrigin(request, url);
     return injectBeacon(response);
   },
 };
