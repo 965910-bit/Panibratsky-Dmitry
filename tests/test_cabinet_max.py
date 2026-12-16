@@ -73,8 +73,9 @@ class CabinetMaxTests(unittest.TestCase):
     def test_scripts_cache_busted_v2(self):
         page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
         for src in ('js/scm-supabase-config.js', 'js/scm-store.js',
-                    'js/cabinet-dashboard.js', 'js/cabinet-community.js', 'js/cabinet-cloud.js'):
-            self.assertIn(src + '?v=20261217', page)
+                    'js/cabinet-dashboard.js', 'js/cabinet-hh.js',
+                    'js/cabinet-community.js', 'js/cabinet-cloud.js'):
+            self.assertIn(src + '?v=20261218', page)
 
     def test_clickability_and_hh_dashboards(self):
         page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
