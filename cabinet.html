@@ -313,8 +313,23 @@
         <!-- Главная: live KPI дашборд (id=home: "dashboard" уже занят корневым контейнером) -->
         <div id="home" class="tab-pane active">
             <div class="card">
-                <div class="card-title"><i class="fas fa-tachometer-alt"></i> 🏠 Дашборд — живые показатели</div>
+                <div class="dash-head">
+                    <div class="card-title" style="margin:0;"><i class="fas fa-tachometer-alt"></i> 🏠 Дашборд — живые показатели</div>
+                    <div class="dash-head-right">
+                        <span class="live-pill"><span class="live-dot"></span> LIVE</span>
+                        <span id="dashUpdated" class="dash-updated">—</span>
+                        <button id="dashRefresh" type="button" class="dash-icon-btn" title="Обновить">🔄</button>
+                        <button id="paletteOpen" type="button" class="dash-icon-btn" title="Команды (Ctrl+K)">⌘ Команды</button>
+                    </div>
+                </div>
+                <div id="dashAttention" class="dash-attention" style="display:none;"></div>
                 <div id="dashViews" class="dash-section"><p class="kpi-note">Загрузка статистики просмотров…</p></div>
+                <div id="dashCharts" class="dash-charts">
+                    <div class="chart-card"><h3>🍩 Структура трафика по категориям</h3><canvas id="dashCatChart"></canvas></div>
+                    <div class="chart-card"><h3>🕐 Пульс сегодня по часам</h3><canvas id="dashHourChart"></canvas></div>
+                    <div class="chart-card"><h3>🖱 Топ целей (клики)</h3><div id="dashClickBars"></div></div>
+                </div>
+                <div id="dashInsights" class="dash-insights"></div>
                 <div class="dash-grid">
                     <div class="dash-block">
                         <h3>🖱 Кликабельность (цели за14 дней)</h3>
@@ -343,12 +358,26 @@
                         <div id="dashHhSkills"><p class="kpi-note">Загрузка снапшота навыков…</p></div>
                     </div>
                 </div>
-                <div class="dash-links">
-                    <a href="https://scm-news.ru" target="_blank" rel="noopener">🌐 Открыть сайт</a>
-                    <a href="https://scm-news.ru/digest.html" target="_blank" rel="noopener">🗞 Дайджест</a>
-                    <a href="https://scm-news.ru/tags.html" target="_blank" rel="noopener">🏷 Теги</a>
-                    <a href="https://scm-news.ru/sitemap.xml" target="_blank" rel="noopener">🗺 Карта сайта</a>
-                    <a href="https://t.me/OtchetyPoSaytuBot" target="_blank" rel="noopener">🤖 Тех-бот</a>
+                <div class="dash-grid">
+                    <div class="dash-block">
+                        <h3>🛡 Страж сайта (CI + карта)</h3>
+                        <div id="dashGuardian"><p class="kpi-note">Проверка статусов…</p></div>
+                    </div>
+                    <div class="dash-block dash-links-block">
+                        <h3>⚡ Быстрые действия</h3>
+                        <div class="dash-links">
+                            <a href="https://scm-news.ru" target="_blank" rel="noopener">🌐 Открыть сайт</a>
+                            <a href="https://scm-news.ru/digest.html" target="_blank" rel="noopener">🗞 Дайджест</a>
+                            <a href="https://scm-news.ru/tags.html" target="_blank" rel="noopener">🏷 Теги</a>
+                            <a href="https://scm-news.ru/sitemap.xml" target="_blank" rel="noopener">🗺 Карта сайта</a>
+                            <a href="https://t.me/OtchetyPoSaytuBot" target="_blank" rel="noopener">🤖 Тех-бот</a>
+                        </div>
+                        <div class="dash-links">
+                            <a href="#" data-palette="backup">⬇️ Облачный бэкап</a>
+                            <a href="#" data-palette="stats">📊 Скачать статистику CSV</a>
+                            <a href="#" data-palette="kanban">🗂 К канбану</a>
+                        </div>
+                    </div>
                 </div>
                 <div id="dashStatus" class="dash-status"></div>
             </div>
@@ -600,6 +629,72 @@ button.small { padding: 2px 8px; font-size: .85em; }
 .skill-bar { flex: 1; height: 12px; background: rgba(127,127,127,.18); border-radius: 6px; overflow: hidden; }
 .skill-bar-fill { height: 100%; background: linear-gradient(90deg, #2563eb, #1e40af); border-radius: 6px; }
 .skill-count { flex: 0 0 40px; text-align: right; font-weight: 700; }
+/* ==== Кабинет НЕОН: live, insights, palette, guardian ==== */
+.dash-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.dash-head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.live-pill { display: inline-flex; align-items: center; gap: 6px; font-size: .75em; font-weight: 800; letter-spacing: .08em; color: #16a34a; background: rgba(22,163,74,.12); border-radius: 20px; padding: 3px 10px; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; animation: livePulse 1.4s ease-in-out infinite; }
+@keyframes livePulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+.dash-updated { font-size: .78em; opacity: .7; }
+.dash-icon-btn { padding: 6px 12px; border: 1px solid rgba(127,127,127,.4); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; font: inherit; font-size: .85em; transition: background .2s, transform .1s; }
+.dash-icon-btn:hover { background: rgba(127,127,127,.15); }
+.dash-icon-btn:active { transform: scale(.96); }
+.dash-attention { border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; font-size: .92em; background: rgba(217,119,6,.12); border-left: 4px solid #d97706; animation: fadeSlide .4s ease; }
+.dash-attention.ok { background: rgba(22,163,74,.10); border-left-color: #16a34a; }
+.dash-attention b { font-size: 1.05em; }
+@keyframes fadeSlide { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes countPop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.kpi-card { position: relative; overflow: hidden; }
+.kpi-card::after { content: ''; position: absolute; inset: 0; background: linear-gradient(120deg, transparent 30%, rgba(255,255,255,.06) 50%, transparent 70%); transform: translateX(-100%); animation: shimmer 6s ease-in-out infinite; }
+@keyframes shimmer { 0%,60% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+.kpi-value { animation: countPop .5s ease both; background: linear-gradient(90deg, #4f8cff, #9b6bff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.kpi-delta { display: inline-block; font-size: .8em; font-weight: 700; margin-top: 4px; padding: 1px 8px; border-radius: 10px; }
+.kpi-delta.up { color: #16a34a; background: rgba(22,163,74,.12); }
+.kpi-delta.down { color: #dc2626; background: rgba(220,38,38,.12); }
+.kpi-delta.flat { opacity: .6; background: rgba(127,127,127,.15); }
+.kpi-forecast { margin-top: 8px; font-size: .88em; padding: 6px 10px; border-radius: 8px; background: rgba(79,140,255,.10); border-left: 3px solid #4f8cff; }
+.dash-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.chart-card { background: rgba(127,127,127,.08); border-radius: 10px; padding: 12px 14px; animation: fadeSlide .5s ease both; }
+.chart-card h3 { margin: 0 0 10px; font-size: .95em; }
+.click-bar-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: .85em; }
+.click-bar-name { flex: 0 0 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.click-bar-track { flex: 1; height: 12px; background: rgba(127,127,127,.18); border-radius: 6px; overflow: hidden; }
+.click-bar-fill { height: 100%; border-radius: 6px; background: linear-gradient(90deg, #9b6bff, #4f8cff); animation: growBar .8s ease both; }
+@keyframes growBar { from { transform: scaleX(0); transform-origin: left; } to { transform: scaleX(1); } }
+.click-bar-num { flex: 0 0 36px; text-align: right; font-weight: 700; }
+.dash-insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.insight { background: linear-gradient(135deg, rgba(155,107,255,.10), rgba(79,140,255,.08)); border: 1px solid rgba(155,107,255,.25); border-radius: 10px; padding: 10px 14px; font-size: .9em; animation: fadeSlide .55s ease both; }
+.insight b { display: block; margin-bottom: 3px; }
+/* Guardian */
+.guardian-row { display: flex; align-items: center; gap: 8px; font-size: .88em; padding: 4px 0; border-bottom: 1px dashed rgba(127,127,127,.2); }
+.guardian-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+.guardian-dot.ok { background: #16a34a; box-shadow: 0 0 6px rgba(22,163,74,.8); }
+.guardian-dot.bad { background: #dc2626; box-shadow: 0 0 6px rgba(220,38,38,.8); }
+.guardian-dot.mid { background: #d97706; box-shadow: 0 0 6px rgba(217,119,6,.8); }
+.guardian-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guardian-status { flex: 0 0 auto; }
+.guardian-time { margin-left: auto; opacity: .6; font-size: .85em; white-space: nowrap; }
+/* Command palette */
+.palette-overlay { position: fixed; inset: 0; background: rgba(10,14,28,.6); backdrop-filter: blur(4px); z-index: 999; display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; animation: fadeSlide .18s ease; }
+.palette-modal { width: min(640px, 92vw); background: #141a2e; color: #eef1f8; border: 1px solid rgba(155,107,255,.4); border-radius: 14px; box-shadow: 0 24px 80px rgba(0,0,0,.5); overflow: hidden; }
+.palette-modal input { width: 100%; box-sizing: border-box; padding: 16px 18px; font-size: 1.05em; background: transparent; border: 0; border-bottom: 1px solid rgba(255,255,255,.1); color: inherit; outline: none; }
+.palette-list { max-height: 46vh; overflow-y: auto; }
+.palette-item { display: flex; gap: 10px; align-items: center; padding: 11px 18px; cursor: pointer; font-size: .95em; }
+.palette-item:hover, .palette-item.active { background: linear-gradient(90deg, rgba(155,107,255,.25), rgba(79,140,255,.15)); }
+.palette-item .pi-hint { margin-left: auto; font-size: .75em; opacity: .55; }
+.palette-hint { padding: 8px 18px; font-size: .75em; opacity: .5; border-top: 1px solid rgba(255,255,255,.08); }
+/* Toasts */
+.toast-box { position: fixed; top: 16px; right: 16px; z-index: 1000; display: flex; flex-direction: column; gap: 8px; }
+.toast { background: #141a2e; color: #eef1f8; border-left: 4px solid #4f8cff; padding: 10px 16px; border-radius: 8px; font-size: .9em; box-shadow: 0 8px 30px rgba(0,0,0,.35); animation: toastIn .3s ease; max-width: 340px; }
+.toast.ok { border-left-color: #16a34a; }
+.toast.err { border-left-color: #dc2626; }
+@keyframes toastIn { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: none; } }
+@media (max-width: 768px) {
+    .dash-head { flex-direction: column; align-items: stretch; }
+    .dash-head-right { justify-content: flex-start; }
+    .palette-overlay { padding-top: 6vh; }
+    .kpi-delta { font-size: .75em; }
+}
 /* ==== Responsive: телефон и ПК ==== */
 @media (max-width: 768px) {
     .tabs { flex-wrap: nowrap !important; overflow-x: auto; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; padding-bottom: 6px; }
@@ -1551,7 +1646,16 @@ button.small { padding: 2px 8px; font-size: .85em; }
 
     checkAuth();
 </script>
-<script src="js/scm-supabase-config.js?v=20261219"></script>
+<!-- Command palette (Ctrl+K) -->
+<div id="paletteOverlay" class="palette-overlay" style="display:none;">
+    <div class="palette-modal" role="dialog" aria-label="Палитра команд">
+        <input id="paletteInput" type="text" placeholder="Введите команду: канбан, бэкап, статистика, теги…" autocomplete="off" aria-label="Поиск команд">
+        <div id="paletteList" class="palette-list" role="listbox"></div>
+        <div class="palette-hint">↑↓ — выбор · Enter — выполнить · Esc — закрыть</div>
+    </div>
+</div>
+<div id="toastBox" class="toast-box" aria-live="polite"></div>
+<script src="js/scm-supabase-config.js?v=20261220"></script>
 <script>
 /* Inline fallback: the anon key is publishable by design. If the config
    file request is blocked (VPN/adblock), the cabinet must still work. */
@@ -1560,10 +1664,12 @@ window.SCM_SUPABASE = window.SCM_SUPABASE || {
   anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind1dGNjcXl3Zmxmd3Ftam5qc3NpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjEwMDEsImV4cCI6MjExMjkzNzAwMX0.gfbL63TRv6U7jLOJ4x8Y-TjUe6AsmLkE9YepW9D3HYA',
 };
 </script>
-<script src="js/scm-store.js?v=20261219"></script>
-<script src="js/cabinet-dashboard.js?v=20261219"></script>
-<script src="js/cabinet-hh.js?v=20261219"></script>
-<script src="js/cabinet-community.js?v=20261219"></script>
-<script src="js/cabinet-cloud.js?v=20261219"></script>
+<script src="js/scm-store.js?v=20261220"></script>
+<script src="js/cabinet-dashboard.js?v=20261220"></script>
+<script src="js/cabinet-hh.js?v=20261220"></script>
+<script src="js/cabinet-community.js?v=20261220"></script>
+<script src="js/cabinet-cloud.js?v=20261220"></script>
+<script src="js/cabinet-guardian.js?v=20261220"></script>
+<script src="js/cabinet-palette.js?v=20261220"></script>
 </body>
 </html>

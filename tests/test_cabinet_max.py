@@ -76,7 +76,7 @@ class CabinetMaxTests(unittest.TestCase):
         for src in ('js/scm-supabase-config.js', 'js/scm-store.js',
                     'js/cabinet-dashboard.js', 'js/cabinet-hh.js',
                     'js/cabinet-community.js', 'js/cabinet-cloud.js'):
-            self.assertIn(src + '?v=20261219', page)
+            self.assertIn(src + '?v=20261220', page)
 
     def test_network_never_hangs_forever(self):
         """Вечная «Загрузка…» = дефект: таймаут10с + «Повторить» + резерв конфига."""
@@ -119,6 +119,31 @@ class CabinetMaxTests(unittest.TestCase):
         self.assertIn('.kanban-board { flex-direction: column; }', page)
         self.assertIn('@media (min-width: 1200px)', page)  # desktop grid
         self.assertIn('data-label', (ROOT / 'js' / 'cabinet-cloud.js').read_text(encoding='utf-8'))
+
+    def test_neon_dashboard_wow_pack(self):
+        page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        for marker in ('id="paletteOverlay"', 'id="paletteInput"', 'id="toastBox"',
+                       'id="dashAttention"', 'id="dashInsights"', 'id="dashCharts"',
+                       'id="dashGuardian"', 'id="dashRefresh"', 'id="dashUpdated"',
+                       'js/cabinet-palette.js', 'js/cabinet-guardian.js',
+                       'live-dot', 'dashCatChart', 'dashHourChart', 'dashClickBars'):
+            self.assertIn(marker, page)
+        dash = (ROOT / 'js' / 'cabinet-dashboard.js').read_text(encoding='utf-8')
+        self.assertIn('countUp', dash)                 # rolling numbers
+        self.assertIn('forecastNext7', dash)           # regression forecast
+        self.assertIn('deltaBadge', dash)              # period deltas ▲▼
+        self.assertIn('renderInsights', dash)          # auto-insights
+        self.assertIn('60000', dash)                   # live refresh each60s
+        self.assertIn('lastStats', dash)               # keep last-good data
+        self.assertIn('downloadStatsCsv', dash)
+        palette = (ROOT / 'js' / 'cabinet-palette.js').read_text(encoding='utf-8')
+        self.assertIn('ctrlKey', palette)
+        self.assertIn('COMMANDS', palette)
+        self.assertIn('ArrowDown', palette)
+        guardian = (ROOT / 'js' / 'cabinet-guardian.js').read_text(encoding='utf-8')
+        self.assertIn('api.github.com', guardian)
+        self.assertIn('sitemap.xml', guardian)
+        self.assertIn('reloadGuardian', guardian)
 
     def test_never_silent_empty_kept(self):
         js = (ROOT / 'js' / 'cabinet-community.js').read_text(encoding='utf-8')
