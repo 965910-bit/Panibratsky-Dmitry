@@ -574,6 +574,8 @@ button.small { padding: 2px 8px; font-size: .85em; }
 .dash-links { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
 .dash-links a { font-weight: 600; }
 .dash-status { margin-top: 10px; font-size: .85em; opacity: .7; }
+.kpi-error { color: #b91c1c; font-weight: 600; font-size: .9em; margin: 6px 0; }
+.retry-btn { padding: 6px 14px; border: 0; border-radius: 6px; background: #1e40af; color: #fff; cursor: pointer; font: inherit; margin: 4px 0 8px; }
 /* cloud sections (subscribers / leads / backup) */
 .cloud-card { margin-top: 16px; border-top: 2px solid rgba(127,127,127,.3); padding-top: 12px; }
 .cloud-toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -1549,11 +1551,19 @@ button.small { padding: 2px 8px; font-size: .85em; }
 
     checkAuth();
 </script>
-<script src="js/scm-supabase-config.js?v=20261218"></script>
-<script src="js/scm-store.js?v=20261218"></script>
-<script src="js/cabinet-dashboard.js?v=20261218"></script>
-<script src="js/cabinet-hh.js?v=20261218"></script>
-<script src="js/cabinet-community.js?v=20261218"></script>
-<script src="js/cabinet-cloud.js?v=20261218"></script>
+<script src="js/scm-supabase-config.js?v=20261219"></script>
+<script>
+/* Inline fallback: the anon key is publishable by design. If the config
+   file request is blocked (VPN/adblock), the cabinet must still work. */
+window.SCM_SUPABASE = window.SCM_SUPABASE || {
+  url: 'https://wutccqywflfwqmjnjssi.supabase.co',
+  anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind1dGNjcXl3Zmxmd3Ftam5qc3NpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjEwMDEsImV4cCI6MjExMjkzNzAwMX0.gfbL63TRv6U7jLOJ4x8Y-TjUe6AsmLkE9YepW9D3HYA',
+};
+</script>
+<script src="js/scm-store.js?v=20261219"></script>
+<script src="js/cabinet-dashboard.js?v=20261219"></script>
+<script src="js/cabinet-hh.js?v=20261219"></script>
+<script src="js/cabinet-community.js?v=20261219"></script>
+<script src="js/cabinet-cloud.js?v=20261219"></script>
 </body>
 </html>

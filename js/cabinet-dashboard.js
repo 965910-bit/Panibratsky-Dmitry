@@ -20,13 +20,49 @@
     if (box) { box.textContent = ''; box.appendChild(node); }
   }
 
+  // Network here must never hang forever: VPN/adblock can stall requests,
+  // and an eternal «Загрузка…» is worse than an honest error + retry.
+  function fetchJson(url, ms) {
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, ms || 10000) : null;
+    return fetch(url, {
+      headers: { accept: 'application/json' },
+      signal: ctrl ? ctrl.signal : undefined,
+    }).then(function (res) {
+      if (timer) clearTimeout(timer);
+      if (!res.ok) throw new Error('http_' + res.status);
+      return res.json();
+    }, function (err) {
+      if (timer) clearTimeout(timer);
+      throw err;
+    });
+  }
+
+  function failBox(id, message, retry) {
+    var box = document.getElementById(id);
+    if (!box) return;
+    box.textContent = '';
+    box.appendChild(el('p', 'kpi-error', message));
+    if (retry) {
+      var btn = el('button', 'retry-btn', '🔄 Повторить');
+      btn.addEventListener('click', retry);
+      box.appendChild(btn);
+    }
+  }
+
+  function netMessage(err) {
+    var aborted = err && (err.name === 'AbortError' || String(err).indexOf('abort') >= 0);
+    return aborted
+      ? 'Сеть не отвечает дольше10 секунд — возможно, VPN или блокировка расширением. Проверьте соединение и нажмите «Повторить».'
+      : 'Данные временно недоступны (ошибка загрузки). Нажмите «Повторить» или обновите страницу.';
+  }
+
   // ---- KPI: page views ------------------------------------------------
   async function renderViews() {
     var box = document.getElementById('dashViews');
     if (!box) return;
     try {
-      var res = await fetch('/api/pv/stats', { headers: { accept: 'application/json' } });
-      var data = await res.json();
+      var data = await fetchJson('/api/pv/stats');
       if (!data.ok) throw new Error('stats');
       box.textContent = '';
       var grid = el('div', 'kpi-grid');
@@ -69,7 +105,7 @@
       }
       renderClicks(data);
     } catch (e) {
-      set('dashViews', el('p', 'kpi-note', 'Статистика просмотров временно недоступна.'));
+      failBox('dashViews', netMessage(e), renderViews);
       set('dashClicks', el('p', 'kpi-note', 'Кликабельность появится после доступности статистики.'));
     }
   }
@@ -125,8 +161,7 @@
     var box = document.getElementById('dashRss');
     if (!box) return;
     try {
-      var res = await fetch('/api/rss', { headers: { accept: 'application/json' } });
-      var data = await res.json();
+      var data = await fetchJson('/api/rss');
       var items = (data.items || []).slice(0, 6);
       if (!items.length) throw new Error('empty');
       box.textContent = '';
@@ -148,7 +183,7 @@
       box.appendChild(el('p', 'kpi-note', 'Источников в порядке: ' + feeds
         + (data.feeds_bad && data.feeds_bad.length ? ', с ошибкой: ' + data.feeds_bad.length : '')));
     } catch (e) {
-      set('dashRss', el('p', 'kpi-note', 'Лента новостей временно недоступна.'));
+      failBox('dashRss', netMessage(e), renderRss);
     }
   }
 
@@ -194,13 +229,20 @@
   }
 
   function renderStatus() {
-    set('dashStatus', (function () {
-      var p = el('p', 'kpi-note');
-      var store = window.SCMStore;
-      p.textContent = 'Supabase: ' + (store && store.configured ? 'настроен ✅' : 'не настроен')
-        + ' · Кабинет MAX · ' + new Date().toLocaleString('ru-RU');
-      return p;
-    })());
+    var store = window.SCMStore;
+    var hasCfg = !!window.SCM_SUPABASE;
+    var ok = !!(store && store.configured);
+    var p = el('p', 'kpi-note');
+    if (!hasCfg) {
+      p.textContent = '⚠ Файл конфигурации Supabase не загрузился (блокировка VPN/расширением?) — обновите страницу: Ctrl+F5.';
+      p.className = 'kpi-error';
+    } else if (!ok) {
+      p.textContent = 'Supabase: конфигурация пуста — обновите страницу (Ctrl+F5).';
+      p.className = 'kpi-error';
+    } else {
+      p.textContent = 'Supabase: настроен ✅ · Кабинет MAX · ' + new Date().toLocaleString('ru-RU');
+    }
+    set('dashStatus', p);
   }
 
   function init() {

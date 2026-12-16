@@ -23,10 +23,37 @@
     return typeof v === 'number' && v > 0 ? Math.round(v / 1000) + ' тыс. ₽' : '—';
   }
 
+  // Timeout is mandatory: a stalled VPN request must not leave an eternal
+  // «Загрузка…» — the owner sees an honest error with a retry button.
   async function getJson(url) {
-    var res = await fetch(url, { headers: { accept: 'application/json' } });
-    if (!res.ok) throw new Error(String(res.status));
-    return res.json();
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 10000) : null;
+    try {
+      var res = await fetch(url, { headers: { accept: 'application/json' }, signal: ctrl ? ctrl.signal : undefined });
+      if (!res.ok) throw new Error(String(res.status));
+      return await res.json();
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  function failBox(id, message, retry) {
+    var box = document.getElementById(id);
+    if (!box) return;
+    box.textContent = '';
+    box.appendChild(el('p', 'kpi-error', message));
+    if (retry) {
+      var btn = el('button', 'retry-btn', '🔄 Повторить');
+      btn.addEventListener('click', retry);
+      box.appendChild(btn);
+    }
+  }
+
+  function netMessage(err) {
+    var aborted = err && (err.name === 'AbortError' || String(err).indexOf('abort') >= 0);
+    return aborted
+      ? 'Сеть не отвечает дольше10 секунд — возможно, VPN или блокировка расширением. Нажмите «Повторить».'
+      : 'Данные временно недоступны. Нажмите «Повторить» или обновите страницу.';
   }
 
   // ---- Industry comparison (warehouse vs transport) ---------------------
@@ -65,7 +92,7 @@
           + ' · выборка HH, не весь рынок.'));
       }
     } catch (e) {
-      set('dashHhIndustries', el('p', 'kpi-note', 'Отраслевые данные HH временно недоступны.'));
+      failBox('dashHhIndustries', netMessage(e), renderIndustries);
     }
   }
 
@@ -120,7 +147,7 @@
         },
       });
     } catch (e) {
-      set('dashHhHistory', el('p', 'kpi-note', 'Динамика HH временно недоступна.'));
+      failBox('dashHhHistory', netMessage(e), renderHistory);
     }
   }
 
@@ -178,7 +205,7 @@
       box.appendChild(el('p', 'kpi-note', 'Источник: карточки вакансий HH (не поисковая выдача)'
         + (upd ? ' · снапшот ' + upd : '') + '.'));
     } catch (e) {
-      set('dashHhSkills', el('p', 'kpi-note', 'Снапшот навыков HH недоступен — обновите страницу позже.'));
+      failBox('dashHhSkills', netMessage(e), renderSkills);
     }
   }
 
