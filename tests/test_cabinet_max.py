@@ -9,8 +9,10 @@ ROOT = Path(__file__).resolve().parent.parent
 class CabinetMaxTests(unittest.TestCase):
     def test_dashboard_tab_and_script(self):
         page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
-        self.assertIn('data-tab="dashboard"', page)
-        self.assertIn('id="dashboard"', page)
+        # tab id is "home": the root container already owns id="dashboard"
+        self.assertIn('data-tab="home"', page)
+        self.assertIn('id="home"', page)
+        self.assertEqual(page.count('id="dashboard"'), 1)  # no duplicates
         self.assertIn('js/cabinet-dashboard.js', page)
         self.assertIn('id="dashViews"', page)
         self.assertIn('id="dashRss"', page)
