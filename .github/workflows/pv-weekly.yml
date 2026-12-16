@@ -22,7 +22,7 @@ jobs:
           test -n "$DB_ID"
           mkdir -p stats
           python3 - "$DB_ID" <<'PY'
-          import json, os, pathlib, sys, time, traceback, urllib.request
+          import json, os, pathlib, sys, time, traceback, urllib.error, urllib.request
 
           db = sys.argv[1]
           account = os.environ['CLOUDFLARE_ACCOUNT_ID']
@@ -30,14 +30,21 @@ jobs:
           key = os.environ['CLOUDFLARE_API_KEY']
 
           def query(sql):
+              url = ('https://api.cloudflare.com/client/v4/accounts/%s/d1/database/%s/query'
+                     % (account, db))
+              print('::notice title=Weekly top::query url_len=%d email_len=%d key_len=%d db_len=%d'
+                    % (len(url), len(email), len(key), len(db)))
               req = urllib.request.Request(
-                  'https://api.cloudflare.com/client/v4/accounts/%s/d1/database/%s/query'
-                  % (account, db),
+                  url,
                   data=json.dumps({'sql': sql}).encode(),
                   headers={'X-Auth-Email': email, 'X-Auth-Key': key,
                            'Content-Type': 'application/json'})
-              with urllib.request.urlopen(req, timeout=25) as resp:
-                  data = json.load(resp)
+              try:
+                  with urllib.request.urlopen(req, timeout=25) as resp:
+                      data = json.load(resp)
+              except urllib.error.HTTPError as exc:
+                  body = exc.read()[:400].decode('utf-8', 'replace')
+                  raise RuntimeError('CF HTTP %s: %s' % (exc.code, body))
               if not data.get('success') or not data.get('result'):
                   raise RuntimeError('d1 query failed: %s' % json.dumps(data)[:300])
               return data['result'][0].get('results', [])
