@@ -294,7 +294,8 @@
         </div>
 
         <div class="tabs">
-            <button class="tab-btn active" data-tab="seo">SEO-аудит</button>
+            <button class="tab-btn active" data-tab="dashboard">🏠 Главная</button>
+            <button class="tab-btn" data-tab="seo">SEO-аудит</button>
             <button class="tab-btn" data-tab="subscribers">📧 Подписчики</button>
             <button class="tab-btn" data-tab="leads">📋 Заявки</button>
             <button class="tab-btn" data-tab="max">📱 MAX (каналы)</button>
@@ -309,8 +310,34 @@
             <button class="tab-btn" data-tab="import">Импорт/Экспорт</button>
         </div>
 
+        <!-- Главная: live KPI дашборд -->
+        <div id="dashboard" class="tab-pane active">
+            <div class="card">
+                <div class="card-title"><i class="fas fa-tachometer-alt"></i> 🏠 Дашборд — живые показатели</div>
+                <div id="dashViews" class="dash-section"><p class="kpi-note">Загрузка статистики просмотров…</p></div>
+                <div class="dash-grid">
+                    <div class="dash-block">
+                        <h3>🗂 Облако (после входа)</h3>
+                        <div id="dashCloud"><p class="kpi-note">Загрузка…</p></div>
+                    </div>
+                    <div class="dash-block">
+                        <h3>📰 Свежие публикации (RSS)</h3>
+                        <div id="dashRss"><p class="kpi-note">Загрузка ленты…</p></div>
+                    </div>
+                </div>
+                <div class="dash-links">
+                    <a href="https://scm-news.ru" target="_blank" rel="noopener">🌐 Открыть сайт</a>
+                    <a href="https://scm-news.ru/digest.html" target="_blank" rel="noopener">🗞 Дайджест</a>
+                    <a href="https://scm-news.ru/tags.html" target="_blank" rel="noopener">🏷 Теги</a>
+                    <a href="https://github.com/965910-bit/Panibratsky-Dmitry/issues" target="_blank" rel="noopener">🐙 Задачи (GitHub)</a>
+                    <a href="https://t.me/OtchetyPoSaytuBot" target="_blank" rel="noopener">🤖 Тех-бот</a>
+                </div>
+                <div id="dashStatus" class="dash-status"></div>
+            </div>
+        </div>
+
         <!-- SEO аудит -->
-        <div id="seo" class="tab-pane active">
+        <div id="seo" class="tab-pane">
             <div class="card">
                 <div class="card-title"><i class="fas fa-search"></i> Мета-теги страниц</div>
                 <table id="seoTable"><thead><tr><th>Страница</th><th>Title</th><th>Description</th><th>Длина</th><th></th></thead><tbody></tbody></table>
@@ -334,6 +361,21 @@
                 </div>
                 <div id="subscribersList" style="margin-top: 20px; max-height: 400px; overflow-y: auto;"></div>
                 <div id="subscribersStats" class="stats-grid" style="margin-top: 20px;"></div>
+
+                <div class="cloud-card">
+                    <div class="card-title"><i class="fas fa-cloud"></i> ☁️ Облачные подписчики (Supabase)</div>
+                    <p class="cloud-note">Основной список: хранится в облаке, доступен с любого устройства. Локальный список выше остаётся для сверки.</p>
+                    <div class="cloud-toolbar">
+                        <input id="subsCloudEmail" type="email" placeholder="email@пример.ru" aria-label="Email подписчика" style="min-width:200px;">
+                        <button id="subsCloudAdd" type="button">+ Добавить в облако</button>
+                        <input id="subsCloudSearch" type="search" placeholder="🔍 Поиск…" aria-label="Поиск подписчиков">
+                        <button id="subsCloudRefresh" type="button" class="secondary">🔄</button>
+                        <button id="subsCloudExport" type="button" class="secondary">Выгрузить CSV</button>
+                    </div>
+                    <p id="subsCloudStatus" class="cloud-note" role="status"></p>
+                    <p id="subsCloudStats" class="cloud-note"></p>
+                    <div id="subsCloudList"></div>
+                </div>
             </div>
         </div>
 
@@ -349,6 +391,27 @@
                 </div>
                 <div id="leadsList" style="margin-top: 20px; max-height: 400px; overflow-y: auto;"></div>
                 <div id="leadsStats" class="stats-grid" style="margin-top: 20px;"></div>
+
+                <div class="cloud-card">
+                    <div class="card-title"><i class="fas fa-cloud"></i> ☁️ Облачный конвейер заявок (Supabase)</div>
+                    <p class="cloud-note">Заявки в облаке: статусы Новая → В работе → Закрыта, доступны с любого устройства.</p>
+                    <div class="cloud-toolbar">
+                        <input id="leadsCloudName" type="text" maxlength="120" placeholder="Имя / тема заявки" aria-label="Имя заявки" style="min-width:180px;">
+                        <input id="leadsCloudContact" type="text" maxlength="200" placeholder="Контакт (тел/email)" aria-label="Контакт">
+                        <select id="leadsCloudKind" aria-label="Тип заявки">
+                            <option value="general">Общая</option>
+                            <option value="partnership">Сотрудничество</option>
+                            <option value="hr">HR / карьера</option>
+                            <option value="media">Медиа</option>
+                        </select>
+                        <input id="leadsCloudNote" type="text" maxlength="2000" placeholder="Заметка" aria-label="Заметка" style="min-width:200px;">
+                        <button id="leadsCloudAdd" type="button">+ Добавить заявку</button>
+                        <button id="leadsCloudRefresh" type="button" class="secondary">🔄</button>
+                    </div>
+                    <p id="leadsCloudStatus" class="cloud-note" role="status"></p>
+                    <p id="leadsCloudStats" class="cloud-note"></p>
+                    <div id="leadsCloudList"></div>
+                </div>
             </div>
         </div>
 
@@ -438,6 +501,79 @@
 .kanban-login { display: flex; flex-direction: column; gap: 8px; max-width: 320px; }
 .kanban-note { margin: 6px 0; font-size: .9em; opacity: .75; }
 .kanban-error { margin: 8px 0; font-size: .95em; color: #b91c1c; font-weight: 600; }
+/* ==== Кабинет MAX ==== */
+.tab-btn.has-badge { font-weight: 700; }
+.kanban-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.kanban-toolbar input, .kanban-toolbar select { padding: 7px 10px; border: 1px solid rgba(127,127,127,.4); border-radius: 6px; font: inherit; background: rgba(127,127,127,.06); color: inherit; }
+.kanban-toolbar button { padding: 7px 12px; border: 0; border-radius: 6px; background: #1e40af; color: #fff; cursor: pointer; font: inherit; }
+.kanban-toolbar button.secondary { background: rgba(127,127,127,.25); color: inherit; }
+.kanban-progress-wrap { display: flex; align-items: center; gap: 10px; margin: 8px 0 14px; }
+.kanban-progress { flex: 1; height: 10px; background: rgba(127,127,127,.18); border-radius: 6px; overflow: hidden; }
+.kanban-progress > div { height: 100%; background: #16a34a; width: 0; transition: width .3s; }
+.kanban-progress-label { font-size: .85em; opacity: .8; white-space: nowrap; }
+.kanban-col.drop-target { outline: 2px dashed #1e40af; outline-offset: -2px; }
+.kanban-card.dragging { opacity: .45; }
+.kanban-card.overdue { background: rgba(220,38,38,.10); }
+.kanban-card-top { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+.kanban-pri { font-size: .78em; white-space: nowrap; }
+.kanban-card-meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: .78em; opacity: .85; margin-top: 4px; }
+.kanban-due.overdue { color: #dc2626; font-weight: 700; }
+.kanban-editor { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.kanban-editor input, .kanban-editor select { padding: 6px 8px; border: 1px solid rgba(127,127,127,.4); border-radius: 6px; font: inherit; background: rgba(127,127,127,.06); color: inherit; }
+.kanban-editor button { padding: 6px 10px; border: 0; border-radius: 6px; background: #1e40af; color: #fff; cursor: pointer; font: inherit; }
+.kanban-editor button.link { background: transparent; color: inherit; text-decoration: underline; }
+.moderation-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.queue-btn { padding: 7px 12px; border: 1px solid rgba(127,127,127,.4); border-radius: 20px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.queue-btn.active { background: #1e40af; color: #fff; border-color: #1e40af; }
+.moderation-toolbar input { padding: 7px 10px; border: 1px solid rgba(127,127,127,.4); border-radius: 6px; font: inherit; background: rgba(127,127,127,.06); color: inherit; min-width: 180px; }
+.moderation-toolbar button { padding: 7px 12px; border: 0; border-radius: 6px; background: #16a34a; color: #fff; cursor: pointer; font: inherit; }
+.moderation-toolbar button.secondary { background: rgba(127,127,127,.25); color: inherit; }
+.moderation-item.status-published { border-left: 4px solid #16a34a; }
+.moderation-item.status-rejected { border-left: 4px solid #dc2626; opacity: .8; }
+.moderation-item.status-pending { border-left: 4px solid #d97706; }
+.moderation-src { margin-left: 8px; font-size: .85em; opacity: .7; }
+.moderation-reply-view { margin-top: 6px; padding: 6px 10px; background: rgba(22,163,74,.10); border-radius: 6px; font-size: .9em; }
+button.secondary { background: rgba(127,127,127,.25); color: inherit; border: 0; border-radius: 6px; padding: 4px 12px; cursor: pointer; font: inherit; }
+button.small { padding: 2px 8px; font-size: .85em; }
+/* dashboard */
+.dash-section { margin-bottom: 14px; }
+.dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.dash-block { background: rgba(127,127,127,.08); border-radius: 8px; padding: 12px 14px; }
+.dash-block h3 { margin: 0 0 8px; font-size: 1em; }
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.kpi-card { background: rgba(127,127,127,.10); border-radius: 8px; padding: 12px; text-align: center; }
+.kpi-value { font-size: 1.6em; font-weight: 800; }
+.kpi-label { font-size: .82em; opacity: .8; margin-top: 4px; }
+.kpi-note { font-size: .88em; opacity: .75; margin: 6px 0; }
+.kpi-bars { display: flex; gap: 4px; align-items: flex-end; margin-top: 12px; height: 90px; }
+.kpi-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+.kpi-bar { width: 100%; background: #2563eb; border-radius: 3px 3px 0 0; min-height: 4px; }
+.kpi-bar-day { font-size: .6em; opacity: .6; margin-top: 2px; }
+.kpi-toplist { margin: 6px 0 0; padding-left: 18px; font-size: .88em; }
+.kpi-rss { list-style: none; margin: 0; padding: 0; }
+.kpi-rss li { padding: 5px 0; border-bottom: 1px dashed rgba(127,127,127,.25); font-size: .9em; }
+.kpi-rss-meta { opacity: .7; font-size: .85em; }
+.dash-links { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+.dash-links a { font-weight: 600; }
+.dash-status { margin-top: 10px; font-size: .85em; opacity: .7; }
+/* cloud sections (subscribers / leads / backup) */
+.cloud-card { margin-top: 16px; border-top: 2px solid rgba(127,127,127,.3); padding-top: 12px; }
+.cloud-toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.cloud-toolbar input, .cloud-toolbar select { padding: 7px 10px; border: 1px solid rgba(127,127,127,.4); border-radius: 6px; font: inherit; background: rgba(127,127,127,.06); color: inherit; }
+.cloud-toolbar button { padding: 7px 12px; border: 0; border-radius: 6px; background: #1e40af; color: #fff; cursor: pointer; font: inherit; }
+.cloud-table { width: 100%; border-collapse: collapse; font-size: .9em; }
+.cloud-table th, .cloud-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid rgba(127,127,127,.25); }
+.cloud-note { font-size: .88em; opacity: .75; }
+.cloud-error { font-size: .9em; color: #b91c1c; font-weight: 600; }
+.lead-card { border: 1px solid rgba(127,127,127,.3); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.lead-card.status-new { border-left: 4px solid #d97706; }
+.lead-card.status-in_progress { border-left: 4px solid #2563eb; }
+.lead-card.status-done { border-left: 4px solid #16a34a; }
+.lead-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.lead-kind { font-size: .78em; background: rgba(127,127,127,.2); border-radius: 10px; padding: 1px 8px; }
+.lead-head time { margin-left: auto; font-size: .8em; opacity: .7; }
+.lead-actions { display: flex; gap: 8px; margin-top: 8px; }
+.lead-actions select { padding: 4px 8px; border-radius: 6px; font: inherit; background: rgba(127,127,127,.08); color: inherit; border: 1px solid rgba(127,127,127,.4); }
 .kanban-login input { padding: 8px 10px; border: 1px solid rgba(127,127,127,.4); border-radius: 6px; font: inherit; background: rgba(127,127,127,.06); color: inherit; }
 .kanban-login button { padding: 8px 12px; border: 0; border-radius: 6px; background: #1e40af; color: #fff; cursor: pointer; font: inherit; }
 .moderation-item { border: 1px solid rgba(127,127,127,.3); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
@@ -451,10 +587,33 @@
             <div class="card">
                 <h2>🗂 Личный канбан</h2>
                 <p id="kanbanStatus" role="status" style="min-height:1.2em;"></p>
-                <div class="flex-between" style="gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+                <div class="flex-between" style="gap:10px; flex-wrap:wrap; margin-bottom:10px;">
                     <input id="kanbanTitle" type="text" maxlength="200" placeholder="Название карточки" style="flex:1; min-width:200px;" aria-label="Название карточки">
                     <input id="kanbanNote" type="text" maxlength="1000" placeholder="Заметка (необязательно)" style="flex:2; min-width:220px;" aria-label="Заметка">
+                    <select id="kanbanPriority" aria-label="Приоритет">
+                        <option value="medium">🟡 Средний</option>
+                        <option value="high">🔴 Высокий</option>
+                        <option value="low">🟢 Низкий</option>
+                    </select>
+                    <input id="kanbanDue" type="date" aria-label="Срок выполнения">
                     <button id="kanbanAddBtn" type="button">+ Добавить</button>
+                </div>
+                <div class="kanban-toolbar">
+                    <input id="kanbanSearch" type="search" placeholder="🔍 Поиск по доске…" aria-label="Поиск карточек">
+                    <select id="kanbanPriFilter" aria-label="Фильтр по приоритету">
+                        <option value="all">Все приоритеты</option>
+                        <option value="high">🔴 Высокий</option>
+                        <option value="medium">🟡 Средний</option>
+                        <option value="low">🟢 Низкий</option>
+                    </select>
+                    <label style="display:flex; gap:6px; align-items:center; font-size:.9em;">
+                        <input id="kanbanOverdue" type="checkbox"> ⏰ Только просроченные
+                    </label>
+                    <button id="kanbanReset" type="button" class="secondary">Сбросить фильтры</button>
+                </div>
+                <div class="kanban-progress-wrap">
+                    <div class="kanban-progress"><div id="kanbanProgress"></div></div>
+                    <span id="kanbanProgressLabel" class="kanban-progress-label">0/0 готово · 0%</span>
                 </div>
                 <div id="kanbanBoard" class="kanban-board"></div>
             </div>
@@ -464,6 +623,14 @@
         <div id="moderation" class="tab-pane">
             <div class="card">
                 <h2>💬 Комментарии: очередь модерации</h2>
+                <div class="moderation-toolbar">
+                    <button type="button" class="queue-btn active" data-queue="pending">Ожидают · 0</button>
+                    <button type="button" class="queue-btn" data-queue="published">Опубликованы · 0</button>
+                    <button type="button" class="queue-btn" data-queue="rejected">Отклонены · 0</button>
+                    <input id="modSearch" type="search" placeholder="🔍 Автор, текст, страница…" aria-label="Поиск комментариев">
+                    <button type="button" id="modApproveAll">✅ Одобрить все</button>
+                    <button type="button" id="modRefresh" class="secondary">🔄 Обновить</button>
+                </div>
                 <p id="moderationStatus" role="status" style="min-height:1.2em;"></p>
                 <div id="moderationList"></div>
             </div>
@@ -475,6 +642,15 @@
                 <p>JSON содержит только шесть перечисленных в инструменте разделов этого браузера, а не полную резервную копию сайта или всех хранилищ. Он может содержать личные данные. Импорт всех разделов приостановлен: при ошибке или неподходящем файле прежний импорт мог частично перезаписать данные. Отдельные импорты разделов заменяют данные после проверки структуры и подтверждения; операции не объединяют записи и не являются полным восстановлением.</p>
                 <div class="flex-between"><button id="exportAllBtn">Экспорт разделов кабинета</button><button id="importAllBtn" class="secondary" disabled>Импорт всех разделов приостановлен</button></div>
                 <div id="importStatus" style="margin-top: 20px;"></div>
+
+                <div class="cloud-card">
+                    <div class="card-title"><i class="fas fa-cloud-download-alt"></i> ☁️ Облачный бэкап (Supabase)</div>
+                    <p class="cloud-note">Один JSON со всем облаком: карточки канбана (с приоритетами и сроками), комментарии всех трёх очередей с ответами, облачные подписчики и заявки. Требуется вход в кабинет.</p>
+                    <div class="flex-between">
+                        <button id="exportCloudBtn">⬇️ Скачать облачный бэкап</button>
+                    </div>
+                    <p id="backupStatus" class="cloud-note" role="status" style="margin-top: 10px;"></p>
+                </div>
             </div>
         </div>
     </div>
@@ -1327,8 +1503,10 @@
 
     checkAuth();
 </script>
-<script src="js/scm-supabase-config.js?v=20261216"></script>
-<script src="js/scm-store.js?v=20261216"></script>
-<script src="js/cabinet-community.js?v=20261216"></script>
+<script src="js/scm-supabase-config.js?v=20261217"></script>
+<script src="js/scm-store.js?v=20261217"></script>
+<script src="js/cabinet-dashboard.js?v=20261217"></script>
+<script src="js/cabinet-community.js?v=20261217"></script>
+<script src="js/cabinet-cloud.js?v=20261217"></script>
 </body>
 </html>

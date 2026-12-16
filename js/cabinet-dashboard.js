@@ -1,0 +1,170 @@
+/* Cabinet dashboard: live KPI from /api/pv/stats + /api/rss + cloud counts.
+   Everything is defensive: any failed fetch renders a friendly dash, never
+   a blank box (lesson from the kanban incident). */
+(function () {
+  'use strict';
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function fmt(n) {
+    return typeof n === 'number' ? n.toLocaleString('ru-RU') : '—';
+  }
+
+  function set(id, node) {
+    var box = document.getElementById(id);
+    if (box) { box.textContent = ''; box.appendChild(node); }
+  }
+
+  // ---- KPI: page views ------------------------------------------------
+  async function renderViews() {
+    var box = document.getElementById('dashViews');
+    if (!box) return;
+    try {
+      var res = await fetch('/api/pv/stats', { headers: { accept: 'application/json' } });
+      var data = await res.json();
+      if (!data.ok) throw new Error('stats');
+      box.textContent = '';
+      var grid = el('div', 'kpi-grid');
+      var cards = [
+        { label: '👁 Сегодня', value: fmt(data.today) },
+        { label: '👁 За14 дней', value: fmt(data.total14) },
+        { label: '📅 Активных дней', value: fmt(data.activeDays) },
+      ];
+      cards.forEach(function (c) {
+        var k = el('div', 'kpi-card');
+        k.appendChild(el('div', 'kpi-value', c.value));
+        k.appendChild(el('div', 'kpi-label', c.label));
+        grid.appendChild(k);
+      });
+      box.appendChild(grid);
+
+      // mini bar chart of the last14 days
+      var chart = el('div', 'kpi-bars');
+      var max = Math.max.apply(null, (data.days || []).map(function (d) { return d.views; }).concat([1]));
+      (data.days || []).forEach(function (d) {
+        var col = el('div', 'kpi-bar-col');
+        var bar = el('div', 'kpi-bar');
+        bar.style.height = Math.max(4, Math.round((d.views / max) * 70)) + 'px';
+        bar.title = d.day + ': ' + d.views;
+        col.appendChild(bar);
+        col.appendChild(el('div', 'kpi-bar-day', String(d.day).slice(5)));
+        chart.appendChild(col);
+      });
+      box.appendChild(chart);
+
+      if (data.top && data.top.length) {
+        var top = el('div', 'kpi-top');
+        top.appendChild(el('div', 'kpi-label', 'Топ страниц за14 дней:'));
+        var ol = el('ol', 'kpi-toplist');
+        data.top.slice(0, 5).forEach(function (t) {
+          ol.appendChild(el('li', null, t.path + ' — ' + fmt(t.views)));
+        });
+        top.appendChild(ol);
+        box.appendChild(top);
+      }
+    } catch (e) {
+      set('dashViews', el('p', 'kpi-note', 'Статистика просмотров временно недоступна.'));
+    }
+  }
+
+  // ---- Fresh publications from /api/rss --------------------------------
+  async function renderRss() {
+    var box = document.getElementById('dashRss');
+    if (!box) return;
+    try {
+      var res = await fetch('/api/rss', { headers: { accept: 'application/json' } });
+      var data = await res.json();
+      var items = (data.items || []).slice(0, 6);
+      if (!items.length) throw new Error('empty');
+      box.textContent = '';
+      var ul = el('ul', 'kpi-rss');
+      items.forEach(function (it) {
+        var li = el('li');
+        var a = el('a', null, it.t || it.title || 'Без названия');
+        a.href = it.l || it.link || '#';
+        a.target = '_blank';
+        a.rel = 'noopener';
+        li.appendChild(a);
+        var meta = [it.s || it.source, (it.d || it.date || '').toString().slice(0, 10)]
+          .filter(Boolean).join(' · ');
+        if (meta) li.appendChild(el('span', 'kpi-rss-meta', ' — ' + meta));
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+      var feeds = (data.feeds_ok || []).length;
+      box.appendChild(el('p', 'kpi-note', 'Источников в порядке: ' + feeds
+        + (data.feeds_bad && data.feeds_bad.length ? ', с ошибкой: ' + data.feeds_bad.length : '')));
+    } catch (e) {
+      set('dashRss', el('p', 'kpi-note', 'Лента новостей временно недоступна.'));
+    }
+  }
+
+  // ---- Cloud counts (kanban + comments) — only after owner login -------
+  async function renderCloud() {
+    var box = document.getElementById('dashCloud');
+    if (!box) return;
+    var store = window.SCMStore;
+    if (!store || !store.configured) {
+      set('dashCloud', el('p', 'kpi-note', 'Supabase не настроен.'));
+      return;
+    }
+    try {
+      var authed = await store.ensureAuth();
+      if (!authed) {
+        set('dashCloud', el('p', 'kpi-note', 'Войдите на вкладке «🗂 Канбан» — здесь появятся счётчики доски и очереди модерации.'));
+        return;
+      }
+      var cards = await store.kanban.list();
+      var pending = await store.moderation.list('pending');
+      var box2 = document.getElementById('dashCloud');
+      box2.textContent = '';
+      var grid = el('div', 'kpi-grid');
+      var cols = { backlog: 0, doing: 0, done: 0 };
+      cards.forEach(function (c) { if (cols[c.col] !== undefined) cols[c.col]++; });
+      [
+        { label: '🗂 Бэклог', value: String(cols.backlog) },
+        { label: '🔧 В работе', value: String(cols.doing) },
+        { label: '✅ Готово', value: String(cols.done) },
+        { label: '💬 На модерации', value: String(pending.length) },
+      ].forEach(function (c) {
+        var k = el('div', 'kpi-card');
+        k.appendChild(el('div', 'kpi-value', c.value));
+        k.appendChild(el('div', 'kpi-label', c.label));
+        grid.appendChild(k);
+      });
+      box2.appendChild(grid);
+      var pct = cards.length ? Math.round((cols.done / cards.length) * 100) : 0;
+      box2.appendChild(el('p', 'kpi-note', 'Прогресс доски: ' + pct + '% (' + cols.done + ' из ' + cards.length + ')'));
+    } catch (e) {
+      set('dashCloud', el('p', 'kpi-note', 'Счётчики облака недоступны: ' + (e && e.message ? e.message : e)));
+    }
+  }
+
+  function renderStatus() {
+    set('dashStatus', (function () {
+      var p = el('p', 'kpi-note');
+      var store = window.SCMStore;
+      p.textContent = 'Supabase: ' + (store && store.configured ? 'настроен ✅' : 'не настроен')
+        + ' · Кабинет MAX · ' + new Date().toLocaleString('ru-RU');
+      return p;
+    })());
+  }
+
+  function init() {
+    renderStatus();
+    renderViews();
+    renderRss();
+    renderCloud();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
