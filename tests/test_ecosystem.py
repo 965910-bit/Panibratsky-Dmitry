@@ -140,6 +140,8 @@ class EcosystemTests(unittest.TestCase):
         self.assertIn('opens every other time', uptime)
         self.assertIn('Accept-Encoding', uptime)
         self.assertIn('gzip.decompress', uptime)
+        self.assertIn('content-length', uptime)
+        self.assertIn('wire_ok', uptime)
 
     def test_no_legacy_surname_in_new_public_files(self):
         # Patterns are assembled so this test file never trips its own scan
