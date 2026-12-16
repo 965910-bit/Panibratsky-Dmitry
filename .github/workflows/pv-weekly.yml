@@ -130,8 +130,16 @@ jobs:
         run: |
           if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -f /tmp/weekly-report.md ]; then
             text=$(printf 'SCM News — недельный отчёт (технический):\n\n%s' "$(head -c 3700 /tmp/weekly-report.md)")
+          chat="${TELEGRAM_TECH_CHAT_ID:-${TELEGRAM_REPORT_CHAT_ID:-}}"
+          if [ -z "$chat" ]; then
+            chat=$(curl -sS --max-time 10 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates" | python3 -c 'import json,sys;d=json.load(sys.stdin);ids=[u["message"]["chat"]["id"] for u in d.get("result",[]) if "message" in u];print(ids[-1] if ids else "")' 2>/dev/null || true)
+          fi
+          if [ -z "$chat" ]; then
+            echo "::error title=Weekly top::chat not resolved: напишите @OtchetyPoSaytuBot /start (или задайте секрет TELEGRAM_TECH_CHAT_ID)"
+            echo "::warning title=Weekly top::telegram skipped"
+          fi
             code=$(curl -sS --max-time 20 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-              -d 'chat_id=@OtchetyPoSaytuBot' \
+              -d "chat_id=$chat" \
               --data-urlencode "text=$text" \
               -o /tmp/tg.json -w '%{http_code}' || echo 000)
             echo "::notice title=Weekly top::telegram_http=$code $(head -c 200 /tmp/tg.json 2>/dev/null | tr '\n' ' ')"
