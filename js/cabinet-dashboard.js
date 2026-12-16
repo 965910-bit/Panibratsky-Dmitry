@@ -612,12 +612,84 @@
     }
   }
 
+  // ---------------- Executive vitrine (loop П4) ----------------
+  // Weekly GA4 aggregate snapshot (data/executive_snapshot.json) shown next
+  // to the first-party numbers. Aggregates only; degrades to a friendly note.
+  async function renderVitrine() {
+    var box = document.getElementById('dashVitrine');
+    if (!box) return;
+    box.textContent = '';
+    function note(text) { box.appendChild(el('p', 'kpi-note', text)); }
+    try {
+      var res = await fetch('data/executive_snapshot.json', { cache: 'no-store' });
+      if (!res.ok) throw new Error('http_' + res.status);
+      var snap = await res.json();
+      var ga4 = snap.ga4 || {};
+      var cur = ga4.current || {};
+      var prev = ga4.previous || {};
+      var grid = el('div', 'kpi-grid');
+      [{ label: '👥 Активные пользователи', v: cur.active_users, p: prev.active_users },
+       { label: ' Sessions (сессии)', v: cur.sessions, p: prev.sessions },
+       { label: '👁 Просмотры (GA4)', v: cur.page_views, p: prev.page_views }]
+        .forEach(function (c) {
+          var k = el('div', 'kpi-card');
+          var v = el('div', 'kpi-value', '0');
+          countUp(v, typeof c.v === 'number' ? c.v : 0);
+          k.appendChild(v);
+          k.appendChild(el('div', 'kpi-label', c.label));
+          if (typeof c.v === 'number' && typeof c.p === 'number' && c.p > 0) {
+            k.appendChild(deltaBadge(c.p, c.v));
+          }
+          grid.appendChild(k);
+        });
+      box.appendChild(grid);
+
+      var chans = ga4.channels || [];
+      if (chans.length) {
+        var maxC = chans[0].sessions || 1;
+        box.appendChild(el('div', 'kpi-label', 'Каналы трафика (28 дней):'));
+        chans.forEach(function (c) {
+          var row = el('div', 'click-bar-row');
+          row.appendChild(el('span', 'click-bar-name', c.channel));
+          var track = el('div', 'click-bar-track');
+          var fill = el('div', 'click-bar-fill');
+          fill.style.width = Math.max(6, Math.round((c.sessions / maxC) * 100)) + '%';
+          track.appendChild(fill);
+          row.appendChild(track);
+          row.appendChild(el('span', 'click-bar-num', String(c.sessions)));
+          box.appendChild(row);
+        });
+      }
+
+      var goalsMap = ga4.goals || {};
+      var goalKeys = Object.keys(goalsMap);
+      if (goalKeys.length) {
+        var gl = el('div', 'kpi-top');
+        gl.appendChild(el('div', 'kpi-label', 'Цели GA4 (28 дней):'));
+        var ol = el('ol', 'kpi-toplist');
+        goalKeys.slice(0, 6).forEach(function (g) {
+          ol.appendChild(el('li', null, g + ' — ' + fmt(goalsMap[g])));
+        });
+        gl.appendChild(ol);
+        box.appendChild(gl);
+      }
+
+      var gen = snap.generated ? String(snap.generated).slice(0, 16).replace('T', ' ') : '';
+      box.appendChild(el('p', 'kpi-note', 'Снимок обновляется еженедельно (среда)'
+        + (gen ? ' · последний: ' + gen + ' UTC' : '')
+        + '. Рядом — ваши first-party данные за14 дней сверху.'));
+    } catch (e) {
+      note('Снапшот GA4 пока не собран — он появится после еженедельного сбора (среда). First-party статистика выше работает всегда.');
+    }
+  }
+
   function init() {
     renderStatus();
     loadStats(false);
     renderRss();
     renderCloud();
     renderIdeas();
+    renderVitrine();
     startLive();
     var refresh = document.getElementById('dashRefresh');
     if (refresh) refresh.addEventListener('click', function () {

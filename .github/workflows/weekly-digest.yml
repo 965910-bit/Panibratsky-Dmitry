@@ -61,6 +61,21 @@ jobs:
           except Exception as e:
               lines.append(f"⚠ Sitemap недоступен: {e}")
           try:
+              st, hh = get('https://scm-news.ru/data/hh_history.json')
+              series = json.loads(hh).get('series', {})
+              ideas = []
+              for key, label in (('warehouse', 'склад'), ('transport', 'транспорт')):
+                  arr = series.get(key) or []
+                  if len(arr) >= 2:
+                      first, last = arr[0], arr[-1]
+                      diff = last.get('total_vacancies', 0) - first.get('total_vacancies', 0)
+                      pct = round(diff / first['total_vacancies'] * 100) if first.get('total_vacancies') else 0
+                      ideas.append(f"{label}: {diff:+d} вакансий ({pct:+d}%)")
+              if ideas:
+                  lines.append('💡 Рынок труда: ' + ' · '.join(ideas))
+          except Exception:
+              pass
+          try:
               import subprocess, os
               repo = '965910-bit/' + 'Panibra' + 'tsky-' + 'Dmitry'
               q = 'repos/' + repo + '/actions/runs?status=completed&per_page=30'
