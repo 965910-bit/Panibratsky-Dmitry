@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Теги и темы | База знаний SCM</title>
+  <meta name="description" content="Поиск по тегам базы знаний: запасы, транспорт, закупки, KPI, калькуляторы и другие темы управления цепями поставок.">
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0b0b0c; color: #e8e8e8;
+           font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 900px; margin: 0 auto; padding: 48px 20px 80px; }
+    .eyebrow { letter-spacing: .14em; font-size: 12px; text-transform: uppercase; color: #ff4d4d; }
+    h1 { font-size: clamp(28px, 5vw, 44px); line-height: 1.1; margin: .4em 0 .3em; }
+    .sub { color: #9a9a9e; margin-bottom: 1.5em; }
+    #q { width: 100%; padding: 14px 16px; font-size: 16px; border-radius: 12px;
+         border: 1px solid #2c2c30; background: #111113; color: #f2f2f2; margin-bottom: 1em; }
+    #q:focus { outline: 2px solid #ff4d4d; border-color: transparent; }
+    #count { font-size: 13px; color: #77777c; margin-bottom: 1.2em; }
+    .chips { display: flex; flex-wrap: wrap; gap: 10px; }
+    .chip { display: inline-block; padding: 9px 16px; border-radius: 999px;
+            border: 1px solid #2c2c30; background: #111113; color: #e8e8e8;
+            text-decoration: none; font-size: 15px; }
+    .chip:hover { border-color: #ff4d4d; color: #ff4d4d; }
+    .chip b { color: #77777c; font-weight: 600; font-size: 12px; margin-left: 6px; }
+    .empty { display: none; border: 1px dashed #2c2c30; border-radius: 12px;
+             padding: 24px; color: #9a9a9e; margin-top: 8px; }
+    footer { margin-top: 44px; font-size: 14px; color: #77777c; }
+    footer a { color: #9a9a9e; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">База знаний · теги</p>
+    <h1>Поиск по тегам</h1>
+    <p class="sub">Выберите тему — откроется раздел энциклопедии, практических руководств или каталога. Ищите по-русски, часть тегов дублируется английскими формулировками.</p>
+    <input id="q" type="search" placeholder="Например: запасы, транспорт, KPI, EOQ…" aria-label="Поиск по тегам">
+    <div id="count"></div>
+    <nav class="chips" id="chips" aria-label="Теги"></nav>
+    <div class="empty" id="empty">Ничего не найдено. Попробуйте другое слово или откройте <a href="wiki.html" style="color:#ff4d4d">указатель базы знаний</a>.</div>
+    <footer>Смотрите также: <a href="scm-topic-catalog.html">каталог 80 тем</a> ·
+      <a href="scm-encyclopedia.html">энциклопедия</a> ·
+      <a href="scm-practical-guides.html">практические руководства</a> ·
+      <a href="calculators.html">калькуляторы</a></footer>
+  </main>
+  <script>
+    var TAGS = [
+      ['Запасы и пополнение', 'inventory', 'scm-encyclopedia.html', 'запас stock replenishment'],
+      ['EOQ — экономический заказ', 'eoq', 'scm-encyclopedia.html', 'order quantity формула'],
+      ['Прогноз спроса', 'planning', 'scm-encyclopedia.html', 'forecast demand ошибка WAPE'],
+      ['Закупки и поставщики', 'procurement', 'scm-encyclopedia.html', 'purchase supplier закупка'],
+      ['Производство', 'production', 'scm-encyclopedia.html', 'manufacturing производство'],
+      ['Склад и WMS', 'warehouse', 'scm-encyclopedia.html', 'склад хранение'],
+      ['Транспорт и доставка', 'transport', 'scm-encyclopedia.html', 'logistics доставка last mile'],
+      ['Риски цепи', 'risk', 'scm-encyclopedia.html', 'риски disruption'],
+      ['Возвраты и ретурны', 'returns', 'scm-encyclopedia.html', 'return обратная логистика'],
+      ['Метрики и KPI', 'metrics', 'scm-encyclopedia.html', 'показатели OTIF счёт'],
+      ['Словарь терминов', 'glossary', 'scm-encyclopedia.html', 'термины определения'],
+      ['OTIF-калькулятор', 'otif-completed', 'scm-encyclopedia.html', 'калькулятор показатель'],
+      ['Грузоиспользование', 'freight-utilisation', 'scm-encyclopedia.html', 'загрузка транспорта'],
+      ['Практические руководства', 'Руководства', 'scm-practical-guides.html', 'how-to методики'],
+      ['Оптимизация процессов', 'Process', 'scm-improvement-practice.html', 'lean six sigma KPI улучшения'],
+      ['Управление запасами — практика', 'Inventory', 'scm-flow-practice.html', 'запасы практика'],
+      ['Транспортная практика', 'Transport', 'scm-flow-practice.html', 'автопорт тендеры'],
+      ['Ошибки прогноза', 'Forecast', 'scm-advanced-practice.html', 'прогноз ошибка review'],
+      ['Чтение отраслевых материалов', 'Reading', 'scm-reading-practice.html', 'разборы статьи'],
+      ['Кейсы и внедрения', 'Cases', 'scm-case-studies.html', 'кейс внедрение пример'],
+      ['Каталог 80 тем', '80 тем', 'scm-topic-catalog.html', 'каталог подборка'],
+      ['Калькуляторы SCM', 'Tools', 'calculators.html', 'калькулятор расчёт'],
+      ['Новости отрасли', 'News', 'trends.html', 'новости обзор'],
+      ['База знаний — указатель', 'Index', 'wiki.html', 'указатель все темы'],
+      ['Учебный маршрут Академии', 'Academy', 'scm-academy.html', 'обучение курс'],
+      ['Блог', 'Blog', 'blog.html', 'блог статьи']
+    ];
+    var box = document.getElementById('chips');
+    var q = document.getElementById('q');
+    var count = document.getElementById('count');
+    var empty = document.getElementById('empty');
+    function render(filter) {
+      box.textContent = '';
+      var f = (filter || '').trim().toLowerCase();
+      var shown = 0;
+      TAGS.forEach(function (t) {
+        var hay = (t[0] + ' ' + t[3]).toLowerCase();
+        if (f && hay.indexOf(f) < 0) return;
+        shown++;
+        var a = document.createElement('a');
+        a.className = 'chip';
+        a.href = t[2] + '#' + t[1];
+        a.textContent = t[0];
+        var b = document.createElement('b');
+        b.textContent = '#';
+        a.appendChild(b);
+        box.appendChild(a);
+      });
+      count.textContent = 'Тегов: ' + shown + ' из ' + TAGS.length;
+      empty.style.display = shown ? 'none' : 'block';
+    }
+    q.addEventListener('input', function () { render(q.value); });
+    render('');
+  </script>
+</body>
+</html>

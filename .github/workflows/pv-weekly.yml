@@ -1,0 +1,83 @@
+name: Weekly top (PV stats)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * *1'
+permissions:
+  contents: write
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Query the last7 days from D1 and write stats/week-*.md
+        env:
+          CLOUDFLARE_API_EMAIL: ${{ secrets.CLOUDFLARE_API_EMAIL }}
+          CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          DB_ID=$(grep -o 'database_id = "[^"]*"' worker/wrangler.toml | cut -d'"' -f2)
+          mkdir -p stats
+          python3 - "$DB_ID" <<'PY'
+          import json, os, pathlib, subprocess, sys, time, urllib.request
+
+          db = sys.argv[1]
+          account = os.environ['CLOUDFLARE_ACCOUNT_ID']
+          email = os.environ['CLOUDFLARE_API_EMAIL']
+          key = os.environ['CLOUDFLARE_API_KEY']
+
+          def query(sql):
+              req = urllib.request.Request(
+                  f'https://api.cloudflare.com/client/v4/accounts/{account}/d1/database/{db}/query',
+                  data=json.dumps({'sql': sql}).encode(),
+                  headers={'X-Auth-Email': email, 'X-Auth-Key': key,
+                           'Content-Type': 'application/json'})
+              with urllib.request.urlopen(req, timeout=25) as resp:
+                  data = json.load(resp)
+              if not data.get('success') or not data.get('result'):
+                  raise RuntimeError('d1 query failed')
+              return data['result'][0].get('results', [])
+
+          cutoff = time.strftime('%Y-%m-%d', time.gmtime(time.time() - 7 * 86400))
+          by_day = query("SELECT day, SUM(views) v FROM pv_daily WHERE day >= '%s' GROUP BY day ORDER BY day" % cutoff)
+          by_path = query("SELECT path, SUM(views) v FROM pv_daily WHERE day >= '%s' GROUP BY path ORDER BY v DESC LIMIT10" % cutoff)
+          by_cat = query("SELECT COALESCE(cat,'portfolio') c, SUM(views) v FROM pv_daily WHERE day >= '%s' GROUP BY c ORDER BY v DESC" % cutoff)
+          total = sum(int(r.get('v') or 0) for r in by_day)
+
+          try:
+              iso_week = time.strftime('%G-W%V')
+          except (ValueError, TypeError):
+              iso_week = time.strftime('%Y-W%W')
+          path = pathlib.Path('stats') / f'week-{iso_week}.md'
+
+          lines = [
+              f'# Сводка за неделю ({cutoff} → сегодня, UTC)',
+              '',
+              f'- **Всего просмотров:** {total}',
+              f'- **Дней с данными:** {len(by_day)}',
+              '',
+              '## Дни',
+              '',
+              '| День | Просмотры |',
+              '|---|---:|',
+          ]
+          lines += [f"| {r['day']} | {int(r.get('v') or 0)} |" for r in by_day] or ['| — | 0 |']
+          lines += ['', '## Топ страниц', '', '| Страница | Просмотры |', '|---|---:|']
+          lines += [f"| {r['path']} | {int(r.get('v') or 0)} |" for r in by_path] or ['| — | 0 |']
+          lines += ['', '## Категории', '', '| Категория | Просмотры |', '|---|---:|']
+          lines += [f"| {r['c']} | {int(r.get('v') or 0)} |" for r in by_cat] or ['| — | 0 |']
+          lines += ['', f'_Сгенерировано автоматически: {time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())}_', '']
+          path.write_text('\n'.join(lines), encoding='utf-8')
+          print(f'::notice title=Weekly top::wrote {path} total={total}')
+          PY
+          if git diff --quiet -- stats/; then
+            echo "no stats changes"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stats/
+          git commit -m "stats: weekly top [skip ci]"
+          git push

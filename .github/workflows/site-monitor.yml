@@ -20,7 +20,7 @@ jobs:
           for path in / /wiki.html /career.html /trends.html /calculators.html /cabinet.html /kabinet-demo.html /blog.html /scm-topic-catalog.html; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 \
               -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' \
-              "https://scm-news.ru${path}" || echo000)
+              "https://scm-news.ru${path}" || echo 000)
             echo "${path} -> ${code}"
             if [ "$code" != "200" ]; then bad="${bad} ${path}=${code}"; fi
           done

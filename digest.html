@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Дайджест новостей SCM | SCM News</title>
+  <meta name="description" content="Свежие новости логистики и цепочек поставок из открытых RSS-источников, обновляемые ежедневно.">
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0b0b0c; color: #e8e8e8;
+           font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
+    .eyebrow { letter-spacing: .14em; font-size: 12px; text-transform: uppercase; color: #ff4d4d; }
+    h1 { font-size: clamp(28px, 5vw, 44px); line-height: 1.1; margin: .4em 0 .3em; }
+    .sub { color: #9a9a9e; margin-bottom: 2em; }
+    #meta { font-size: 13px; color: #77777c; margin-bottom: 1.5em; }
+    ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+    li { border: 1px solid #232326; border-radius: 12px; padding: 14px 16px; background: #111113; }
+    li a { color: #f2f2f2; text-decoration: none; font-weight: 600; }
+    li a:hover { color: #ff4d4d; }
+    .src { display: inline-block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+           color: #ff4d4d; border: 1px solid #3a1d1d; border-radius: 999px; padding: 2px 10px; margin-bottom: 6px; }
+    .date { display: block; font-size: 12px; color: #77777c; margin-top: 6px; }
+    .empty { border: 1px dashed #2c2c30; border-radius: 12px; padding: 24px; color: #9a9a9e; }
+    footer { margin-top: 40px; font-size: 13px; color: #77777c; }
+    footer a { color: #9a9a9e; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">SCM News · ежедневный сборник</p>
+    <h1>Новости логистики и цепочек поставок</h1>
+    <p class="sub">Автоматическая подборка из открытых RSS-источников. Обновляется раз в сутки; за авторскими разборами — в <a href="wiki.html" style="color:#ff4d4d">базу знаний</a>.</p>
+    <div id="meta">Загружаю свежие выпуски…</div>
+    <ol id="list"></ol>
+    <footer>Источники: Интерфакс · Коммерсантъ · Газета.Ru и другие (список — <code>config/rss-feeds.json</code>).<br>
+      <a href="rss.xml">RSS самого SCM News</a> · <a href="trends.html">Обзорные материалы</a></footer>
+  </main>
+  <script>
+    fetch('digest-data.json', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('no data'); return r.json(); })
+      .then(function (data) {
+        var list = document.getElementById('list');
+        var meta = document.getElementById('meta');
+        if (!data.items || !data.items.length) throw new Error('empty');
+        meta.textContent = 'Обновлено: ' + String(data.generated || '').replace('T', ' ').slice(0, 16) + ' UTC · выпусков: ' + data.items.length;
+        data.items.forEach(function (item) {
+          var li = document.createElement('li');
+          if (item.s) {
+            var src = document.createElement('span');
+            src.className = 'src';
+            src.textContent = item.s;
+            li.appendChild(src);
+          }
+          var a = document.createElement('a');
+          a.href = item.l;
+          a.textContent = item.t;
+          a.rel = 'noopener';
+          li.appendChild(a);
+          if (item.d) {
+            var d = document.createElement('span');
+            d.className = 'date';
+            d.textContent = String(item.d).replace(' +0300', '');
+            li.appendChild(d);
+          }
+          list.appendChild(li);
+        });
+      })
+      .catch(function () {
+        document.getElementById('meta').textContent = '';
+        document.getElementById('list').innerHTML =
+          '<div class="empty">Дайджест ещё не собран — первый выпуск появится после запуска автоматизации «RSS digest».</div>';
+      });
+  </script>
+</body>
+</html>
