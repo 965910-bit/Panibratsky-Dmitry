@@ -1,0 +1,73 @@
+name: RLS fix (anon insert for leads)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Ensure anon INSERT on leads (grants + policy) and verify
+        env:
+          SUPABASE_URL: 'https://wutccqywflfwqmjnjssi.supabase.co'
+          SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind1dGNjcXl3Zmxmd3Ftam5qc3NpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjEwMDEsImV4cCI6MjExMjkzNzAwMX0.gfbL63TRv6U7jLOJ4x8Y-TjUe6AsmLkE9YepW9D3HYA'
+        run: |
+          xq() {
+            curl -sS --max-time 20 -o /tmp/xq.json -w "%{http_code}" \
+              -X POST "${SUPABASE_URL}/functions/v1/execute_query" \
+              -H "apikey: ${SUPABASE_ANON_KEY}" \
+              -H "authorization: Bearer ${SUPABASE_ANON_KEY}" \
+              -H "content-type: application/json" \
+              -d "$1"
+          }
+          # 1) Does the SQL runner exist on this project?
+          code=$(xq '{"action":"execute_query","query":"select 1 as ok"}')
+          if [ "$code" != "200" ]; then
+            echo "::error title=RLS fix::execute_query unavailable on this project (HTTP $code): $(head -c 300 /tmp/xq.json)"
+            echo "::error title=RLS fix::выполните вручную в SQL Editor: grant insert on leads to anon; create policy scm_public_insert on leads for insert to anon with check (true);"
+            exit 1
+          fi
+          echo "execute_query OK"
+          # 2) Grants for anon on leads
+          code=$(xq '{"action":"execute_query","query":"select privilege_type from information_schema.role_table_grants where table_name='"'"'leads'"'"' and grantee='"'"'anon'"'"'"}')
+          echo "grants HTTP $code: $(head -c 400 /tmp/xq.json)"
+          if printf '%s' "$(cat /tmp/xq.json)" | grep -q '"insert"'; then
+            echo "anon INSERT grant present"
+          else
+            code=$(xq '{"action":"execute_query","query":"grant insert on leads to anon"}')
+            echo "grant insert → HTTP $code $(head -c 300 /tmp/xq.json)"
+            if [ "$code" != "200" ]; then
+              echo "::error title=RLS fix::grant failed: $(head -c 300 /tmp/xq.json)"
+              exit 1
+            fi
+          fi
+          # 3) anon INSERT policy
+          code=$(xq '{"action":"execute_query","query":"select policyname from pg_policies where tablename='"'"'leads'"'"' and cmd='"'"'insert'"'"' and roles = array['"'"'anon'"'"']::name[]"}')
+          echo "policies HTTP $code: $(head -c 400 /tmp/xq.json)"
+          if printf '%s' "$(cat /tmp/xq.json)" | grep -q '"policyname"'; then
+            echo "anon INSERT policy present"
+          else
+            code=$(xq '{"action":"execute_query","query":"create policy scm_public_insert_leads on leads for insert to anon with check (true)"}')
+            echo "create policy → HTTP $code $(head -c 300 /tmp/xq.json)"
+            if [ "$code" != "200" ]; then
+              echo "::error title=RLS fix::create policy failed: $(head -c 300 /tmp/xq.json)"
+              exit 1
+            fi
+          fi
+          # 4) Verify: null-name probe must be rejected by a CONSTRAINT (400/422),
+          #    not by permissions (401/403). No row is created either way.
+          code=$(curl -sS --max-time 15 -o /tmp/probe.json -w "%{http_code}" \
+            -X POST "${SUPABASE_URL}/rest/v1/leads" \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "authorization: Bearer ${SUPABASE_ANON_KEY}" \
+            -H "content-type: application/json" \
+            -H "prefer: return=minimal" \
+            -d '{"name":null,"contact":null}' || echo 000)
+          echo "verify INSERT probe → HTTP $code $(head -c 300 /tmp/probe.json)"
+          if [ "$code" = "400" ] || [ "$code" = "422" ]; then
+            echo "::notice title=RLS fix::anon INSERT on leads is now ALLOWED (constraint rejected the probe)"
+          else
+            echo "::error title=RLS fix::unexpected HTTP $code after fix: $(head -c 300 /tmp/probe.json)"
+            exit 1
+          fi
