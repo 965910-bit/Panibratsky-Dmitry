@@ -22,6 +22,7 @@ class EcosystemTests(unittest.TestCase):
         self.assertIn('leadHoneypot', src)               # bot trap
         self.assertIn('Не отправилось', src)              # honest failure text
         self.assertIn('contact.html', src)                # fallback path
+        self.assertIn('t.me/OtchetyPoSaytuBot', src)      # immediate Telegram fallback (lead-form)
         # success is only shown after HTTP confirmation
         self.assertIn('if (!res.ok && res.status !== 201)', src)
         # no client-side PII storage
