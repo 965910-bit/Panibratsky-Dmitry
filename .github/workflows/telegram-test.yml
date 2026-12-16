@@ -14,15 +14,17 @@ jobs:
         run: |
           if [ -z "${TELEGRAM_BOT_TOKEN:-}" ]; then
             echo "::error title=Telegram test::secrets.TELEGRAM_REPORT_BOT_TOKEN is not set"
-            exit1
+            exit 1
           fi
           chat="${TELEGRAM_TECH_CHAT_ID:-${TELEGRAM_REPORT_CHAT_ID:-}}"
           if [ -z "$chat" ]; then
-            chat=$(curl -sS --max-time 10 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates" | python3 -c 'import json,sys;d=json.load(sys.stdin);ids=[u["message"]["chat"]["id"] for u in d.get("result",[]) if "message" in u];print(ids[-1] if ids else "")' 2>/dev/null || true)
+            updates=$(curl -sS --max-time 10 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates" || true)
+            echo "::notice title=Telegram test::getUpdates=$(echo "$updates" | head -c 300 | tr '\n' ' ')"
+            chat=$(printf '%s' "$updates" | python3 -c 'import json,sys;d=json.load(sys.stdin);ids=[u["message"]["chat"]["id"] for u in d.get("result",[]) if "message" in u];print(ids[-1] if ids else "")' 2>/dev/null || true)
           fi
           if [ -z "$chat" ]; then
             echo "::error title=Telegram test::chat not resolved: напишите @OtchetyPoSaytuBot /start (или задайте секрет TELEGRAM_TECH_CHAT_ID)"
-            exit1
+            exit 1
           fi
           code=$(curl -sS --max-time 15 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             -d "chat_id=$chat" \
@@ -31,6 +33,6 @@ jobs:
           echo "::notice title=Telegram test::telegram_http=$code body=$(head -c 300 /tmp/tg.json 2>/dev/null | tr '\n' ' ')"
           if [ "$code" != "200" ]; then
             echo "::error title=Telegram test::delivery failed http=$code $(head -c 300 /tmp/tg.json 2>/dev/null | tr '\n' ' ')"
-            exit1
+            exit 1
           fi
           echo "::notice title=Telegram test::delivered to @OtchetyPoSaytuBot"

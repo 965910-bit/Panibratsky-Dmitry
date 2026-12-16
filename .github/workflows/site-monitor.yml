@@ -30,7 +30,7 @@ jobs:
           if [ -n "$bad" ]; then
             echo "bad=${bad}" >> "$GITHUB_OUTPUT"
             echo "::error title=Site monitor::broken:${bad}"
-            exit1
+            exit 1
           fi
           echo "::notice title=Site monitor::all key pages HTTP200, stats ok"
       - name: Open (or update) a GitHub issue
@@ -61,7 +61,7 @@ jobs:
           fi
           if [ -z "$chat" ]; then
             echo "::error title=Site monitor::chat not resolved: напишите @OtchetyPoSaytuBot /start (или задайте секрет TELEGRAM_TECH_CHAT_ID)"
-            exit1
+            exit 1
           fi
             code=$(curl -sS --max-time 15 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
               -d "chat_id=$chat" \
