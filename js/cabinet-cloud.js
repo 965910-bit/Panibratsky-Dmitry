@@ -4,9 +4,11 @@
 (function () {
   'use strict';
 
+  // Accepts a class string or an attrs object (both styles are used here).
   function el(tag, attrs, text) {
     var node = document.createElement(tag);
-    if (attrs) Object.keys(attrs).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    if (typeof attrs === 'string') node.className = attrs;
+    else if (attrs) Object.keys(attrs).forEach(function (k) { node.setAttribute(k, attrs[k]); });
     if (text != null) node.textContent = text;
     return node;
   }
