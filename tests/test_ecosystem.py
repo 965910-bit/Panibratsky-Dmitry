@@ -106,6 +106,18 @@ class EcosystemTests(unittest.TestCase):
         self.assertIn('hh_history.json', wf)
         self.assertIn('Рынок труда', wf)
 
+    def test_rss_links_are_http_only_everywhere(self):
+        # untrusted feed content must never yield javascript: URLs
+        worker = (ROOT / 'worker' / 'index.js').read_text(encoding='utf-8')
+        self.assertIn('/^https?:', worker)
+        self.assertIn('Feed content is untrusted', worker)
+        digest = (ROOT / 'digest.html').read_text(encoding='utf-8')
+        self.assertIn('parsed.protocol', digest)
+        self.assertIn("parsed.protocol === 'http:'", digest)
+        dash = (ROOT / 'js' / 'cabinet-dashboard.js').read_text(encoding='utf-8')
+        self.assertIn('safeHttpUrl', dash)
+        self.assertNotIn('a.href = it.l || it.link', dash)
+
     def test_no_legacy_surname_in_new_public_files(self):
         # Patterns are assembled so this test file never trips its own scan
         # (the site-wide surname test scans .py files too).

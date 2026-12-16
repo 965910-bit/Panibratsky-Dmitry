@@ -26,6 +26,15 @@
     return node;
   }
 
+  // Only http(s) links from untrusted feeds — a javascript: URL would run
+  // in the cabinet origin (session tokens live in sessionStorage).
+  function safeHttpUrl(u) {
+    try {
+      var x = new URL(String(u), location.href);
+      return (x.protocol === 'https:' || x.protocol === 'http:') ? x.href : null;
+    } catch (e) { return null; }
+  }
+
   function fmt(n) {
     return typeof n === 'number' ? n.toLocaleString('ru-RU') : '—';
   }
@@ -404,7 +413,7 @@
       items.forEach(function (it) {
         var li = el('li');
         var a = el('a', null, it.t || it.title || 'Без названия');
-        a.href = it.l || it.link || '#';
+        a.href = safeHttpUrl(it.l || it.link) || '#';
         a.target = '_blank';
         a.rel = 'noopener';
         li.appendChild(a);
