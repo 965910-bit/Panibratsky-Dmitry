@@ -3,14 +3,6 @@
    The cabinet login gate is UI-only; Supabase Auth protects the data. */
 (function () {
   'use strict';
-  var store = window.SCMStore;
-  if (!store) return;
-
-  var COLS = [
-    { id: 'backlog', title: 'Бэклог' },
-    { id: 'doing', title: 'В работе' },
-    { id: 'done', title: 'Готово' },
-  ];
 
   function el(tag, attrs, text) {
     var node = document.createElement(tag);
@@ -24,6 +16,37 @@
     if (box) box.textContent = message;
   }
 
+  function boardBox() {
+    return document.getElementById('kanbanBoard');
+  }
+
+  // The board must NEVER be silently empty: any load failure shows a
+  // visible, actionable message instead of a blank box.
+  function showBoardMessage(text, cls) {
+    var board = boardBox();
+    if (!board) return;
+    board.textContent = '';
+    board.appendChild(el('p', { class: cls || 'kanban-note' }, text));
+  }
+
+  var store = window.SCMStore;
+  if (!store) {
+    showBoardMessage('Компоненты кабинета не загрузились. Обновите страницу: Ctrl+F5 (или очистите кэш браузера).', 'kanban-error');
+    return;
+  }
+
+  var COLS = [
+    { id: 'backlog', title: 'Бэклог', color: '#d97706', tint: 'rgba(217,119,6,.12)' },
+    { id: 'doing', title: 'В работе', color: '#2563eb', tint: 'rgba(37,99,235,.12)' },
+    { id: 'done', title: 'Готово', color: '#16a34a', tint: 'rgba(22,163,74,.12)' },
+  ];
+
+  // Instant placeholder so the owner sees SOMETHING before async work.
+  var initial = boardBox();
+  if (initial && !initial.children.length) {
+    initial.appendChild(el('p', { class: 'kanban-note' }, 'Загрузка доски…'));
+  }
+
   // ---------------- kanban ----------------
   function renderBoard(cards) {
     var board = document.getElementById('kanbanBoard');
@@ -31,9 +54,16 @@
     board.textContent = '';
     COLS.forEach(function (col) {
       var lane = el('div', { class: 'kanban-col', 'data-col': col.id });
-      lane.appendChild(el('h4', null, col.title));
+      lane.style.background = col.tint;
       var items = cards.filter(function (c) { return c.col === col.id; })
         .sort(function (a, b) { return (a.position || 0) - (b.position || 0); });
+      var head = el('h4', null, col.title + ' · ' + items.length);
+      head.style.borderLeft = '4px solid ' + col.color;
+      head.style.paddingLeft = '8px';
+      lane.appendChild(head);
+      if (!items.length) {
+        lane.appendChild(el('p', { class: 'kanban-note' }, 'Пусто — добавьте карточку выше.'));
+      }
       items.forEach(function (card) {
         var box = el('div', { class: 'kanban-card' });
         box.appendChild(el('strong', null, card.title || ''));
@@ -71,18 +101,27 @@
   }
 
   function refreshKanban() {
-    if (!store.configured) {
-      store.kanban.list().then(renderBoard);
-      return;
-    }
-    store.ensureAuth().then(function (ok) {
-      if (!ok) { renderKanbanLogin(); return; }
-      setStatus('kanbanStatus', '');
-      return store.kanban.list().then(renderBoard).catch(function (e) {
-        setStatus('kanbanStatus', String(e.message || e).indexOf('auth') >= 0
-          ? 'Нужен вход в Supabase.' : 'Доска недоступна.');
+    try {
+      if (!store.configured) {
+        store.kanban.list().then(renderBoard).catch(function () {
+          showBoardMessage('Не удалось прочитать локальную доску. Обновите страницу.', 'kanban-error');
+        });
+        return;
+      }
+      store.ensureAuth().then(function (ok) {
+        if (!ok) { renderKanbanLogin(); return; }
+        setStatus('kanbanStatus', '');
+        return store.kanban.list().then(renderBoard).catch(function (e) {
+          setStatus('kanbanStatus', String(e.message || e).indexOf('auth') >= 0
+            ? 'Нужен вход в Supabase.' : 'Доска недоступна.');
+        });
+      }).catch(function () {
+        // Auth service unreachable — still show the login form, never a blank box.
+        renderKanbanLogin();
       });
-    });
+    } catch (e) {
+      showBoardMessage('Ошибка доски: ' + (e && e.message ? e.message : e) + '. Обновите страницу (Ctrl+F5).', 'kanban-error');
+    }
   }
 
   function renderKanbanLogin() {
@@ -129,7 +168,10 @@
 
   function wireKanban() {
     var addBtn = document.getElementById('kanbanAddBtn');
-    if (!addBtn) return;
+    if (!addBtn) {
+      refreshKanban(); // even without the add-button, still show login/board
+      return;
+    }
     addBtn.addEventListener('click', function () {
       var title = (document.getElementById('kanbanTitle') || {}).value || '';
       var note = (document.getElementById('kanbanNote') || {}).value || '';
@@ -237,8 +279,12 @@
   }
 
   function init() {
-    wireKanban();
-    refreshPending();
+    try {
+      wireKanban();
+      refreshPending();
+    } catch (e) {
+      showBoardMessage('Ошибка инициализации кабинета: ' + (e && e.message ? e.message : e) + '. Обновите страницу (Ctrl+F5).', 'kanban-error');
+    }
   }
 
   if (document.readyState === 'loading') {
