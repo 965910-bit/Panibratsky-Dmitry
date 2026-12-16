@@ -129,7 +129,9 @@
     var box = document.getElementById('dashHhSkills');
     if (!box) return;
     try {
-      var snap = await getJson('research/hh_skills_snapshot.json?_=' + Date.now());
+      // data/ is served by Pages (research/ is not deployed) — the
+      // hh-skills-snapshot workflow refreshes both copies.
+      var snap = await getJson('data/hh_skills_snapshot.json?_=' + Date.now());
       var groups = snap.groups || {};
       var merged = {};
       Object.keys(groups).forEach(function (g) {

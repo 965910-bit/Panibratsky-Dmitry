@@ -89,7 +89,9 @@ class CabinetMaxTests(unittest.TestCase):
         self.assertIn('data/hh_warehouse.json', hh)
         self.assertIn('data/hh_transport.json', hh)
         self.assertIn('data/hh_history.json', hh)
-        self.assertIn('research/hh_skills_snapshot.json', hh)
+        # research/ is not deployed to Pages — the cabinet reads the data/ copy
+        self.assertIn('data/hh_skills_snapshot.json', hh)
+        self.assertNotIn('research/hh_skills_snapshot.json?_', hh)
         self.assertIn('top_key_skills', hh)
 
     def test_responsive_phone_and_pc(self):
