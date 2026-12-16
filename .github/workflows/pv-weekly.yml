@@ -93,7 +93,7 @@ jobs:
                     % traceback.format_exc()[-1000:].replace('\n', ' ~ '))
               sys.exit(1)
           PY
-          if git diff --quiet -- stats/; then
+          if [ -z "$(git status --porcelain stats/)" ]; then
             echo "no stats changes"
             exit 0
           fi
