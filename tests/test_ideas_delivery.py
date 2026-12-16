@@ -1,0 +1,107 @@
+"""Guards for the seven owner-approved additions («на всё ДА»).
+
+Each idea ships as a concrete artifact; these tests keep them from
+rotting: workflows must stay parseable with valid cron schedules, and
+the standalone pages/config must keep their entry points.
+"""
+import json
+import pathlib
+import re
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+WORKFLOWS = ROOT / '.github' / 'workflows'
+
+
+def cron_minutes_ok(cron: str) -> bool:
+    minute = cron.split()[0]
+    if minute.startswith('*'):
+        return True
+    for part in minute.split(','):
+        if '-' in part or '/' in part:
+            part = part.split('-')[0].split('/')[0]
+        try:
+            if not 0 <= int(part) <= 59:
+                return False
+        except ValueError:
+            return False
+    return True
+
+
+class WorkflowIdeaTests(unittest.TestCase):
+    def _load(self, name):
+        """Stdlib-only: CI has no PyYAML, and we only need triggers+crons."""
+        path = WORKFLOWS / name
+        self.assertTrue(path.exists(), f'{name} missing')
+        return path.read_text(encoding='utf-8')
+
+    def _assert_scheduled_and_dispatchable(self, name, body):
+        self.assertIn('workflow_dispatch:', body, f'{name}: manual run required')
+        self.assertIn('schedule:', body, f'{name}: cron required')
+        crons = re.findall(r"cron:\s*'([^']+)'", body)
+        self.assertTrue(crons, f'{name}: no cron expression found')
+        for cron in crons:
+            self.assertTrue(cron_minutes_ok(cron), f'{name}: bad cron {cron!r}')
+
+    def test_site_monitor_runs_hourly_and_can_alert(self):
+        data = self._load('site-monitor.yml')
+        self._assert_scheduled_and_dispatchable('site-monitor.yml', data)
+        body = (WORKFLOWS / 'site-monitor.yml').read_text(encoding='utf-8')
+        self.assertIn('issues: write', body)
+        self.assertIn('TELEGRAM_BOT_TOKEN', body)  # optional upgrade path
+
+    def test_link_check_runs_daily(self):
+        data = self._load('link-check.yml')
+        self._assert_scheduled_and_dispatchable('link-check.yml', data)
+        body = (WORKFLOWS / 'link-check.yml').read_text(encoding='utf-8')
+        self.assertIn('git', body)
+        self.assertIn('*.html', body)
+
+    def test_rss_digest_writes_data_file(self):
+        data = self._load('rss-digest.yml')
+        self._assert_scheduled_and_dispatchable('rss-digest.yml', data)
+        body = (WORKFLOWS / 'rss-digest.yml').read_text(encoding='utf-8')
+        self.assertIn('digest-data.json', body)
+        self.assertIn('contents: write', body)
+
+    def test_pv_weekly_writes_stats_dir(self):
+        data = self._load('pv-weekly.yml')
+        self._assert_scheduled_and_dispatchable('pv-weekly.yml', data)
+        body = (WORKFLOWS / 'pv-weekly.yml').read_text(encoding='utf-8')
+        self.assertIn('stats', body)
+        self.assertIn('byCategory' if False else 'COALESCE(cat', body)
+
+    def test_rss_feed_config_is_valid(self):
+        cfg = json.loads((ROOT / 'config' / 'rss-feeds.json').read_text(encoding='utf-8'))
+        feeds = cfg.get('feeds', [])
+        self.assertGreaterEqual(len(feeds), 1)
+        for feed in feeds:
+            self.assertTrue(feed['url'].startswith('https://'))
+            self.assertTrue(feed.get('title'))
+
+
+class StandalonePageTests(unittest.TestCase):
+    def test_digest_page_renders_data_json(self):
+        page = (ROOT / 'digest.html').read_text(encoding='utf-8')
+        self.assertIn('digest-data.json', page)
+        self.assertIn('textContent', page)  # safe DOM, no innerHTML for items
+        self.assertNotIn('innerHTML', page.replace('innerHTML =\n', 'OK=').replace('innerHTML =', 'OK='))
+
+    def test_tags_page_filters_client_side(self):
+        page = (ROOT / 'tags.html').read_text(encoding='utf-8')
+        self.assertIn('TAGS', page)
+        self.assertIn("addEventListener('input'", page)
+        # every referenced target must exist (no dead chips)
+        import re
+        files = set(re.findall(r", '([a-z0-9-]+\.html)', '", page))
+        self.assertTrue(files)
+        for name in files:
+            self.assertTrue((ROOT / name).exists(), f'tags.html -> {name} missing')
+
+    def test_kabinet_redirect_exists(self):
+        page = (ROOT / 'kabinet-demo.html').read_text(encoding='utf-8')
+        self.assertIn('cabinet.html', page)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -169,10 +169,15 @@
       var bar = el('div', { class: 'moderation-actions' });
       var ok = el('button', { type: 'button' }, '✅ Одобрить');
       var no = el('button', { type: 'button', class: 'danger' }, '✖ Отклонить');
+      var ans = el('button', { type: 'button' }, '💬 Ответ');
       ok.addEventListener('click', function () { decide(item.id, 'published'); });
       no.addEventListener('click', function () { decide(item.id, 'rejected'); });
-      bar.appendChild(ok); bar.appendChild(no);
+      bar.appendChild(ok); bar.appendChild(no); bar.appendChild(ans);
       box.appendChild(bar);
+      ans.addEventListener('click', function () {
+        if (box.querySelector('.moderation-reply')) return;
+        box.appendChild(buildReplyForm(item));
+      });
       list.appendChild(box);
     });
   }
@@ -181,6 +186,43 @@
     store.moderation.setStatus(id, status)
       .then(refreshPending)
       .catch(function () { setStatus('moderationStatus', 'Не удалось обновить статус.'); });
+  }
+
+  // Auto-answer templates: one click publishes the comment with a canned reply.
+  var REPLY_TEMPLATES = [
+    'Спасибо за отзыв! Комментарий опубликован.',
+    'Спасибо! Вопрос принят — отвечу лично по указанным контактам.',
+    'Спасибо за наблюдение, комментарий опубликован с учётом замечания.',
+  ];
+
+  function buildReplyForm(item) {
+    var wrap = el('div', { class: 'moderation-reply' });
+    var chips = el('div', { class: 'reply-templates' });
+    var area = el('textarea', { rows: '3', 'aria-label': 'Ответ редакции', placeholder: 'Ответ редакции (до2000 символов)' });
+    REPLY_TEMPLATES.forEach(function (text) {
+      var chip = el('button', { type: 'button' }, text.slice(0, 48) + (text.length > 48 ? '…' : ''));
+      chip.addEventListener('click', function () { area.value = text; });
+      chips.appendChild(chip);
+    });
+    var send = el('button', { type: 'button' }, 'Одобрить с ответом');
+    var cancel = el('button', { type: 'button', class: 'link' }, 'Отмена');
+    send.addEventListener('click', function () {
+      var text = area.value.trim();
+      if (!text) { setStatus('moderationStatus', 'Введите или выберите шаблон ответа.'); return; }
+      send.disabled = true;
+      store.moderation.replyWith(item.id, text)
+        .then(refreshPending)
+        .catch(function () {
+          send.disabled = false;
+          setStatus('moderationStatus', 'Не удалось отправить ответ.');
+        });
+    });
+    cancel.addEventListener('click', function () { wrap.remove(); });
+    wrap.appendChild(chips); wrap.appendChild(area);
+    var row = el('div', { class: 'moderation-actions' });
+    row.appendChild(send); row.appendChild(cancel);
+    wrap.appendChild(row);
+    return wrap;
   }
 
   function refreshPending() {

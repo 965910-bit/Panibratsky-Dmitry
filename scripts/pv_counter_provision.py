@@ -20,7 +20,19 @@ PLACEHOLDER = 'REPLACE-WITH-D1-UUID'
 CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'worker', 'wrangler.toml')
 SCHEMA = ('CREATE TABLE IF NOT EXISTS pv_daily ('
           'day TEXT NOT NULL, hour INTEGER NOT NULL, path TEXT NOT NULL, '
-          'views INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, hour, path))')
+          'cat TEXT, views INTEGER NOT NULL DEFAULT 0, '
+          'PRIMARY KEY (day, hour, path))')
+# Existing databases predate the category column; SQLite has no
+# ADD COLUMN IF NOT EXISTS, so apply_schema upgrades them explicitly.
+CAT_BACKFILL = (
+    "UPDATE pv_daily SET cat = CASE "
+    "WHEN path LIKE '/scm-%' OR path LIKE '/wiki%' OR path LIKE '/blog%' "
+    "THEN 'knowledge' "
+    "WHEN path LIKE '/calcul%' OR path LIKE '/calc-%' OR path LIKE '/kontur%' "
+    "THEN 'tools' "
+    "WHEN path LIKE '/trends%' OR path LIKE '/news%' THEN 'news' "
+    "WHEN path LIKE '/cabinet%' OR path LIKE '/kabinet%' THEN 'cabinet' "
+    "ELSE 'portfolio' END WHERE cat IS NULL")
 UUID_RE = re.compile(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
 ACCOUNT_RE = re.compile(r'[a-fA-F0-9]{32}')
 
@@ -117,10 +129,21 @@ def ensure_db(account, token, *, call=None):
 def apply_schema(account, uuid, token, *, call=None):
     if call is None:
         call = api  # dynamic: tests may patch module-level api
-    result = call(token, '/accounts/' + account + '/d1/database/' + uuid + '/query',
-                  'POST', {'sql': SCHEMA})
+    path = '/accounts/' + account + '/d1/database/' + uuid + '/query'
+    result = call(token, path, 'POST', {'sql': SCHEMA})
     if not isinstance(result, list) or not result:
         raise PvError('invalid_response')
+    # Upgrade pre-existing tables with the category column (idempotent).
+    info = call(token, path, 'POST', {'sql': 'PRAGMA table_info(pv_daily)'})
+    cols = set()
+    if isinstance(info, list) and info and isinstance(info[0], dict):
+        for row in info[0].get('results') or []:
+            if isinstance(row, dict) and isinstance(row.get('name'), str):
+                cols.add(row['name'])
+    if 'cat' not in cols:
+        call(token, path, 'POST',
+             {'sql': 'ALTER TABLE pv_daily ADD COLUMN cat TEXT'})
+        call(token, path, 'POST', {'sql': CAT_BACKFILL})
     return 'schema_ok'
 
 

@@ -54,6 +54,17 @@ function throttled(now) {
   return false;
 }
 
+/* Server-side category for the by-category stats (idea: счётчик по
+   категориям). Derived only from the path - no client change, no
+   extra personal data. Mirrors CAT_BACKFILL in pv_counter_provision.py. */
+function catOf(path) {
+  if (path.indexOf('/scm-') === 0 || path.indexOf('/wiki') === 0 || path.indexOf('/blog') === 0) return 'knowledge';
+  if (path.indexOf('/calcul') === 0 || path.indexOf('/calc-') === 0 || path.indexOf('/kontur') === 0) return 'tools';
+  if (path.indexOf('/trends') === 0 || path.indexOf('/news') === 0) return 'news';
+  if (path.indexOf('/cabinet') === 0 || path.indexOf('/kabinet') === 0) return 'cabinet';
+  return 'portfolio';
+}
+
 function json(body, status, headers) {
   return new Response(JSON.stringify(body), {
     status,
@@ -88,9 +99,9 @@ async function handleCount(request, env) {
   const hour = Number.isInteger(parsed) && parsed >= 0 && parsed <= 23 ? parsed : 0;
   try {
     await env.DB.prepare(
-      'INSERT INTO pv_daily (day, hour, path, views) VALUES (?, ?, ?, 1) '
+      'INSERT INTO pv_daily (day, hour, path, cat, views) VALUES (?, ?, ?, ?, 1) '
       + 'ON CONFLICT (day, hour, path) DO UPDATE SET views = views + 1',
-    ).bind(day, hour, path).run();
+    ).bind(day, hour, path, catOf(path)).run();
   } catch (_) {
     /* The page never waits for the counter; a failed write must not surface. */
   }
@@ -101,10 +112,11 @@ async function handleStats(env) {
   try {
     const dayCutoff = dayFormat.format(new Date(Date.now() - 13 * 86400000));
     const today = dayFormat.format(new Date());
-    const [byDay, byPath, byHour] = await env.DB.batch([
+    const [byDay, byPath, byHour, byCat] = await env.DB.batch([
       env.DB.prepare('SELECT day, SUM(views) AS v FROM pv_daily WHERE day >= ? GROUP BY day ORDER BY day').bind(dayCutoff),
       env.DB.prepare('SELECT path, SUM(views) AS v FROM pv_daily WHERE day >= ? GROUP BY path ORDER BY v DESC LIMIT 10').bind(dayCutoff),
       env.DB.prepare('SELECT hour, SUM(views) AS v FROM pv_daily WHERE day = ? GROUP BY hour ORDER BY hour').bind(today),
+      env.DB.prepare("SELECT COALESCE(cat, 'portfolio') AS c, SUM(views) AS v FROM pv_daily WHERE day >= ? GROUP BY c ORDER BY v DESC").bind(dayCutoff),
     ]);
     const days = (byDay.results || []).map((row) => ({ day: row.day, views: Number(row.v) || 0 }));
     const todayViews = days.filter((row) => row.day === today)
@@ -118,6 +130,7 @@ async function handleStats(env) {
       days,
       todayByHour: (byHour.results || []).map((row) => ({ hour: Number(row.hour), views: Number(row.v) || 0 })),
       top: (byPath.results || []).map((row) => ({ path: row.path, views: Number(row.v) || 0 })),
+      byCategory: (byCat.results || []).map((row) => ({ cat: row.c, views: Number(row.v) || 0 })),
     }, 200);
   } catch (_) {
     return json({ ok: false, error: 'stats_unavailable' }, 503);

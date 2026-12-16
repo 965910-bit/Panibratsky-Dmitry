@@ -14,8 +14,11 @@ create table if not exists comments (
   website text not null default '', -- honeypot: must stay empty
   status text not null default 'pending'
     check (status in ('pending', 'published', 'rejected')),
+  reply text, -- owner's quick-reply (auto-answer templates), shown under the comment
   created_at timestamptz not null default now()
 );
+-- migration already applied to the live database:
+--   alter table comments add column if not exists reply text;
 
 create index if not exists comments_page_status_created
   on comments (page, status, created_at desc);

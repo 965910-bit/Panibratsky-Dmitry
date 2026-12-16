@@ -55,7 +55,7 @@ jobs:
           stats_ok=0
           for i in 1 2 3; do
             code5=$(curl -sS -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" \
-              --max-time 15 -o /tmp/stats -w '%{http_code}' https://scm-news.ru/api/pv/stats || echo000)
+              --max-time 15 -o /tmp/stats -w '%{http_code}' https://scm-news.ru/api/pv/stats || echo 000)
             head=$(head -c 100 /tmp/stats 2>/dev/null || true)
             echo "::notice title=smoke::stats_try${i}=$code5 body=$(echo "$head" | tr -d '\n')"
             if echo "$head" | grep -q '"ok":true'; then stats_ok=1; break; fi

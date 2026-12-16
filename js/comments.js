@@ -32,6 +32,12 @@
       head.appendChild(el('time', null, String(item.created_at || '').slice(0, 10)));
       box.appendChild(head);
       box.appendChild(el('p', null, item.body || ''));
+      if (item.reply) {
+        var rep = el('div', { class: 'scm-comment-reply' });
+        rep.appendChild(el('strong', null, 'Редакция'));
+        rep.appendChild(el('p', null, item.reply));
+        box.appendChild(rep);
+      }
       list.appendChild(box);
     });
   }

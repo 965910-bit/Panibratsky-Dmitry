@@ -92,7 +92,7 @@
   // ---- public comments -------------------------------------------------
   async function listComments(page) {
     if (!configured) return [];
-    var data = await rest('GET', '/rest/v1/comments?select=author,body,created_at'
+    var data = await rest('GET', '/rest/v1/comments?select=author,body,reply,created_at'
       + '&page=eq.' + encodeURIComponent(page)
       + '&status=eq.published&order=created_at.desc&limit=100');
     return Array.isArray(data) ? data : [];
@@ -180,7 +180,7 @@
     list: async function (status) {
       if (!configured) throw new Error('store_not_configured');
       if (!(await ensureAuth())) throw new Error('store_auth_required');
-      var data = await rest('GET', '/rest/v1/comments?select=id,page,author,body,status,created_at'
+      var data = await rest('GET', '/rest/v1/comments?select=id,page,author,body,status,reply,created_at'
         + '&status=eq.' + encodeURIComponent(status || 'pending')
         + '&order=created_at.asc&limit=200');
       return Array.isArray(data) ? data : [];
@@ -189,6 +189,16 @@
       if (!configured) throw new Error('store_not_configured');
       if (!(await ensureAuth())) throw new Error('store_auth_required');
       await rest('PATCH', '/rest/v1/comments?id=eq.' + encodeURIComponent(id), { status: status });
+      return true;
+    },
+    // Auto-answer: publish the comment and attach the owner's reply in one step.
+    replyWith: async function (id, reply) {
+      if (!configured) throw new Error('store_not_configured');
+      if (!(await ensureAuth())) throw new Error('store_auth_required');
+      await rest('PATCH', '/rest/v1/comments?id=eq.' + encodeURIComponent(id), {
+        status: 'published',
+        reply: String(reply || '').slice(0, 2000),
+      });
       return true;
     },
   };
