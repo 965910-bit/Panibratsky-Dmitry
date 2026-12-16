@@ -118,6 +118,25 @@ class EcosystemTests(unittest.TestCase):
         self.assertIn('safeHttpUrl', dash)
         self.assertNotIn('a.href = it.l || it.link', dash)
 
+    def test_site_opens_reliably_fixes(self):
+        # render-blocking Google Fonts made the cabinet hang "every other time"
+        # on RU networks; chart.umd blocked parsing from <head>.
+        page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        self.assertIn('media="print" onload', page)
+        head = page.split('</head>')[0]
+        self.assertNotIn('chart.umd', head)
+        self.assertIn('<script src="js/vendor/chart.umd-4.6.1.js"></script>\n<script src="js/cabinet-dashboard.js', page)
+        # worker: edge cache + origin retry so a flaky origin cannot flap the site
+        worker = (ROOT / 'worker' / 'index.js').read_text(encoding='utf-8')
+        self.assertIn('proxyOrigin', worker)
+        self.assertIn('cacheTtl: 3600', worker)
+        self.assertIn('max-age=60', worker)
+        self.assertIn('origin_unavailable', worker)
+        # uptime monitor now covers the cabinet too
+        uptime = (ROOT / 'scripts' / 'site_uptime_monitor.py').read_text(encoding='utf-8')
+        self.assertIn('CABINET_URL', uptime)
+        self.assertIn('opens every other time', uptime)
+
     def test_no_legacy_surname_in_new_public_files(self):
         # Patterns are assembled so this test file never trips its own scan
         # (the site-wide surname test scans .py files too).
