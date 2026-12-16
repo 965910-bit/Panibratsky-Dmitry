@@ -1,0 +1,77 @@
+name: Link check (internal links)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 4 * * *'
+permissions:
+  contents: read
+  issues: write
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify every internal href/src exists in the repo
+        run: |
+          python3 - <<'PY'
+          import html.parser, pathlib, subprocess, sys
+          root = pathlib.Path('.')
+          pages = [pathlib.Path(f) for f in subprocess.check_output(
+              ['git', 'ls-files', '*.html'], text=True).splitlines() if f]
+          missing = []
+          class P(html.parser.HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.refs = []
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  for k in ('href', 'src', 'data-src'):
+                      if a.get(k):
+                          self.refs.append(a[k])
+          for page in pages:
+              try:
+                  text = page.read_text(encoding='utf-8', errors='replace')
+              except Exception:
+                  continue
+              p = P()
+              p.feed(text)
+              for ref in p.refs:
+                  if not ref or ref.startswith(('#', 'mailto:', 'tel:', 'javascript:', 'data:', 'about:', 'http://', 'https://', '//')):
+                      continue
+                  path = ref.split('#', 1)[0].split('?', 1)[0]
+                  if not path:
+                      continue
+                  if path.startswith('/'):
+                      target = root / path.lstrip('/')
+                  else:
+                      target = (page.parent / path)
+                  t = target.as_posix().rstrip('/')
+                  if t.endswith('/'):
+                      t += 'index.html'
+                  cand = pathlib.Path(t)
+                  ok = cand.exists() or (cand / 'index.html').exists() or pathlib.Path(t + '.html').exists()
+                  if not ok:
+                      missing.append(f'{page.as_posix()} -> {ref}')
+          if missing:
+              print('::error title=Link check::%d broken internal links' % len(missing))
+              for m in missing[:40]:
+                  print('  ' + m)
+              pathlib.Path('/tmp/broken-links.txt').write_text('\n'.join(missing), encoding='utf-8')
+              sys.exit(1)
+          print('::notice title=Link check::all %d pages: internal links resolve' % len(pages))
+          PY
+      - name: Open (or update) a GitHub issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          marker='<!-- link-check -->'
+          body="${marker}\nПроверка внутренних ссылок нашла битые адресы (см. лог шага Verify)."
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "link-check in:body" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$(printf '%b' "$body")"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Link check: битые внутренние ссылки" --body "$(printf '%b' "$body")" || true
+          fi

@@ -1,0 +1,64 @@
+name: Site monitor (broken pages alert)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '27 * * * *'
+permissions:
+  contents: read
+  issues: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Probe key pages
+        id: probe
+        run: |
+          set -u
+          bad=""
+          for path in / /wiki.html /career.html /trends.html /calculators.html /cabinet.html /kabinet-demo.html /blog.html /scm-topic-catalog.html; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 \
+              -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' \
+              "https://scm-news.ru${path}" || echo000)
+            echo "${path} -> ${code}"
+            if [ "$code" != "200" ]; then bad="${bad} ${path}=${code}"; fi
+          done
+          # the counter stats endpoint must answer JSON
+          st=$(curl -sS --max-time 20 -A 'Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0' https://scm-news.ru/api/pv/stats || true)
+          echo "$st" | grep -q '"ok":true' || bad="${bad} /api/pv/stats"
+          if [ -n "$bad" ]; then
+            echo "bad=${bad}" >> "$GITHUB_OUTPUT"
+            echo "::error title=Site monitor::broken:${bad}"
+          else
+            echo "::notice title=Site monitor::all key pages HTTP200, stats ok"
+          fi
+      - name: Open (or update) a GitHub issue
+        if: steps.probe.outputs.bad != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          marker='<!-- site-monitor -->'
+          body="${marker}\nАвтоматический мониторинг обнаружил проблемы:\n\`${{ steps.probe.outputs.bad }}\`\nДиагностика: Actions → Site monitor → последний запуск."
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "site-monitor in:body" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$(printf '%b' "$body")"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Site monitor: битые страницы" --body "$(printf '%b' "$body")" --label alert 2>/dev/null \
+              || gh issue create --repo "$GITHUB_REPOSITORY" --title "Site monitor: битые страницы" --body "$(printf '%b' "$body")"
+          fi
+      - name: Optional Telegram alert (when secrets are configured)
+        if: steps.probe.outputs.bad != ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BAD: ${{ steps.probe.outputs.bad }}
+        run: |
+          if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+            curl -sS --max-time 15 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              -d chat_id="${TELEGRAM_CHAT_ID}" \
+              --data-urlencode "text=SCM News: проблемы на сайте:${BAD}" -o /dev/null -w 'telegram_http=%{http_code}\n'
+          else
+            echo "::notice title=Site monitor::Telegram secrets not set - GitHub issue is the alert channel"
+          fi
