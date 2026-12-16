@@ -183,6 +183,23 @@ def ensure_route(zone, token, *, call=None):
     return 'route_created'
 
 
+def ensure_route_removed(zone, token):
+    """Detach scm-news.ru/* so the site is served directly by GitHub Pages."""
+    if not isinstance(zone, str) or not ACCOUNT_RE.fullmatch(zone):
+        raise PvError('invalid_configuration')
+    result = api(token, '/zones/' + zone + '/workers/routes')
+    if not isinstance(result, list):
+        raise PvError('invalid_response')
+    for entry in result:
+        if isinstance(entry, dict) and entry.get('pattern') == ROUTE and entry.get('script') == NAME:
+            route_id = entry.get('id')
+            if not isinstance(route_id, str) or not route_id:
+                raise PvError('invalid_response')
+            api(token, '/zones/' + zone + '/workers/routes/' + route_id, 'DELETE')
+            return 'route_detached'
+    return 'route_absent'
+
+
 def patch_config(uuid, path=CONFIG):
     if not isinstance(uuid, str) or not UUID_RE.fullmatch(uuid):
         raise PvError('invalid_configuration')
@@ -203,8 +220,8 @@ def patch_config(uuid, path=CONFIG):
 def main(argv=None, env=None):
     argv = sys.argv[1:] if argv is None else argv
     env = os.environ if env is None else env
-    if argv not in ([], ['--attach-route']):
-        print('usage: pv_counter_provision.py [--attach-route]', file=sys.stderr)
+    if argv not in ([], ['--attach-route'], ['--detach-route']):
+        print('usage: pv_counter_provision.py [--attach-route|--detach-route]', file=sys.stderr)
         return 1
     account = env.get('CLOUDFLARE_ACCOUNT_ID', '')
     token = env.get('CLOUDFLARE_API_TOKEN', '')
@@ -227,6 +244,11 @@ def main(argv=None, env=None):
     step = 'zone'
     try:
         zone = ensure_zone(token)
+        if argv == ['--detach-route']:
+            step = 'route'
+            route_state = ensure_route_removed(zone, token)
+            print(f'::notice title=PV counter::zone={zone}; {route_state}')
+            return 0
         if argv == ['--attach-route']:
             step = 'route'
             route_state = ensure_route(zone, token)
