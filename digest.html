@@ -38,7 +38,7 @@
       <a href="rss.xml">RSS самого SCM News</a> · <a href="trends.html">Обзорные материалы</a></footer>
   </main>
   <script>
-    fetch('digest-data.json', { cache: 'no-store' })
+    fetch('/api/rss', { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('no data'); return r.json(); })
       .then(function (data) {
         var list = document.getElementById('list');
@@ -70,7 +70,7 @@
       .catch(function () {
         document.getElementById('meta').textContent = '';
         document.getElementById('list').innerHTML =
-          '<div class="empty">Дайджест ещё не собран — первый выпуск появится после запуска автоматизации «RSS digest».</div>';
+          '<div class="empty">Дайджест временно недоступен — источники не ответили. Попробуйте позже или откройте <a href=\"trends.html\">обзорные материалы</a>.</div>';
       });
   </script>
 </body>
