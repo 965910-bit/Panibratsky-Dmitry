@@ -19,9 +19,10 @@ jobs:
         run: |
           set -euo pipefail
           DB_ID=$(grep -o 'database_id = "[^"]*"' worker/wrangler.toml | cut -d'"' -f2)
+          test -n "$DB_ID"
           mkdir -p stats
           python3 - "$DB_ID" <<'PY'
-          import json, os, pathlib, subprocess, sys, time, urllib.request
+          import json, os, pathlib, sys, time, traceback, urllib.request
 
           db = sys.argv[1]
           account = os.environ['CLOUDFLARE_ACCOUNT_ID']
@@ -30,47 +31,51 @@ jobs:
 
           def query(sql):
               req = urllib.request.Request(
-                  f'https://api.cloudflare.com/client/v4/accounts/{account}/d1/database/{db}/query',
+                  'https://api.cloudflare.com/client/v4/accounts/%s/d1/database/%s/query'
+                  % (account, db),
                   data=json.dumps({'sql': sql}).encode(),
                   headers={'X-Auth-Email': email, 'X-Auth-Key': key,
                            'Content-Type': 'application/json'})
               with urllib.request.urlopen(req, timeout=25) as resp:
                   data = json.load(resp)
               if not data.get('success') or not data.get('result'):
-                  raise RuntimeError('d1 query failed')
+                  raise RuntimeError('d1 query failed: %s' % json.dumps(data)[:300])
               return data['result'][0].get('results', [])
 
-          cutoff = time.strftime('%Y-%m-%d', time.gmtime(time.time() - 7 * 86400))
-          by_day = query("SELECT day, SUM(views) v FROM pv_daily WHERE day >= '%s' GROUP BY day ORDER BY day" % cutoff)
-          by_path = query("SELECT path, SUM(views) v FROM pv_daily WHERE day >= '%s' GROUP BY path ORDER BY v DESC LIMIT 10" % cutoff)
-          by_cat = query("SELECT COALESCE(cat,'portfolio') c, SUM(views) v FROM pv_daily WHERE day >= '%s' GROUP BY c ORDER BY v DESC" % cutoff)
-          total = sum(int(r.get('v') or 0) for r in by_day)
-
           try:
-              iso_week = time.strftime('%G-W%V')
-          except (ValueError, TypeError):
-              iso_week = time.strftime('%Y-W%W')
-          path = pathlib.Path('stats') / f'week-{iso_week}.md'
+              cutoff = time.strftime('%Y-%m-%d', time.gmtime(time.time() - 7 * 86400))
+              by_day = query("SELECT day, SUM(views) AS v FROM pv_daily WHERE day >= '%s' GROUP BY day ORDER BY day" % cutoff)
+              by_path = query("SELECT path, SUM(views) AS v FROM pv_daily WHERE day >= '%s' GROUP BY path ORDER BY v DESC LIMIT 10" % cutoff)
+              by_cat = query("SELECT COALESCE(cat, 'portfolio') AS c, SUM(views) AS v FROM pv_daily WHERE day >= '%s' GROUP BY c ORDER BY v DESC" % cutoff)
+              total = sum(int(r.get('v') or 0) for r in by_day)
 
-          lines = [
-              f'# Сводка за неделю ({cutoff} → сегодня, UTC)',
-              '',
-              f'- **Всего просмотров:** {total}',
-              f'- **Дней с данными:** {len(by_day)}',
-              '',
-              '## Дни',
-              '',
-              '| День | Просмотры |',
-              '|---|---:|',
-          ]
-          lines += [f"| {r['day']} | {int(r.get('v') or 0)} |" for r in by_day] or ['| — | 0 |']
-          lines += ['', '## Топ страниц', '', '| Страница | Просмотры |', '|---|---:|']
-          lines += [f"| {r['path']} | {int(r.get('v') or 0)} |" for r in by_path] or ['| — | 0 |']
-          lines += ['', '## Категории', '', '| Категория | Просмотры |', '|---|---:|']
-          lines += [f"| {r['c']} | {int(r.get('v') or 0)} |" for r in by_cat] or ['| — | 0 |']
-          lines += ['', f'_Сгенерировано автоматически: {time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())}_', '']
-          path.write_text('\n'.join(lines), encoding='utf-8')
-          print(f'::notice title=Weekly top::wrote {path} total={total}')
+              try:
+                  iso_week = time.strftime('%G-W%V')
+              except (ValueError, TypeError):
+                  iso_week = time.strftime('%Y-W%W')
+              path = pathlib.Path('stats') / ('week-%s.md' % iso_week)
+
+              lines = [
+                  '# Сводка за неделю (%s → сегодня, UTC)' % cutoff,
+                  '',
+                  '- **Всего просмотров:** %d' % total,
+                  '- **Дней с данными:** %d' % len(by_day),
+                  '',
+                  '## Дни', '', '| День | Просмотры |', '|---|---:|',
+              ]
+              lines += ['| %s | %d |' % (r['day'], int(r.get('v') or 0)) for r in by_day] or ['| — | 0 |']
+              lines += ['', '## Топ страниц', '', '| Страница | Просмотры |', '|---|---:|']
+              lines += ['| %s | %d |' % (r['path'], int(r.get('v') or 0)) for r in by_path] or ['| — | 0 |']
+              lines += ['', '## Категории', '', '| Категория | Просмотры |', '|---|---:|']
+              lines += ['| %s | %d |' % (r['c'], int(r.get('v') or 0)) for r in by_cat] or ['| — | 0 |']
+              lines += ['', '_Сгенерировано автоматически: %s_'
+                        % time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime()), '']
+              path.write_text('\n'.join(lines), encoding='utf-8')
+              print('::notice title=Weekly top::wrote %s total=%d' % (path, total))
+          except Exception:
+              print('::error title=Weekly top::%s'
+                    % traceback.format_exc()[-1000:].replace('\n', ' ~ '))
+              sys.exit(1)
           PY
           if git diff --quiet -- stats/; then
             echo "no stats changes"
