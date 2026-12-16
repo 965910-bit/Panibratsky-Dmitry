@@ -78,6 +78,17 @@ class WorkflowIdeaTests(unittest.TestCase):
         self.assertIn('issues: write', body)
         self.assertNotIn('git push', body)  # repo rule: changes via PR only
 
+    def test_technical_alerts_go_only_to_the_reports_bot(self):
+        # Решение владельца: техническое -> @OtchetyPoSaytuBot;
+        # группа LogisticaandSupplyChain получает только новости после одобрения.
+        for name in ('site-monitor.yml', 'link-check.yml',
+                     'community-smoke.yml', 'pv-weekly.yml', 'telegram-test.yml'):
+            body = (WORKFLOWS / name).read_text(encoding='utf-8')
+            self.assertIn('@OtchetyPoSaytuBot', body, name)
+            self.assertNotIn('LogisticaandSupplyChain', body,
+                             f'{name}: technical workflows must never post to the news group')
+            self.assertIn('TELEGRAM_REPORT_BOT_TOKEN', body, name)
+
     def test_rss_feed_config_is_valid(self):
         cfg = json.loads((ROOT / 'config' / 'rss-feeds.json').read_text(encoding='utf-8'))
         feeds = cfg.get('feeds', [])
