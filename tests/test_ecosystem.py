@@ -130,12 +130,16 @@ class EcosystemTests(unittest.TestCase):
         worker = (ROOT / 'worker' / 'index.js').read_text(encoding='utf-8')
         self.assertIn('proxyOrigin', worker)
         self.assertIn('cacheTtl: 3600', worker)
-        self.assertIn('max-age=60', worker)
         self.assertIn('origin_unavailable', worker)
+        # never rewrap HTML into a hand-built Response (blank-page regression)
+        self.assertNotIn('new Response(await fresh.text()', worker)
+        self.assertIn('Never rewrap the', worker)
         # uptime monitor now covers the cabinet too
         uptime = (ROOT / 'scripts' / 'site_uptime_monitor.py').read_text(encoding='utf-8')
         self.assertIn('CABINET_URL', uptime)
         self.assertIn('opens every other time', uptime)
+        self.assertIn('Accept-Encoding', uptime)
+        self.assertIn('gzip.decompress', uptime)
 
     def test_no_legacy_surname_in_new_public_files(self):
         # Patterns are assembled so this test file never trips its own scan

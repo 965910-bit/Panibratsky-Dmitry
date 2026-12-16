@@ -299,26 +299,19 @@ async function proxyOrigin(request, url) {
       return new Response('asset_unavailable', { status: 502 });
     }
   }
-  let fresh = null;
+  /* HTML and everything else: plain fetch with one retry. Never rewrap the
+     body into a hand-built Response — copying origin's content-length /
+     content-encoding onto a decoded body blanked pages in real browsers
+     (regression of 2026-12-16; urllib probes without gzip missed it). */
   try {
-    fresh = await fetch(request);
+    return await fetch(request);
   } catch (_) {
-    try { fresh = await fetch(request); } catch (_) {
+    try {
+      return await fetch(request);
+    } catch (_) {
       return new Response('origin_unavailable', { status: 502 });
     }
   }
-  if (isGet && fresh && fresh.status === 200
-      && (fresh.headers.get('content-type') || '').indexOf('text/html') === 0
-      && !fresh.headers.get('set-cookie')) {
-    try {
-      const headers = new Headers(fresh.headers);
-      headers.set('cache-control', 'public, max-age=60');
-      const stored = new Response(await fresh.text(), { status: fresh.status, statusText: fresh.statusText, headers });
-      caches.default.put(request, stored.clone());
-      return stored;
-    } catch (_) { return fresh; }
-  }
-  return fresh;
 }
 
 export default {
