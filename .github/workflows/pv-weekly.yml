@@ -109,9 +109,16 @@ jobs:
           git push -f origin HEAD:refs/heads/bot/pv-weekly
           existing=$(gh pr list --head bot/pv-weekly --state open --json number --jq '.[0].number // empty')
           if [ -z "$existing" ]; then
+            set +e
             gh pr create --base main --head bot/pv-weekly \
               --title "stats: weekly top" \
-              --body "Автоматическая недельная сводка просмотров (github-actions)."
+              --body "Автоматическая недельная сводка просмотров (github-actions)." 2>&1 | tee /tmp/pr.log
+            pc=${PIPESTATUS[0]}
+            set -e
+            if [ "$pc" -ne 0 ]; then
+              echo "::error title=Weekly top::pr_create_failed: $(tr '\n' ' ' < /tmp/pr.log | tail -c 500)"
+              exit1
+            fi
           fi
           set +e
           gh pr merge bot/pv-weekly --merge 2>&1 | tee /tmp/merge.log
