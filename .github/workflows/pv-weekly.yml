@@ -5,6 +5,7 @@ on:
     - cron: '17 6 * * 1'
 permissions:
   contents: write
+  pull-requests: write
 jobs:
   report:
     runs-on: ubuntu-latest
@@ -28,7 +29,6 @@ jobs:
             *-*-*-*-*) : ;;
             *) echo "::error title=Weekly top::wrangler.toml still has placeholder db id"; exit 1 ;;
           esac
-          test -n "$DB_ID"
           mkdir -p stats
           python3 - "$DB_ID" <<'PY'
           import json, os, pathlib, sys, time, traceback, urllib.error, urllib.request
@@ -41,8 +41,6 @@ jobs:
           def query(sql):
               url = ('https://api.cloudflare.com/client/v4/accounts/%s/d1/database/%s/query'
                      % (account, db))
-              print('::notice title=Weekly top::query url_len=%d email_len=%d key_len=%d db_len=%d'
-                    % (len(url), len(email), len(key), len(db)))
               req = urllib.request.Request(
                   url,
                   data=json.dumps({'sql': sql}).encode(),
@@ -93,21 +91,32 @@ jobs:
                     % traceback.format_exc()[-1000:].replace('\n', ' ~ '))
               sys.exit(1)
           PY
+      - name: Commit stats via pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
           if [ -z "$(git status --porcelain stats/)" ]; then
             echo "no stats changes"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B main origin/main 2>/dev/null || true
-          echo "::notice title=Weekly top::branch=$(git branch --show-current || echo detached) head=$(git rev-parse --short HEAD)"
           git add stats/
           git commit -m "stats: weekly top [skip ci]"
-          set +e
-          git push origin HEAD:main 2>&1 | tee /tmp/push.log
-          pc=${PIPESTATUS[0]}
-          set -e
-          if [ "$pc" -ne 0 ]; then
-            echo "::error title=Weekly top::push_failed: $(tail -c 500 /tmp/push.log | tr '\n' ' ')"
-            exit1
+          git push -f origin HEAD:refs/heads/bot/pv-weekly
+          existing=$(gh pr list --head bot/pv-weekly --state open --json number --jq '.[0].number // empty')
+          if [ -z "$existing" ]; then
+            gh pr create --base main --head bot/pv-weekly \
+              --title "stats: weekly top" \
+              --body "Автоматическая недельная сводка просмотров (github-actions)."
           fi
+          set +e
+          gh pr merge bot/pv-weekly --merge 2>&1 | tee /tmp/merge.log
+          mc=${PIPESTATUS[0]}
+          set -e
+          if [ "$mc" -ne 0 ]; then
+            echo "::error title=Weekly top::merge_failed: $(tr '\n' ' ' < /tmp/merge.log | tail -c 600)"
+            exit 1
+          fi
+          echo "::notice title=Weekly top::PR bot/pv-weekly merged"
