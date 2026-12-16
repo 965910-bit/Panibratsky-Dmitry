@@ -22,6 +22,12 @@ SCHEMA = ('CREATE TABLE IF NOT EXISTS pv_daily ('
           'day TEXT NOT NULL, hour INTEGER NOT NULL, path TEXT NOT NULL, '
           'cat TEXT, views INTEGER NOT NULL DEFAULT 0, '
           'PRIMARY KEY (day, hour, path))')
+# First-party click goals (fixed enum ids from visitor-events.js): same
+# privacy model as pv_daily - day/path/goal only, no PII, no identifiers.
+EVENTS_SCHEMA = ('CREATE TABLE IF NOT EXISTS pv_events ('
+                 'day TEXT NOT NULL, path TEXT NOT NULL, ev TEXT NOT NULL, '
+                 'clicks INTEGER NOT NULL DEFAULT 0, '
+                 'PRIMARY KEY (day, path, ev))')
 # Existing databases predate the category column; SQLite has no
 # ADD COLUMN IF NOT EXISTS, so apply_schema upgrades them explicitly.
 CAT_BACKFILL = (
@@ -132,6 +138,10 @@ def apply_schema(account, uuid, token, *, call=None):
     path = '/accounts/' + account + '/d1/database/' + uuid + '/query'
     result = call(token, path, 'POST', {'sql': SCHEMA})
     if not isinstance(result, list) or not result:
+        raise PvError('invalid_response')
+    # Click-goal aggregates (idempotent, same call pattern as SCHEMA).
+    events = call(token, path, 'POST', {'sql': EVENTS_SCHEMA})
+    if not isinstance(events, list) or not events:
         raise PvError('invalid_response')
     # Upgrade pre-existing tables with the category column (idempotent).
     info = call(token, path, 'POST', {'sql': 'PRAGMA table_info(pv_daily)'})

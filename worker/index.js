@@ -97,6 +97,21 @@ async function handleCount(request, env) {
   const day = dayFormat.format(new Date());
   const parsed = Number(hourFormat.format(new Date()));
   const hour = Number.isInteger(parsed) && parsed >= 0 && parsed <= 23 ? parsed : 0;
+  /* Optional first-party click goal: fixed enum id only (visitor-events.js
+     sends constants), same privacy model as views - day/path/goal. */
+  const ev = payload && typeof payload.e === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(payload.e)
+    ? payload.e : '';
+  if (ev) {
+    try {
+      await env.DB.prepare(
+        'INSERT INTO pv_events (day, path, ev, clicks) VALUES (?, ?, ?, 1) '
+        + 'ON CONFLICT (day, path, ev) DO UPDATE SET clicks = clicks + 1',
+      ).bind(day, path, ev).run();
+      return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
+    } catch (_) {
+      return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
+    }
+  }
   try {
     await env.DB.prepare(
       'INSERT INTO pv_daily (day, hour, path, cat, views) VALUES (?, ?, ?, ?, 1) '
@@ -118,6 +133,21 @@ async function handleStats(env) {
       env.DB.prepare('SELECT hour, SUM(views) AS v FROM pv_daily WHERE day = ? GROUP BY hour ORDER BY hour').bind(today),
       env.DB.prepare("SELECT COALESCE(cat, 'portfolio') AS c, SUM(views) AS v FROM pv_daily WHERE day >= ? GROUP BY c ORDER BY v DESC").bind(dayCutoff),
     ]);
+    /* Click goals live in pv_events; if provisioning has not created it
+       yet, views must keep working - degrade to empty click stats. */
+    let clicks = [];
+    let clicksByPath = [];
+    try {
+      const [byEv, byPathEv] = await env.DB.batch([
+        env.DB.prepare('SELECT ev, SUM(clicks) AS c FROM pv_events WHERE day >= ? GROUP BY ev ORDER BY c DESC LIMIT 20').bind(dayCutoff),
+        env.DB.prepare('SELECT path, ev, SUM(clicks) AS c FROM pv_events WHERE day >= ? GROUP BY path, ev ORDER BY c DESC LIMIT 30').bind(dayCutoff),
+      ]);
+      clicks = (byEv.results || []).map((row) => ({ ev: row.ev, clicks: Number(row.c) || 0 }));
+      clicksByPath = (byPathEv.results || []).map((row) => ({ path: row.path, ev: row.ev, clicks: Number(row.c) || 0 }));
+    } catch (_) {
+      clicks = [];
+      clicksByPath = [];
+    }
     const days = (byDay.results || []).map((row) => ({ day: row.day, views: Number(row.v) || 0 }));
     const todayViews = days.filter((row) => row.day === today)
       .reduce((sum, row) => sum + row.views, 0);
@@ -131,6 +161,9 @@ async function handleStats(env) {
       todayByHour: (byHour.results || []).map((row) => ({ hour: Number(row.hour), views: Number(row.v) || 0 })),
       top: (byPath.results || []).map((row) => ({ path: row.path, views: Number(row.v) || 0 })),
       byCategory: (byCat.results || []).map((row) => ({ cat: row.c, views: Number(row.v) || 0 })),
+      /* Clickability: fixed first-party goal ids aggregated over14 days. */
+      clicks,
+      clicksByPath,
     }, 200);
   } catch (_) {
     return json({ ok: false, error: 'stats_unavailable' }, 503);

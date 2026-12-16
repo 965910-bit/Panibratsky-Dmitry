@@ -65,10 +65,10 @@
     var tbody = el('tbody');
     found.forEach(function (r) {
       var tr = el('tr');
-      tr.appendChild(el('td', null, r.email || ''));
-      tr.appendChild(el('td', null, r.source || ''));
-      tr.appendChild(el('td', null, String(r.created_at || '').slice(0, 10)));
-      var td = el('td');
+      tr.appendChild(el('td', { 'data-label': 'Email' }, r.email || ''));
+      tr.appendChild(el('td', { 'data-label': 'Источник' }, r.source || ''));
+      tr.appendChild(el('td', { 'data-label': 'Добавлен' }, String(r.created_at || '').slice(0, 10)));
+      var td = el('td', { 'data-label': 'Действие' });
       var del = el('button', { type: 'button', class: 'danger small' }, '🗑');
       del.addEventListener('click', function () {
         del.disabled = true;

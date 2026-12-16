@@ -54,6 +54,18 @@
     // Only constant identifiers; never read or transmit user input or results.
     try { if (typeof analytics.ym === 'function') analytics.ym(108401876, 'reachGoal', name); } catch (_) {}
     try { if (typeof analytics.gtag === 'function') analytics.gtag('event', name); } catch (_) {}
+    // First-party mirror for the cabinet clickability dashboard: same privacy
+    // model as the pv beacon (path + fixed goal id, DNT/GPC respected, no PII).
+    try {
+      if (navigator.doNotTrack === '1' || window.doNotTrack === '1' || navigator.secureContext === false) return;
+      fetch('/api/pv', {
+        method: 'POST',
+        body: JSON.stringify({ p: location.pathname, e: name }),
+        keepalive: true,
+        mode: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+      }).catch(function () {});
+    } catch (_) {}
   }
   document.addEventListener('click', function (event) {
     if (event.defaultPrevented || (typeof event.button === 'number' && event.button !== 0)) return;

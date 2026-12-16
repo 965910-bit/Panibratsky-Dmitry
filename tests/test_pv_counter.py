@@ -112,6 +112,23 @@ class WorkerFileTests(unittest.TestCase):
         self.assertIn('ADD COLUMN cat TEXT', provision)
         self.assertIn('CAT_BACKFILL', provision)
 
+    def test_click_goals_first_party_pipeline(self):
+        """Кликабельность: фиксированные цели → pv_events → stats → кабинет."""
+        provision = (ROOT / 'scripts' / 'pv_counter_provision.py').read_text(encoding='utf-8')
+        self.assertIn('CREATE TABLE IF NOT EXISTS pv_events', provision)
+        self.assertIn('EVENTS_SCHEMA', provision)
+        self.assertIn('PRIMARY KEY (day, path, ev)', provision)
+        # worker: event upsert + graceful degradation when table is missing
+        self.assertIn('INSERT INTO pv_events', self.worker)
+        self.assertIn("payload.e", self.worker)
+        self.assertIn('clicksByPath', self.worker)
+        self.assertIn('degrade to empty click stats', self.worker)
+        # visitor-events mirrors goals same-origin with DNT/GPC guard
+        ve = (ROOT / 'js' / 'visitor-events.js').read_text(encoding='utf-8')
+        self.assertIn("'/api/pv'", ve)
+        self.assertIn('doNotTrack', ve)
+        self.assertIn("e: name", ve)
+
     def test_bot_filter_and_injection(self):
         self.assertRegex(self.worker, r'const BOT_RE = /bot\|crawl')
         self.assertIn("html.replace('</head>', '<script src=\"/api/pv.js\" defer></script></head>')",
