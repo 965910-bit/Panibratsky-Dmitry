@@ -1,0 +1,87 @@
+"""Кабинет MAX: дашборд, канбан PRO (DnD/приоритеты/сроки), модерация
+(очереди/поиск/bulk), облачные подписчики и заявки, облачный бэкап."""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class CabinetMaxTests(unittest.TestCase):
+    def test_dashboard_tab_and_script(self):
+        page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        # tab id is "home": the root container already owns id="dashboard"
+        self.assertIn('data-tab="home"', page)
+        self.assertIn('id="home"', page)
+        self.assertEqual(page.count('id="dashboard"'), 1)  # no duplicates
+        self.assertIn('js/cabinet-dashboard.js', page)
+        self.assertIn('id="dashViews"', page)
+        self.assertIn('id="dashRss"', page)
+        self.assertIn('id="dashCloud"', page)
+
+    def test_dashboard_is_defensive(self):
+        dash = (ROOT / 'js' / 'cabinet-dashboard.js').read_text(encoding='utf-8')
+        self.assertIn('/api/pv/stats', dash)
+        self.assertIn('/api/rss', dash)
+        self.assertIn('временно недоступна', dash)   # friendly fallbacks
+        self.assertIn('ensureAuth', dash)             # cloud counts only after login
+
+    def test_kanban_max_features(self):
+        cab = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        for marker in ('id="kanbanSearch"', 'id="kanbanPriFilter"', 'id="kanbanOverdue"',
+                       'id="kanbanPriority"', 'id="kanbanDue"', 'id="kanbanProgress"'):
+            self.assertIn(marker, cab)
+        js = (ROOT / 'js' / 'cabinet-community.js').read_text(encoding='utf-8')
+        self.assertIn('draggable', js)                # drag & drop
+        self.assertIn('wireDnD', js)
+        self.assertIn('kanban.update', js)            # inline card editor
+        self.assertIn('openCardEditor', js)
+        self.assertIn('isOverdue', js)
+        self.assertIn('boardFilter', js)              # search/priority/overdue filters
+        self.assertIn("setTabBadge('kanban'", js)
+
+    def test_moderation_max_features(self):
+        cab = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        for marker in ('data-queue="pending"', 'data-queue="published"', 'data-queue="rejected"',
+                       'id="modSearch"', 'id="modApproveAll"', 'id="modRefresh"'):
+            self.assertIn(marker, cab)
+        js = (ROOT / 'js' / 'cabinet-community.js').read_text(encoding='utf-8')
+        self.assertIn('moderation.bulk', js)          # approve-all
+        self.assertIn('moderation.remove', js)        # spam cleanup
+        self.assertIn('refreshModeration', js)
+        self.assertIn('В очередь', js)                # un-publish / restore
+        self.assertIn("setTabBadge('moderation'", js)
+
+    def test_cloud_subscribers_and_leads(self):
+        page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        for marker in ('subsCloudAdd', 'subsCloudList', 'leadsCloudAdd', 'leadsCloudList',
+                       'exportCloudBtn', 'js/cabinet-cloud.js'):
+            self.assertIn(marker, page)
+        store = (ROOT / 'js' / 'scm-store.js').read_text(encoding='utf-8')
+        self.assertIn('subscribers: subscribers', store)
+        self.assertIn('leads: leadsStore', store)
+        self.assertIn('update: async function', store)   # kanban card editor backend
+        self.assertIn('normPriority', store)
+
+    def test_schema_has_max_columns_and_tables(self):
+        schema = (ROOT / 'supabase' / 'schema.sql').read_text(encoding='utf-8')
+        self.assertIn('priority text not null default', schema)
+        self.assertIn('due date', schema)
+        self.assertIn('create table if not exists subscribers', schema)
+        self.assertIn('create table if not exists leads', schema)
+        self.assertIn('subscribers_public_insert', schema)
+
+    def test_scripts_cache_busted_v2(self):
+        page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        for src in ('js/scm-supabase-config.js', 'js/scm-store.js',
+                    'js/cabinet-dashboard.js', 'js/cabinet-community.js', 'js/cabinet-cloud.js'):
+            self.assertIn(src + '?v=20261217', page)
+
+    def test_never_silent_empty_kept(self):
+        js = (ROOT / 'js' / 'cabinet-community.js').read_text(encoding='utf-8')
+        self.assertIn('Компоненты кабинета не загрузились', js)
+        self.assertIn('Ctrl+F5', js)
+        self.assertIn('Загрузка доски', js)
+
+
+if __name__ == '__main__':
+    unittest.main()

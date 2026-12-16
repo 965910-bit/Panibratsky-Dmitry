@@ -13,7 +13,8 @@ class SupabaseSchemaTests(unittest.TestCase):
         cls.schema = (ROOT / 'supabase' / 'schema.sql').read_text(encoding='utf-8')
 
     def test_rls_enabled_for_both_tables(self):
-        self.assertEqual(self.schema.count('enable row level security'), 2)
+        # comments + kanban_cards + (cabinet MAX) subscribers + leads
+        self.assertEqual(self.schema.count('enable row level security'), 4)
 
     def test_public_can_only_read_published_comments(self):
         self.assertIn('for select\n  using (status = \'published\')', self.schema)
@@ -134,7 +135,7 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('showBoardMessage', cab)
         self.assertIn('Auth service unreachable', cab)  # ensureAuth не умирает молча
         self.assertIn('Ошибка инициализации кабинета', cab)
-        self.assertIn("col.title + ' · ' + items.length", cab)  # счётчики карточек (эталон с фото)
+        self.assertIn("col.title + ' · ' + countAll", cab)  # счётчики карточек (эталон с фото)
         page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
         self.assertIn('.kanban-error', page)
         self.assertIn('.kanban-note', page)

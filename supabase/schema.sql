@@ -58,3 +58,43 @@ create policy comments_owner_delete
 -- owner only: the personal kanban has no anonymous access at all
 create policy kanban_owner_all
   on kanban_cards for all to authenticated using (true) with check (true);
+
+-- ==== migration applied2026-12-16 (cabinet MAX) ====
+-- Applied live via SQL editor; kept here as source of truth:
+--   alter table kanban_cards add column if not exists priority text not null default 'medium';
+--   alter table kanban_cards add column if not exists due date;
+--   create table subscribers (...); create table leads (...);
+--   RLS: owner full access; anon may INSERT subscribers (public signup form later).
+
+-- kanban priority + due date (cabinet MAX)
+alter table kanban_cards add column if not exists priority text not null default 'medium';
+alter table kanban_cards add column if not exists due date;
+
+-- email subscribers (owner CRUD in cabinet; anon insert for public forms)
+create table if not exists subscribers (
+  id uuid primary key default gen_random_uuid(),
+  email text not null unique check (email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'),
+  source text not null default 'cabinet',
+  created_at timestamptz not null default now()
+);
+
+-- collaboration / HR leads with a simple pipeline status
+create table if not exists leads (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(name) between 1 and 120),
+  contact text not null default '',
+  kind text not null default 'general',
+  note text not null default '' check (char_length(note) <= 2000),
+  status text not null default 'new' check (status in ('new', 'in_progress', 'done')),
+  created_at timestamptz not null default now()
+);
+
+alter table subscribers enable row level security;
+alter table leads enable row level security;
+
+create policy subscribers_owner_all
+  on subscribers for all to authenticated using (true) with check (true);
+create policy subscribers_public_insert
+  on subscribers for insert with check (email is not null);
+create policy leads_owner_all
+  on leads for all to authenticated using (true) with check (true);
