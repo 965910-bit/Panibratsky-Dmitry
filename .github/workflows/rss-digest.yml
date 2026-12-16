@@ -91,7 +91,7 @@ jobs:
           PY
       - name: Commit the refreshed digest
         run: |
-          if git diff --quiet -- digest-data.json; then
+          if [ -z "$(git status --porcelain digest-data.json)" ]; then
             echo "digest unchanged - nothing to commit"
             exit 0
           fi
