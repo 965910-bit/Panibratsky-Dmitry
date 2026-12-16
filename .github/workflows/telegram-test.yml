@@ -1,0 +1,28 @@
+name: Telegram test (technical bot)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send a technical test message to @OtchetyPoSaytuBot
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+        run: |
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ]; then
+            echo "::error title=Telegram test::secrets.TELEGRAM_REPORT_BOT_TOKEN is not set"
+            exit1
+          fi
+          code=$(curl -sS --max-time 15 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d 'chat_id=@OtchetyPoSaytuBot' \
+            --data-urlencode "text=SCM News — технический тест-сообщение из GitHub Actions. Все технические алерты (недоступность сайта, битые ссылки, отчёты) приходят только в этот чат; новостная группа их не получает." \
+            -o /tmp/tg.json -w '%{http_code}' || echo 000)
+          echo "::notice title=Telegram test::telegram_http=$code body=$(head -c 300 /tmp/tg.json 2>/dev/null | tr '\n' ' ')"
+          if [ "$code" != "200" ]; then
+            echo "::error title=Telegram test::delivery failed http=$code $(head -c 300 /tmp/tg.json 2>/dev/null | tr '\n' ' ')"
+            exit1
+          fi
+          echo "::notice title=Telegram test::delivered to @OtchetyPoSaytuBot"
