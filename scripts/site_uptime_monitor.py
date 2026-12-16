@@ -29,13 +29,21 @@ class MonitorError(Exception):
 
 
 def _probe_one(url):
+    # Probe with the same compression header browsers send, because a worker
+    # bug that wrapped decoded bodies in origin content-encoding headers
+    # blanked pages while identity probes still passed.
     req = urllib.request.Request(
-        url, headers={'User-Agent': 'SCM-News-Availability-Monitor/1.0', 'Accept': 'text/html'})
+        url, headers={'User-Agent': 'SCM-News-Availability-Monitor/1.0',
+                      'Accept': 'text/html', 'Accept-Encoding': 'gzip'})
     try:
         with urllib.request.build_opener(telegram_report.NoRedirect).open(req, timeout=15) as response:
             if response.status != 200 or response.headers.get_content_type() != 'text/html':
                 return False
-            content = response.read(8192).lower()
+            raw = response.read(65536)
+            if (response.headers.get('content-encoding') or '').lower() in ('gzip', 'x-gzip'):
+                import gzip as _gzip
+                raw = _gzip.decompress(raw)
+            content = raw.lower()
             return b'<html' in content or b'<!doctype html' in content
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         return False
