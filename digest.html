@@ -53,8 +53,14 @@
             src.textContent = item.s;
             li.appendChild(src);
           }
+          var href = null;
+          try {
+            var parsed = new URL(String(item.l), location.href);
+            if (parsed.protocol === 'https:' || parsed.protocol === 'http:') href = parsed.href;
+          } catch (e) { href = null; }
+          if (!href) return;
           var a = document.createElement('a');
-          a.href = item.l;
+          a.href = href;
           a.textContent = item.t;
           a.rel = 'noopener';
           li.appendChild(a);

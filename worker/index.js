@@ -223,8 +223,11 @@ async function handleRss() {
           if (hm) link = decodeEntities(hm[1]);
         }
         if (!title || !link) continue;
+        /* Feed content is untrusted: only http(s) links ever leave this
+           endpoint (a javascript: URL would execute in the cabinet). */
+        if (!/^https?:\/\//i.test(link)) continue;
         items.push({
-          t: title.slice(0, 300), l: link,
+          t: title.slice(0, 300), l: link.slice(0, 500),
           d: pickTag(block, 'pubDate') || pickTag(block, 'date'),
           s: feed.title || feed.url,
         });
