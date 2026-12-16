@@ -57,19 +57,26 @@ class WorkflowIdeaTests(unittest.TestCase):
         self.assertIn('git', body)
         self.assertIn('*.html', body)
 
-    def test_rss_digest_writes_data_file(self):
-        data = self._load('rss-digest.yml')
-        self._assert_scheduled_and_dispatchable('rss-digest.yml', data)
-        body = (WORKFLOWS / 'rss-digest.yml').read_text(encoding='utf-8')
-        self.assertIn('digest-data.json', body)
-        self.assertIn('contents: write', body)
+    def test_rss_digest_lives_in_the_worker_not_in_git(self):
+        # Repo rules block Actions PRs, so the digest is served on demand:
+        worker = (ROOT / 'worker' / 'index.js').read_text(encoding='utf-8')
+        self.assertIn("'/api/rss'", worker)
+        self.assertIn('handleRss', worker)
+        self.assertIn('config/rss-feeds.json', worker)
+        page = (ROOT / 'digest.html').read_text(encoding='utf-8')
+        self.assertIn("'/api/rss'", page)
+        self.assertNotIn('digest-data.json', page)
+        # no bot-commit workflow remains
+        self.assertFalse((WORKFLOWS / 'rss-digest.yml').exists())
 
-    def test_pv_weekly_writes_stats_dir(self):
+    def test_pv_weekly_publishes_report_without_pushing(self):
         data = self._load('pv-weekly.yml')
         self._assert_scheduled_and_dispatchable('pv-weekly.yml', data)
         body = (WORKFLOWS / 'pv-weekly.yml').read_text(encoding='utf-8')
-        self.assertIn('stats', body)
-        self.assertIn('byCategory' if False else 'COALESCE(cat', body)
+        self.assertIn('COALESCE(cat', body)
+        self.assertIn('GITHUB_STEP_SUMMARY', body)
+        self.assertIn('issues: write', body)
+        self.assertNotIn('git push', body)  # repo rule: changes via PR only
 
     def test_rss_feed_config_is_valid(self):
         cfg = json.loads((ROOT / 'config' / 'rss-feeds.json').read_text(encoding='utf-8'))
@@ -83,7 +90,7 @@ class WorkflowIdeaTests(unittest.TestCase):
 class StandalonePageTests(unittest.TestCase):
     def test_digest_page_renders_data_json(self):
         page = (ROOT / 'digest.html').read_text(encoding='utf-8')
-        self.assertIn('digest-data.json', page)
+        self.assertIn("'/api/rss'", page)  # served by the worker on demand
         self.assertIn('textContent', page)  # safe DOM, no innerHTML for items
         self.assertNotIn('innerHTML', page.replace('innerHTML =\n', 'OK=').replace('innerHTML =', 'OK='))
 

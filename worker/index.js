@@ -137,6 +137,88 @@ async function handleStats(env) {
   }
 }
 
+/* RSS digest on demand (idea: агрегация RSS). Fetches the feed list from
+   /config/rss-feeds.json on this origin, pulls each feed server-side,
+   caches the merged result for5 minutes. No repo commits involved. */
+function decodeEntities(text) {
+  return String(text)
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(Number(n)); })
+    .replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ');
+}
+
+function pickTag(block, tag) {
+  var m = block.match(new RegExp('<' + tag + '[^>]*>([\\s\\S]*?)</' + tag + '>', 'i'));
+  if (!m) return '';
+  return decodeEntities(m[1].replace(/<[^>]+>/g, '')).trim();
+}
+
+async function handleRss() {
+  const cacheKey = new Request('https://scm-news.ru/api/rss');
+  try {
+    const hit = await caches.default.match(cacheKey);
+    if (hit) return hit;
+  } catch (_) {}
+  let cfg = { feeds: [] };
+  try {
+    const cfgRes = await fetch('https://scm-news.ru/config/rss-feeds.json',
+      { headers: { accept: 'application/json' } });
+    if (cfgRes.ok) cfg = await cfgRes.json();
+  } catch (_) {}
+  const items = [];
+  const ok = [];
+  const bad = [];
+  for (const feed of (cfg.feeds || [])) {
+    try {
+      const res = await fetch(feed.url, {
+        headers: {
+          'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+          accept: 'application/rss+xml,application/xml,text/xml,*/*',
+        },
+      });
+      if (!res.ok) { bad.push(feed.title + ':' + res.status); continue; }
+      const xml = await res.text();
+      const blocks = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || [];
+      let n = 0;
+      for (const block of blocks.slice(0, 25)) {
+        const title = pickTag(block, 'title');
+        let link = pickTag(block, 'link');
+        if (!link) {
+          const hm = block.match(/<link[^>]*href=["']([^"']+)["']/i);
+          if (hm) link = decodeEntities(hm[1]);
+        }
+        if (!title || !link) continue;
+        items.push({
+          t: title.slice(0, 300), l: link,
+          d: pickTag(block, 'pubDate') || pickTag(block, 'date'),
+          s: feed.title || feed.url,
+        });
+        n += 1;
+      }
+      ok.push(feed.title + ':' + n);
+    } catch (_) {
+      bad.push(feed.title + ':error');
+    }
+  }
+  const seen = new Set();
+  const merged = [];
+  for (const rec of items) {
+    if (seen.has(rec.l)) continue;
+    seen.add(rec.l);
+    merged.push(rec);
+    if (merged.length >= 15) break;
+  }
+  const payload = {
+    generated: new Date().toISOString(),
+    feeds_ok: ok, feeds_bad: bad, items: merged,
+  };
+  const response = json(payload, 200, { 'cache-control': 'public, max-age=300' });
+  try { caches.default.put(cacheKey, response.clone()); } catch (_) {}
+  return response;
+}
+
 async function injectBeacon(response) {
   try {
     const type = response.headers.get('content-type') || '';
@@ -171,6 +253,7 @@ export default {
     if (url.pathname === '/api/pv' && request.method === 'POST') return handleCount(request, env);
     if (url.pathname === '/api/pv' && request.method !== 'POST') return json({ ok: false }, 405);
     if (url.pathname === '/api/pv/stats') return handleStats(env);
+    if (url.pathname === '/api/rss') return handleRss();
     const response = await fetch(request);
     return injectBeacon(response);
   },
