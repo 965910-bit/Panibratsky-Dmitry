@@ -563,11 +563,61 @@
     });
   }
 
+  // ---------------- Content-factory ideas (loop П3) ----------------
+  // Derives article ideas from the HH market series (data/hh_history.json):
+  // direction + salary shift → ready-to-write topics. Pure client read of a
+  // public JSON file, no personal data.
+  async function renderIdeas() {
+    var box = document.getElementById('dashIdeas');
+    if (!box) return;
+    box.textContent = '';
+    function idea(title, text) {
+      var card = el('div', 'insight');
+      card.appendChild(el('b', null, title));
+      card.appendChild(document.createTextNode(text));
+      box.appendChild(card);
+    }
+    try {
+      var res = await fetch('data/hh_history.json', { cache: 'no-store' });
+      if (!res.ok) throw new Error('http_' + res.status);
+      var data = await res.json();
+      var names = { warehouse: 'складских', transport: 'транспортных' };
+      var pages = { warehouse: 'Складская аналитика', transport: 'Транспортная аналитика' };
+      Object.keys(names).forEach(function (key) {
+        var s = (data.series || {})[key] || [];
+        if (s.length < 2) return;
+        var first = s[0], last = s[s.length - 1];
+        var diff = last.total_vacancies - first.total_vacancies;
+        var pct = first.total_vacancies ? Math.round((diff / first.total_vacancies) * 100) : 0;
+        var salDiff = last.salary_avg - first.salary_avg;
+        var salPct = first.salary_avg ? Math.round((salDiff / first.salary_avg) * 100) : 0;
+        var dir = diff > 0 ? 'рост' : diff < 0 ? 'спад' : 'стабильность';
+        idea('📰 Рынок труда: ' + dir,
+          'Вакансий «' + (first.queries || [])[0] + '» ' + (diff >= 0 ? '+' : '') + diff
+          + ' (' + (pct >= 0 ? '+' : '') + pct + '%) с ' + first.date_from + ' по ' + last.date_from
+          + ', зарплата ' + (salPct >= 0 ? '+' : '') + salPct + '%. Идея: «Какой специалист нужен '
+          + (key === 'warehouse' ? 'складу' : 'транспорту') + ' сейчас» — раздел «'
+          + pages[key] + '».');
+      });
+      if (lastStats && lastStats.clicks && lastStats.clicks.length) {
+        idea('🎯 Из данных посещений',
+          'Самая кликабельная цель — «' + lastStats.clicks[0].ev + '» ('
+          + fmt(lastStats.clicks[0].clicks) + ' кликов). Идея: разбор «что действительно просят посетители» в блог.');
+      }
+      if (!box.children.length) {
+        box.appendChild(el('p', 'kpi-note', 'Идеи появятся, когда накопится статистика рынка труда.'));
+      }
+    } catch (e) {
+      box.appendChild(el('p', 'kpi-note', 'Идеи временно недоступны: не удалось прочитать data/hh_history.json.'));
+    }
+  }
+
   function init() {
     renderStatus();
     loadStats(false);
     renderRss();
     renderCloud();
+    renderIdeas();
     startLive();
     var refresh = document.getElementById('dashRefresh');
     if (refresh) refresh.addEventListener('click', function () {

@@ -39,6 +39,17 @@
     <div id="count"></div>
     <nav class="chips" id="chips" aria-label="Теги"></nav>
     <div class="empty" id="empty">Ничего не найдено. Попробуйте другое слово или откройте <a href="wiki.html" style="color:#ff4d4d">указатель базы знаний</a>.</div>
+    <section class="tag-subscribe" aria-labelledby="tag-subscribe-heading" style="margin-top:28px;padding:18px 20px;border:1px solid rgba(127,127,127,.3);border-radius:12px;background:rgba(127,127,127,.06)">
+      <h2 id="tag-subscribe-heading" style="margin:0 0 6px;font-size:1.05em">🔔 Подписка на обновления по темам</h2>
+      <p style="margin:0 0 12px;font-size:.9em;opacity:.8">Новые материалы по выбранным темам — прямо на почту. Тема из вашего поиска подставится автоматически.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="tagSubEmail" type="email" required placeholder="Ваш email" aria-label="Email для подписки"
+               style="flex:1;min-width:220px;padding:10px 12px;border:1px solid rgba(127,127,127,.4);border-radius:8px;font:inherit;background:transparent;color:inherit">
+        <button id="tagSubBtn" type="button"
+                style="padding:10px 18px;border:0;border-radius:8px;background:#1e40af;color:#fff;font:inherit;font-weight:700;cursor:pointer">Подписаться</button>
+      </div>
+      <div id="tagSubStatus" role="status" aria-live="polite" style="margin-top:10px;font-size:.88em;min-height:1.2em"></div>
+    </section>
     <footer>Смотрите также: <a href="scm-topic-catalog.html">каталог 80 тем</a> ·
       <a href="scm-encyclopedia.html">энциклопедия</a> ·
       <a href="scm-practical-guides.html">практические руководства</a> ·
@@ -97,8 +108,40 @@
       count.textContent = 'Тегов: ' + shown + ' из ' + TAGS.length;
       empty.style.display = shown ? 'none' : 'block';
     }
-    q.addEventListener('input', function () { render(q.value); });
+    q.addEventListener('input', function () { render(q.value); if (window.SCMTagSubscribe) window.SCMTagSubscribe.setTopic(q.value || 'все темы'); });
     render('');
+  </script>
+  <script src="js/scm-supabase-config.js?v=20261220"></script>
+  <script src="js/tag-subscribe.js?v=20261220"></script>
+  <script>
+    (function () {
+      var email = document.getElementById('tagSubEmail');
+      var btn = document.getElementById('tagSubBtn');
+      var status = document.getElementById('tagSubStatus');
+      if (!email || !btn || !status) return;
+      btn.addEventListener('click', function () {
+        var v = (email.value || '').trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
+          status.style.color = '#b91c1c';
+          status.textContent = 'Проверьте адрес email.';
+          return;
+        }
+        var topic = window.SCMTagSubscribe ? window.SCMTagSubscribe.topic : 'все темы';
+        btn.disabled = true;
+        btn.textContent = 'Отправляем…';
+        window.SCMTagSubscribe.subscribe(v, topic).then(function () {
+          status.style.color = '#16a34a';
+          status.textContent = '✅ Вы подписаны на тему «' + topic + '». Письма — только по новым материалам.';
+          email.value = '';
+        }).catch(function () {
+          status.style.color = '#b91c1c';
+          status.textContent = 'Не подписалось (сеть или правила доступа). Попробуйте позже или напишите через страницу контактов.';
+        }).finally(function () {
+          btn.disabled = false;
+          btn.textContent = 'Подписаться';
+        });
+      });
+    })();
   </script>
 </body>
 </html>

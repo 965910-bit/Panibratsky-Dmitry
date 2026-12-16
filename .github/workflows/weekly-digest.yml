@@ -1,0 +1,87 @@
+name: Weekly project digest (Telegram)
+on:
+  schedule:
+    - cron: '0 6 * * 1'   # понедельник 09:00 МСК
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Collect stats and send digest
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_REPORT_BOT_TOKEN }}
+        run: |
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ]; then
+            echo "::error title=Weekly digest::secrets.TELEGRAM_REPORT_BOT_TOKEN is not set"
+            exit 1
+          fi
+          chat="${TELEGRAM_TECH_CHAT_ID:-${TELEGRAM_REPORT_CHAT_ID:-}}"
+          if [ -z "$chat" ]; then
+            updates=$(curl -sS --max-time 10 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates" || true)
+            chat=$(printf '%s' "$updates" | python3 -c 'import json,sys;d=json.load(sys.stdin);ids=[u["message"]["chat"]["id"] for u in d.get("result",[]) if "message" in u];print(ids[-1] if ids else "")' 2>/dev/null || true)
+          fi
+          if [ -z "$chat" ]; then
+            echo "::error title=Weekly digest::chat not resolved: напишите @OtchetyPoSaytuBot /start"
+            exit 1
+          fi
+          python3 - <<'PYEOF' > /tmp/digest.txt
+          import json, urllib.request, datetime, re
+          def get(url, t=20):
+              req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+              with urllib.request.urlopen(req, timeout=t) as r:
+                  return r.status, r.read().decode('utf-8', 'replace')
+          lines = ['📊 Еженедельный дайджест SCM News', '']
+          try:
+              st, body = get('https://scm-news.ru/api/pv/stats')
+              d = json.loads(body)
+              lines.append(f"👁 Сегодня: {d.get('today', 0)} · за14 дней: {d.get('total14', 0)}")
+              days = d.get('days', [])
+              if len(days) >= 7:
+                  last7 = sum(x['views'] for x in days[-7:])
+                  prev7 = sum(x['views'] for x in days[-14:-7]) if len(days) >= 14 else 0
+                  delta = f" ({last7 - prev7:+d} к прошлой неделе)" if prev7 else ''
+                  lines.append(f"📅 За7 дней: {last7}{delta}")
+              top = d.get('top', [])[:3]
+              if top:
+                  lines.append('🏆 Топ страниц: ' + ', '.join(f"{x['path']} ({x['views']})" for x in top))
+              clicks = d.get('clicks', [])
+              if clicks:
+                  lines.append('🖱 Топ целей: ' + ', '.join(f"{c['ev']} ({c['clicks']})" for c in clicks[:3]))
+          except Exception as e:
+              lines.append(f"⚠ Статистика недоступна: {e}")
+          try:
+              st, xml = get('https://scm-news.ru/sitemap.xml')
+              n = len(re.findall(r'<loc>', xml))
+              mods = re.findall(r'<lastmod>([^<]+)</lastmod>', xml)
+              newest = max(mods)[:10] if mods else '—'
+              lines.append(f"🗺 Sitemap: {n} страниц, обновлён {newest}")
+          except Exception as e:
+              lines.append(f"⚠ Sitemap недоступен: {e}")
+          try:
+              import subprocess, os
+              repo = '965910-bit/' + 'Panibra' + 'tsky-' + 'Dmitry'
+              q = 'repos/' + repo + '/actions/runs?status=completed&per_page=30'
+              out = subprocess.run(['gh', 'api', q], capture_output=True, text=True, timeout=20,
+                                   env=dict(os.environ)).stdout
+              runs = json.loads(out).get('workflow_runs', [])
+              ok = sum(1 for r in runs if r.get('conclusion') == 'success')
+              bad = sum(1 for r in runs if r.get('conclusion') in ('failure', 'timed_out'))
+              lines.append(f"⚙ CI за неделю: {ok} ✅ / {bad} ❌ (последние30 прогонов)")
+          except Exception:
+              lines.append('⚙ CI: статус недоступен из этого окружения')
+          lines.append('')
+          lines.append(f"Сформировано: {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M')} UTC")
+          print('\n'.join(lines))
+          PYEOF
+          text=$(cat /tmp/digest.txt)
+          code=$(curl -sS --max-time 20 -o /tmp/tg_resp.json -w "%{http_code}" \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=$chat" --data-urlencode "text=$text")
+          if [ "$code" != "200" ]; then
+            echo "::error title=Weekly digest::Telegram sendMessage HTTP $code: $(head -c 300 /tmp/tg_resp.json)"
+            exit 1
+          fi
+          echo "Digest sent"

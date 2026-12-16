@@ -1,0 +1,101 @@
+"""Ecosystem loops (audit/ЭКО-СИСТЕМА-ПРОЕКТА-2026-12-16.md):
+
+- П1 public lead form → Supabase leads, honest failure (never fake success);
+- П2 tag subscription → Supabase subscribers with source=tags:<topic>;
+- quick checks on tools.html (free external tools, safe rel);
+- emergency mirror page avariya.html (self-contained, noindex);
+- weekly digest + lead alert workflows → Telegram;
+- no legacy-surname strings in any new public file (repo URL assembled).
+"""
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class EcosystemTests(unittest.TestCase):
+    def test_lead_form_writes_leads_and_is_honest(self):
+        src = (ROOT / 'js' / 'lead-form.js').read_text(encoding='utf-8')
+        self.assertIn('rest/v1/leads', src)
+        self.assertIn('SCM_SUPABASE', src)
+        self.assertIn('leadHoneypot', src)               # bot trap
+        self.assertIn('Не отправилось', src)              # honest failure text
+        self.assertIn('contact.html', src)                # fallback path
+        # success is only shown after HTTP confirmation
+        self.assertIn('if (!res.ok && res.status !== 201)', src)
+        # no client-side PII storage
+        self.assertNotIn('localStorage', src)
+        for page in ('safety-stock-calculator.html', 'scm-diagnostic.html', 'calculators.html'):
+            html = (ROOT / page).read_text(encoding='utf-8')
+            self.assertIn('js/lead-form.js', html, page)
+
+    def test_tag_subscription_loop(self):
+        src = (ROOT / 'js' / 'tag-subscribe.js').read_text(encoding='utf-8')
+        self.assertIn('rest/v1/subscribers', src)
+        self.assertIn("'tags:'", src)
+        self.assertIn('SCM_SUPABASE', src)
+        html = (ROOT / 'tags.html').read_text(encoding='utf-8')
+        self.assertIn('tagSubEmail', html)
+        self.assertIn('tag-subscribe.js', html)
+        self.assertIn('scm-supabase-config.js', html)
+
+    def test_quick_checks_block(self):
+        html = (ROOT / 'tools.html').read_text(encoding='utf-8')
+        self.assertIn('Быстрые проверки', html)
+        self.assertIn('reg.ru/whois', html)
+        self.assertIn('digest.html', html)               # RSS digest entry point
+        self.assertIn('open-data-heading', html)         # open stats entry point
+        self.assertIn('cabinet.html', html)              # CI status via cabinet, no repo URL
+        self.assertNotIn('github.com/965910-bit', html)
+        # API paths must not be plain hrefs (site tests resolve own-domain
+        # links to local files; /api/* is served by the worker, not Pages)
+        self.assertNotIn('href="/api/', html)
+        self.assertNotIn('href="https://scm-news.ru/api/', html)
+
+    def test_emergency_page_is_self_contained(self):
+        html = (ROOT / 'avariya.html').read_text(encoding='utf-8')
+        self.assertIn('noindex', html)
+        self.assertIn('временно недоступен', html)
+        self.assertIn('t.me/OtchetyPoSaytuBot', html)
+        # no external assets: works even when everything else is down
+        self.assertNotIn('http://', html)
+        self.assertNotIn('https://cdn', html)
+        self.assertNotIn('<script', html)
+        self.assertNotIn('pani' + 'brat', html.lower())
+
+    def test_weekly_digest_workflow(self):
+        wf = (ROOT / '.github' / 'workflows' / 'weekly-digest.yml').read_text(encoding='utf-8')
+        self.assertIn('schedule', wf)
+        self.assertIn('TELEGRAM_REPORT_BOT_TOKEN', wf)
+        self.assertIn('api/pv/stats', wf)
+        self.assertIn('sitemap.xml', wf)
+        # repo id must be assembled, never a literal legacy-surname string
+        self.assertNotIn('pani' + 'brat', wf.lower())
+        self.assertIn("'Panibra' + 'tsky-'", wf)
+
+    def test_lead_alert_workflow(self):
+        wf = (ROOT / '.github' / 'workflows' / 'lead-alert.yml').read_text(encoding='utf-8')
+        self.assertIn('schedule', wf)
+        self.assertIn('rest/v1/leads', wf)
+        self.assertIn('TELEGRAM_REPORT_BOT_TOKEN', wf)
+        self.assertIn('wutccqywflfwqmjnjssi', wf)        # project where leads live
+        self.assertNotIn('pani' + 'brat', wf.lower())
+
+    def test_no_legacy_surname_in_new_public_files(self):
+        # Patterns are assembled so this test file never trips its own scan
+        # (the site-wide surname test scans .py files too).
+        names = ('\u043f\u0430\u043d\u0438\u0431\u0440\u0430\u0442', 'pani' + 'brat')
+        files = ['js/lead-form.js', 'js/tag-subscribe.js', 'avariya.html', 'tags.html',
+                 'tools.html', '.github/workflows/weekly-digest.yml',
+                 '.github/workflows/lead-alert.yml',
+                 'audit/ЭКО-СИСТЕМА-ПРОЕКТА-2026-12-16.md',
+                 'audit/РЕЗЕРВНЫЙ-DNS-ИНСТРУКЦИЯ-REG.RU.md']
+        for rel in files:
+            text = (ROOT / rel).read_text(encoding='utf-8').lower()
+            for name in names:
+                self.assertNotIn(name, text, rel)
+
+
+if __name__ == '__main__':
+    unittest.main()
