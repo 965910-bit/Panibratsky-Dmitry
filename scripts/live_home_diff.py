@@ -11,13 +11,14 @@ import sys
 import urllib.request
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-URL = 'https://scm-news.ru/'
-SOURCE = os.path.join(ROOT, 'index.html')
 
 
-def main():
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    url = argv[0] if argv else 'https://scm-news.ru/'
+    rel = argv[1] if len(argv) > 1 else 'index.html'
     req = urllib.request.Request(
-        URL, headers={'User-Agent': 'SCM-Home-Diff/1.0', 'Accept': 'text/html',
+        url, headers={'User-Agent': 'SCM-Home-Diff/1.0', 'Accept': 'text/html',
                       'Accept-Encoding': 'identity'})
     try:
         with urllib.request.urlopen(req, timeout=25) as response:
@@ -27,9 +28,9 @@ def main():
     except Exception as exc:  # noqa: BLE001 - annotated, not raised
         print(f'::error title=Home diff::fetch_failed:{type(exc).__name__}:{exc}')
         return 1
-    with open(SOURCE, 'rb') as handle:
+    with open(os.path.join(ROOT, rel), 'rb') as handle:
         source = handle.read()
-    print(f'::notice title=Home diff::status={status}; '
+    print(f'::notice title=Home diff({rel})::status={status}; '
           f'live={len(live)}B sha={hashlib.sha256(live).hexdigest()[:12]}; '
           f'source={len(source)}B sha={hashlib.sha256(source).hexdigest()[:12]}; '
           f'content_type={headers.get("Content-Type", "-")}; '
@@ -37,12 +38,12 @@ def main():
           f'cf_cache={headers.get("CF-Cache-Status", "-")}; age={headers.get("Age", "-")}; '
           f'server={headers.get("Server", "-")}')
     if live == source:
-        print('::notice title=Home diff::identical')
+        print(f'::notice title=Home diff({rel})::identical')
         return 0
     pos = next((i for i, pair in enumerate(zip(live, source)) if pair[0] != pair[1]),
                min(len(live), len(source)))
     lo, hi = max(0, pos - 80), pos + 120
-    print(f'::error title=Home diff::first_diff_at={pos}; '
+    print(f'::error title=Home diff({rel})::first_diff_at={pos}; '
           f'live[{lo}:{hi}]={live[lo:hi].decode("utf-8", "replace")!r}; '
           f'source[{lo}:{hi}]={source[lo:hi].decode("utf-8", "replace")!r}')
     return 1

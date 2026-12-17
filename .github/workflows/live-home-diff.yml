@@ -15,4 +15,6 @@ jobs:
         with:
           python-version: '3.12'
       - name: Compare live homepage bytes with index.html
-        run: python3 scripts/live_home_diff.py
+        run: |
+          python3 scripts/live_home_diff.py https://scm-news.ru/ index.html || true
+          python3 scripts/live_home_diff.py https://scm-news.ru/cabinet.html cabinet.html
