@@ -103,14 +103,23 @@ def main(argv=None, env=None):
 def _rum_sites(token, account, zone, sites, changed):
     for site in sites:
             if not isinstance(site, dict):
+                print(f'::notice title=CF cleanup::rum_skip=not_dict '
+                      f'({type(site).__name__})')
                 continue
             ruleset = site.get('ruleset') or {}
-            host = site.get('host') or ruleset.get('zone_name') or ''
-            zone_tag = site.get('zone_tag') or ruleset.get('zone_tag') or ''
+            host = site.get('host') or (ruleset.get('zone_name')
+                                        if isinstance(ruleset, dict) else '') or ''
+            zone_tag = site.get('zone_tag') or (ruleset.get('zone_tag')
+                                                if isinstance(ruleset, dict) else '') or ''
+            site_id = site.get('id') or site.get('site_tag')
+            print(f'::notice title=CF cleanup::rum_shape keys='
+                  f'{sorted(site.keys())} host={host!r} zone_tag={zone_tag!r} '
+                  f'site_id={site_id!r} zone={zone!r}')
             if host and host != 'scm-news.ru' and zone_tag != zone:
+                print(f'::notice title=CF cleanup::rum_skip=host_zone_mismatch')
                 continue
-            site_id = site.get('id')
             if not site_id:
+                print(f'::notice title=CF cleanup::rum_skip=no_id')
                 continue
             auto = site.get('auto_install')
             enabled = site.get('enabled')
