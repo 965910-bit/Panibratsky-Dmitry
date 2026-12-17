@@ -122,7 +122,8 @@ class EcosystemTests(unittest.TestCase):
         # render-blocking Google Fonts made the cabinet hang "every other time"
         # on RU networks; chart.umd blocked parsing from <head>.
         page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
-        self.assertIn('media="print" onload', page)
+        # render-blocking Google Fonts were removed entirely (third-party hang)
+        self.assertNotIn('fonts.googleapis', page)
         head = page.split('</head>')[0]
         self.assertNotIn('chart.umd', head)
         self.assertIn('<script src="js/vendor/chart.umd-4.6.1.js"></script>\n<script src="js/cabinet-dashboard.js', page)
@@ -157,6 +158,17 @@ class EcosystemTests(unittest.TestCase):
         self.assertIn('ensure_route_removed', prov)
         wf = (ROOT / '.github' / 'workflows' / 'worker-route-off.yml').read_text(encoding='utf-8')
         self.assertIn('worker-route-off' if False else '--detach-route', wf)
+        self.assertIn('CLOUDFLARE_API_KEY', wf)
+
+    def test_zone_cleanup_and_no_third_party_fonts(self):
+        page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
+        self.assertNotIn('fonts.googleapis', page)
+        self.assertNotIn('fonts.gstatic', page)
+        cleanup = (ROOT / 'scripts' / 'cf_zone_cleanup.py').read_text(encoding='utf-8')
+        self.assertIn('rocket_loader', cleanup)
+        self.assertIn('email_obfuscation', cleanup)
+        wf = (ROOT / '.github' / 'workflows' / 'cf-zone-cleanup.yml').read_text(encoding='utf-8')
+        self.assertIn('cf_zone_cleanup.py', wf)
         self.assertIn('CLOUDFLARE_API_KEY', wf)
 
     def test_no_legacy_surname_in_new_public_files(self):
