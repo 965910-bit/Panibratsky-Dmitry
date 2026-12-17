@@ -67,6 +67,32 @@ def main(argv=None, env=None):
             return 1
         changed.append(f'{name}:{value}->{target}')
         print(f'::notice title=CF cleanup::{name}={value}->{target}')
+    # Cloudflare Web Analytics auto-tag injects beacon.min.js into every HTML
+    # page (the +367-byte divergence from source). Find the site info and
+    # disable automatic tagging; annotate whatever the API answers.
+    account = account
+    try:
+        info = pv.api(token, f'/accounts/{account}/rum/site_info?domain=scm-news.ru')
+    except pv.PvError as exc:
+        print(f'::notice title=CF cleanup::rum_probe=unavailable ({str(exc)[:80]})')
+        info = None
+    if isinstance(info, dict):
+        rows = info.get('result') or info.get('result_list') or info
+        print(f'::notice title=CF cleanup::rum_site_info={str(rows)[:300]}')
+        sites = rows if isinstance(rows, list) else [rows]
+        for site in sites:
+            if not isinstance(site, dict):
+                continue
+            site_id = site.get('id') or site.get('site_id')
+            auto = site.get('auto_tag', site.get('autoTag'))
+            if site_id and auto:
+                try:
+                    pv.api(token, f'/accounts/{account}/rum/site_info/{site_id}',
+                           'PATCH', {'auto_tag': False})
+                    changed.append(f'rum_auto_tag:{auto}->False')
+                    print(f'::notice title=CF cleanup::rum_auto_tag={auto}->False')
+                except pv.PvError as exc:
+                    print(f'::error title=CF cleanup::rum_patch_failed:{str(exc)[:140]}')
     print(f'::notice title=CF cleanup::zone={zone}; changed={len(changed)}; '
           f'{";".join(changed) if changed else "nothing_to_change"}')
     return 0
