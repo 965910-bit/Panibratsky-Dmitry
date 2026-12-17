@@ -73,8 +73,6 @@ def main(argv=None, env=None):
     print('::notice title=CF cleanup::rum_section=start')
     try:
         listing = pv.api(token, f'/accounts/{account}/rum/site_info/list')
-        print(f'::notice title=CF cleanup::rum_list=ok; '
-              f'sites={len((listing or {}).get("result") or [])}')
     except pv.PvError as exc:
         print(f'::notice title=CF cleanup::rum_list=unavailable ({str(exc)[:80]})')
         listing = None
@@ -84,9 +82,16 @@ def main(argv=None, env=None):
               f'{type(exc).__name__}:{exc}; '
               f'{traceback.format_exc()[-400:]}')
         listing = None
-    sites = (listing or {}).get('result') or []
-    if isinstance(sites, dict):
-        sites = [sites]
+    # pv.api unwraps "result": the list endpoint yields a bare JSON array.
+    if isinstance(listing, list):
+        sites = listing
+    elif isinstance(listing, dict):
+        sites = listing.get('result') or []
+        if isinstance(sites, dict):
+            sites = [sites]
+    else:
+        sites = []
+    print(f'::notice title=CF cleanup::rum_list=ok; sites={len(sites)}')
     try:
         _rum_sites(token, account, zone, sites, changed)
     except Exception as exc:  # noqa: BLE001 - annotated, never fatal
