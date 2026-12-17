@@ -70,43 +70,67 @@ def main(argv=None, env=None):
     # Cloudflare Web Analytics auto-install injects beacon.min.js into every
     # HTML page (+367 bytes = the live/source divergence). Correct endpoints:
     # GET /rum/site_info/list, PUT /rum/site_info/{id} {auto_install:false}.
+    print('::notice title=CF cleanup::rum_section=start')
     try:
         listing = pv.api(token, f'/accounts/{account}/rum/site_info/list')
+        print(f'::notice title=CF cleanup::rum_list=ok; '
+              f'sites={len((listing or {}).get("result") or [])}')
     except pv.PvError as exc:
         print(f'::notice title=CF cleanup::rum_list=unavailable ({str(exc)[:80]})')
+        listing = None
+    except Exception as exc:  # noqa: BLE001 - annotated, never fatal
+        import traceback
+        print(f'::error title=CF cleanup::rum_list_exception:'
+              f'{type(exc).__name__}:{exc}; '
+              f'{traceback.format_exc()[-400:]}')
         listing = None
     sites = (listing or {}).get('result') or []
     if isinstance(sites, dict):
         sites = [sites]
+    try:
+        _rum_sites(token, account, zone, sites, changed)
+    except Exception as exc:  # noqa: BLE001 - annotated, never fatal
+        import traceback
+        print(f'::error title=CF cleanup::rum_loop_exception:'
+              f'{type(exc).__name__}:{exc}; '
+              f'{traceback.format_exc()[-400:]}')
+
+
+def _rum_sites(token, account, zone, sites, changed):
     for site in sites:
-        if not isinstance(site, dict):
-            continue
-        ruleset = site.get('ruleset') or {}
-        host = site.get('host') or ruleset.get('zone_name') or ''
-        zone_tag = site.get('zone_tag') or ruleset.get('zone_tag') or ''
-        if host and host != 'scm-news.ru' and zone_tag != zone:
-            continue
-        site_id = site.get('id')
-        if not site_id:
-            continue
-        auto = site.get('auto_install')
-        enabled = site.get('enabled')
-        print(f'::notice title=CF cleanup::rum_site id={site_id[:12]}... '
-              f'host={host or "-"} auto_install={auto} enabled={enabled}')
-        if auto is False and enabled is False:
-            print('::notice title=CF cleanup::rum=already_disabled')
-            continue
-        body = {'auto_install': False, 'enabled': False,
-                'host': host or 'scm-news.ru'}
-        if zone_tag:
-            body['zone_tag'] = zone_tag
-        try:
-            pv.api(token, f'/accounts/{account}/rum/site_info/{site_id}',
-                   'PUT', body)
-            changed.append(f'rum_auto_install:{auto}->False')
-            print(f'::notice title=CF cleanup::rum_auto_install={auto}->False')
-        except pv.PvError as exc:
-            print(f'::error title=CF cleanup::rum_put_failed:{str(exc)[:140]}')
+            if not isinstance(site, dict):
+                continue
+            ruleset = site.get('ruleset') or {}
+            host = site.get('host') or ruleset.get('zone_name') or ''
+            zone_tag = site.get('zone_tag') or ruleset.get('zone_tag') or ''
+            if host and host != 'scm-news.ru' and zone_tag != zone:
+                continue
+            site_id = site.get('id')
+            if not site_id:
+                continue
+            auto = site.get('auto_install')
+            enabled = site.get('enabled')
+            print(f'::notice title=CF cleanup::rum_site id={site_id[:12]}... '
+                  f'host={host or "-"} auto_install={auto} enabled={enabled}')
+            if auto is False and enabled is False:
+                print('::notice title=CF cleanup::rum=already_disabled')
+                continue
+            body = {'auto_install': False, 'enabled': False,
+                    'host': host or 'scm-news.ru'}
+            if zone_tag:
+                body['zone_tag'] = zone_tag
+            try:
+                pv.api(token, f'/accounts/{account}/rum/site_info/{site_id}',
+                       'PUT', body)
+                changed.append(f'rum_auto_install:{auto}->False')
+                print(f'::notice title=CF cleanup::rum_auto_install={auto}->False')
+            except pv.PvError as exc:
+                print(f'::error title=CF cleanup::rum_put_failed:{str(exc)[:140]}')
+            except Exception as exc:  # noqa: BLE001 - annotated, never fatal
+                import traceback
+                print(f'::error title=CF cleanup::rum_put_exception:'
+                      f'{type(exc).__name__}:{exc}; '
+                      f'{traceback.format_exc()[-400:]}')
     print(f'::notice title=CF cleanup::zone={zone}; changed={len(changed)}; '
           f'{";".join(changed) if changed else "nothing_to_change"}')
     return 0
