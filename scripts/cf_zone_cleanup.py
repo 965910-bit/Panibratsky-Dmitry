@@ -50,15 +50,14 @@ def main(argv=None, env=None):
         try:
             current = pv.api(token, path)
         except pv.PvError as exc:
-            print(f'::notice title=CF cleanup::{name}=unavailable ({str(exc)[:60]})')
+            changed.append(f'{name}=unavailable')
             continue
         value = current.get('value') if isinstance(current, dict) else None
         editable = current.get('editable', True) if isinstance(current, dict) else True
         if value == target:
-            print(f'::notice title=CF cleanup::{name}={target} (already)')
-            continue
+            continue  # already correct: stay silent, GitHub caps annotations
         if not editable:
-            print(f'::notice title=CF cleanup::{name}={value} (not_editable)')
+            changed.append(f'{name}=not_editable')
             continue
         try:
             pv.api(token, path, 'PATCH', {'value': target})
