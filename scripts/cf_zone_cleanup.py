@@ -20,6 +20,9 @@ HTML_TOUCHERS = (
     ('mirage', 'off'),
     ('polish', 'off'),
     ('amp', 'off'),
+    ('auto_minify', 'off'),
+    ('unicode_conversion', 'off'),
+    ('minification', 'off'),
 )
 
 
