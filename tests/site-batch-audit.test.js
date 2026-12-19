@@ -70,13 +70,14 @@ test('keyword chart handles redraw, selection and empty data with one handler',(
   handler();assert.equal(count,2);assert.equal(destroyed,1);assert.equal(select.onchange,handler);
   keywords=[];ctx.updateKeywordChart();assert.equal(destroyed,2);
 });
-test('promotion keeps a real locally vendored chart while the PWA cabinet loads none',()=>{
-  const promo=fs.readFileSync('promotion.html','utf8');
-  assert.match(promo,/src="js\/vendor\/chart\.umd-4\.6\.1\.js"/);
-  assert.doesNotMatch(promo,/chart\.js@4\.4\.0/);
-  const cabinet=fs.readFileSync('cabinet.html','utf8');
-  assert.doesNotMatch(cabinet,/chart\.umd/);
-  assert.doesNotMatch(cabinet,/cdn\.jsdelivr|unpkg|cdnjs/);
+test('cabinet can replace a real locally vendored chart on the same canvas',()=>{
+  const page=fs.readFileSync('cabinet.html','utf8');
+  const canvas={width:400,height:200,style:{},getAttribute:()=>null,setAttribute(){},removeAttribute(){},addEventListener(){},removeEventListener(){}};
+  const context=new Proxy({canvas,length:undefined,measureText:t=>({width:String(t).length*8}),setLineDash(){},getLineDash:()=>[]},{get:(o,k)=>k in o?o[k]:()=>{},set:(o,k,v)=>(o[k]=v,true)});canvas.getContext=()=>context;
+  const ctx={Chart,document:{getElementById:()=>canvas}};vm.createContext(ctx);vm.runInContext(extract(page,'drawMarketChart'),ctx);
+  const config={type:'bar',data:{labels:['a'],datasets:[{data:[1]}]},options:{responsive:false,animation:false}};
+  const first=ctx.drawMarketChart('x',config);const second=ctx.drawMarketChart('x',config);assert.equal(first.canvas,null);assert.equal(second.canvas,canvas);second.destroy();
+  for(const f of ['cabinet.html','promotion.html']){const text=fs.readFileSync(f,'utf8');assert.match(text,/src="js\/vendor\/chart\.umd-4\.6\.1\.js"/);assert.doesNotMatch(text,/chart\.js@4\.4\.0/);}
 });
 test('noindex pages remain outside sitemap and accessible to robots for noindex discovery',()=>{
   const robots=fs.readFileSync('robots.txt','utf8'),sitemap=fs.readFileSync('sitemap.xml','utf8');
@@ -117,10 +118,9 @@ test('site copy states current geography and relocation conditions without chang
   assert.doesNotMatch(text,/переезду в Санкт-Петербург или ЯНАО/,name);
  }
 });
-test('manual news seed is valid empty array and the cabinet reseeds a corrupt store',()=>{
+test('manual news seed is valid empty array and compatible with the local importer',()=>{
  assert.deepEqual(JSON.parse(fs.readFileSync('data/manual_news.json','utf8')),[]);
- // the PWA cabinet never trusts a malformed localStorage payload: non-array → reseed
- assert.match(fs.readFileSync('cabinet.html','utf8'),/if \(Array\.isArray\(list\)\) return list;/);
+ assert.match(fs.readFileSync('cabinet.html','utf8'),/if \(!Array\.isArray\(imported\)/);
 });
 test('hidden legacy portraits have local responsive variants and lazy loading',()=>{
  for(const name of ['wiki.html','tools.html','calculators.html','projects.html','certificates.html']) {
@@ -136,7 +136,7 @@ test('hidden legacy portraits have local responsive variants and lazy loading',(
 
 test('local cabinet does not promise automatic collection or publishing',()=>{
  const text=fs.readFileSync('cabinet.html','utf8');
- // manual editorial workflow only: no auto-collection, no auto-publishing, no third parties
- assert.doesNotMatch(text,/автоматическ(ая|ое|ий)?\s+(сбор|загрузк|получен|публикац)/i);
- assert.doesNotMatch(text,/script\.google\.com|api\.telegram/i);
+ assert.match(text,/Автоматическая загрузка подписчиков сайта не настроена/);
+ assert.match(text,/Автоматическое получение заявок с сайта не настроено/);
+ assert.match(text,/Автоматическое добавление экспортированного файла в новостную ленту не настроено/);
 });

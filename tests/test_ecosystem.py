@@ -96,7 +96,7 @@ class EcosystemTests(unittest.TestCase):
         self.assertIn('SCM_GA4_REPORT_REFRESH_TOKEN', wf)
         self.assertIn('executive_vitrine.py', wf)
         page = (ROOT / 'cabinet.html').read_text(encoding='utf-8')
-        self.assertIn('cabinet-manifest.json', page)  # PWA cabinet mounts its manifest
+        self.assertIn('id="dashVitrine"', page)
         dash = (ROOT / 'js' / 'cabinet-dashboard.js').read_text(encoding='utf-8')
         self.assertIn('renderVitrine', dash)
         self.assertIn('executive_snapshot.json', dash)
@@ -126,10 +126,11 @@ class EcosystemTests(unittest.TestCase):
         self.assertNotIn('fonts.googleapis', page)
         head = page.split('</head>')[0]
         self.assertNotIn('chart.umd', head)
-        # the PWA cabinet ships no chart engine at all; it mounts manifest + worker
-        self.assertNotIn('chart.umd', page)
+        self.assertIn('<script src="js/vendor/chart.umd-4.6.1.js"></script>\n<script src="js/cabinet-dashboard.js', page)
+        # PWA layer: the full cabinet stays installable on phones
         self.assertIn('cabinet-manifest.json', page)
         self.assertIn('cabinet-sw.js', page)
+        self.assertIn('pwaInstallBtn', page)
         # worker: edge cache + origin retry so a flaky origin cannot flap the site
         worker = (ROOT / 'worker' / 'index.js').read_text(encoding='utf-8')
         self.assertIn('proxyOrigin', worker)
