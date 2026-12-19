@@ -5,11 +5,11 @@ const {chromium}=require('playwright-core');
 const root=path.resolve(__dirname,'..'),chrome=process.env.CHROME_PATH;
 if(!chrome)throw new Error('Set CHROME_PATH');
 
-test('section import validates and confirms replacement without stacking handlers on re-entry',async()=>{
+test('PWA cabinet login, list, editor CRUD and logout work on mobile and desktop',async()=>{
  const server=http.createServer((req,res)=>{
   const p=path.resolve(root,'.'+new URL(req.url,'http://local').pathname);
   if(!p.startsWith(root+path.sep)||!fs.existsSync(p)||!fs.statSync(p).isFile()){res.writeHead(404);return res.end();}
-  res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.json':'application/json'})[path.extname(p)]||'application/octet-stream');fs.createReadStream(p).pipe(res);
+  res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.json':'application/json','.png':'image/png'})[path.extname(p)]||'application/octet-stream');fs.createReadStream(p).pipe(res);
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;let browser;
  try {
@@ -17,27 +17,45 @@ test('section import validates and confirms replacement without stacking handler
   for(const width of [390,1280]) {
    const context=await browser.newContext({viewport:{width,height:844},serviceWorkers:'block'}),page=await context.newPage();
    await page.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
-   await page.goto(base+'/cabinet.html');await page.locator('#loginBtn').click();
-   await page.locator('#logoutBtn').click();await page.locator('#loginBtn').click();
-   await page.evaluate(()=>localStorage.setItem('subscribers','[{"email":"old@example.com"}]'));
-   await page.locator('[data-tab="subscribers"]').click();
-   let dialogs=[];page.on('dialog',d=>{dialogs.push({type:d.type(),message:d.message()});return d.accept();});
-   await page.locator('#importSubscribersFile').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('[null]')});
-   await page.waitForFunction(()=>document.querySelector('#importSubscribersFile').value==='');
-   await page.waitForTimeout(200);assert.equal(await page.evaluate(()=>localStorage.getItem('subscribers')),'[{"email":"old@example.com"}]');assert.equal(dialogs.length,1);assert.match(dialogs[0].message,/отменён/);
-   dialogs=[];
-   await page.locator('#importSubscribersFile').setInputFiles({name:'good.json',mimeType:'application/json',buffer:Buffer.from('[{"email":"new@example.com"}]')});
-   await page.waitForFunction(()=>localStorage.getItem('subscribers')==='[{"email":"new@example.com"}]');
-   assert.equal(dialogs.filter(x=>x.type==='confirm').length,1);assert.match(dialogs[0].message,/Заменить раздел/);
-   assert.match(await page.locator('#subscribersList').innerText(),/new@example.com/);
-   assert.equal(await page.locator('#importAllBtn').isDisabled(),true);
-   // The external source is simulated: no real personal data or endpoint is queried.
-   await page.route('https://script.google.com/**',r=>r.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify([{email:'remote@example.com'}])}));
-   dialogs=[];await page.locator('#refreshSubscribersBtn').click();
-   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('subscribers'))[0].email==='remote@example.com');
-   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('subscribers'))[0].email),'remote@example.com');
-   assert.equal(dialogs.filter(x=>x.type==='confirm').length,2);
-   assert.match(dialogs[1].message,/Заменить ими весь локальный раздел/);
+   await page.goto(base+'/cabinet.html');
+   // 1. login with the seeded demo account
+   await page.locator('#loginOverlay.active').waitFor();
+   await page.locator('#loginEmail').fill('redactor@scm-news.ru');
+   await page.locator('#loginPass').fill('redactor123');
+   await page.locator('#loginBtn').click();
+   await page.locator('#listView.active').waitFor();
+   const seeded=await page.locator('#artList tr').count();
+   assert.ok(seeded>=5,'seeded articles render: '+seeded);
+   // 2. create a new material through the editor
+   await page.locator('#newArtBtn').click();
+   await page.locator('#editorView.active').waitFor();
+   const title='Тестовый материал '+width;
+   await page.locator('#artTitle').fill(title);
+   await page.locator('#artBody').fill('Достаточно длинный текст материала для проверки сохранения в локальном хранилище кабинета.');
+   await page.locator('#saveArtBtn').click();
+   await page.locator('#listView.active').waitFor();
+   await page.getByText(title,{exact:false}).first().waitFor();
+   // 3. edit it: row action opens the editor prefilled
+   const row=page.locator('#artList tr',{hasText:title});
+   await row.locator('[data-act="edit"]').click();
+   await page.locator('#editorView.active').waitFor();
+   await page.locator('#artTitle').fill(title+' (upd)');
+   await page.locator('#saveArtBtn').click();
+   await page.locator('#listView.active').waitFor();
+   await page.getByText(title+' (upd)',{exact:false}).first().waitFor();
+   // 4. publish toggle (new material starts as a draft)
+   const row2=page.locator('#artList tr',{hasText:title+' (upd)'});
+   await row2.locator('[data-act="toggle"]').click();
+   await page.waitForTimeout(150);
+   // 5. delete with confirmation
+   page.once('dialog',d=>d.accept());
+   const row3=page.locator('#artList tr',{hasText:title+' (upd)'});
+   await row3.locator('[data-act="del"]').click();
+   await page.waitForTimeout(250);
+   assert.equal(await page.locator('#artList tr',{hasText:title+' (upd)'}).count(),0);
+   // 6. logout returns to the login overlay
+   await page.locator('#logoutBtn').click();
+   await page.locator('#loginOverlay.active').waitFor();
    await context.close();
   }
  } finally {if(browser)await browser.close();await new Promise(r=>server.close(r));}
