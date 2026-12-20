@@ -69,7 +69,18 @@ jobs:
       - name: Verify private report dependencies are present
         run: python -c "import cryptography, openpyxl; assert cryptography.__version__ == '50.0.0'; assert openpyxl.__version__ == '3.1.5'"
       - run: python -c "import bs4, soupsieve; assert soupsieve.__version__ == '4.1.1'" && python scripts/run_ci_test.py python -m unittest discover -s tests -p 'test_news_real_dependencies.py' -v
-      - run: python scripts/generate_sitemap.py --check
+      - name: Run python scripts/generate_sitemap.py --check
+        run: |
+          if ! OUT=$(python scripts/generate_sitemap.py --check 2>&1); then
+            echo "::error title=sitemap-check-failed::${OUT:0:800}"
+            if GEN=$(python scripts/generate_sitemap.py 2>&1); then
+              DIFF=$(git diff --no-color -- sitemap.xml | tr '\n' '~' | head -c 3000)
+              echo "::error title=sitemap-diff::$DIFF"
+            else
+              echo "::error title=sitemap-generate-failed::${GEN:0:800}"
+            fi
+            exit 1
+          fi
       - run: python scripts/search_appearance.py --check
       - name: Verify generated news outputs
         run: python scripts/check_news_outputs.py
