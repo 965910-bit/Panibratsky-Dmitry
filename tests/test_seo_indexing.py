@@ -104,7 +104,7 @@ class SitemapTests(unittest.TestCase):
     def test_canonical_targets_exist(self):
         bad = []
         for f in REPO_ROOT.rglob("*.html"):
-            if ".git" in f.parts:
+            if ".git" in f.parts or "node_modules" in f.parts:
                 continue
             t = f.read_text(encoding="utf-8", errors="replace")
             for url in re.findall(r'rel="canonical" href="([^"]+)"', t):
@@ -115,7 +115,7 @@ class SitemapTests(unittest.TestCase):
     def test_no_duplicate_titles(self):
         titles = []
         for f in REPO_ROOT.rglob("*.html"):
-            if ".git" in f.parts:
+            if ".git" in f.parts or "node_modules" in f.parts:
                 continue
             t = f.read_text(encoding="utf-8", errors="replace")
             head = t[: t.find("</head>") + 7] if "</head>" in t else t[:20000]
