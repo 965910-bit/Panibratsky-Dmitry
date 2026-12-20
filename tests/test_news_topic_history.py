@@ -43,7 +43,9 @@ class HistoryTests(unittest.TestCase):
         spec2.loader.exec_module(d)
         h = {'2026-12-13': {'new': 6, 'topics': {'Склады': 6}, 'sources': {}},
              '2026-12-05': {'new': 1, 'topics': {'Склады': 1}, 'sources': {}}}
-        text = d.build_digest([], [item('x')], h)
+        # Фиксированный today: окно weekly_trends — последние 7 дней, поэтому
+        # даты истории (13/05.12) должны попадать в него независимо от календаря.
+        text = d.build_digest([], [item('x')], h, today=date(2026, 12, 14))
         self.assertIn('Темы недели', text)
 
 

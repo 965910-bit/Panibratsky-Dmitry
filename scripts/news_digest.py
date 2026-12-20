@@ -91,7 +91,7 @@ def score_item(item, today):
     return score
 
 
-def build_digest(prev, new, history=None):
+def build_digest(prev, new, history=None, today=None):
     prev_links = {x['link'] for x in prev}
     fresh = [x for x in new if x['link'] not in prev_links]
     removed = len(prev_links - {x['link'] for x in new})
@@ -129,7 +129,7 @@ def build_digest(prev, new, history=None):
         lines.append('Новых записей в этом сборе нет: источники не дали ничего сверх уже опубликованного.')
 
     if history:
-        trends = weekly_trends(history)
+        trends = weekly_trends(history, today=today)
         if trends:
             lines.append('')
             lines.append('Темы недели (эта неделя против прошлой):')
