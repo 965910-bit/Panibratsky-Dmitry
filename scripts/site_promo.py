@@ -14,9 +14,10 @@ each run submits exactly once with a never-repeated source_url; duplicates
 are blocked by the queue itself. State in data/sent_promo.json marks pages
 already queued so they are not offered twice.
 
-Sending requires the REVIEW_INTAKE_SECRET GitHub secret (the Worker's
-INTAKE_SECRET). Without it the run previews the post and exits 0 so CI stays
-green until the owner adds the secret.
+Sending requires the intake secret of the production telegram-review Worker,
+exposed to the job as REVIEW_INTAKE_SECRET (the SCM_INTAKE_SECRET value of the
+telegram-review environment, already used by telegram_review_production.yml).
+Without it the run previews the post and exits 0 so CI stays green.
 
 Every outbound link carries utm_source=telegram so GA reports the channel as
 the traffic source.
@@ -37,9 +38,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE_FILE = ROOT / 'data' / 'sent_promo.json'
-# Address of the deployed telegram-review Worker (already recorded in
-# audit/ПРОВЕРКА-ГОТОВНОСТИ-TELEGRAM-2026-11.md); override with REVIEW_INTAKE_URL.
-DEFAULT_INTAKE_URL = 'https://scm-telegram-review-staging.965910.workers.dev/intake'
+# Production telegram-review Worker — the same address and secret that the
+# hourly telegram_review_production.yml already uses successfully; override
+# the address with the optional REVIEW_INTAKE_URL secret if it ever moves.
+DEFAULT_INTAKE_URL = 'https://scm-telegram-review.965910.workers.dev/intake'
 MAX_POST_PAGES = 5
 MAX_DIGEST_ITEMS = 10
 MAX_TEXT = 3000
@@ -234,7 +236,14 @@ def report(status: str, detail: str) -> int:
 
 
 def cmd_update(base: str, send: bool, campaign: str) -> int:
-    pages = changed_pages(base)
+    return _promote_pages(changed_pages(base), send, campaign)
+
+
+def cmd_update_log(days: int, send: bool, campaign: str) -> int:
+    return _promote_pages(pages_last_days(days), send, campaign)
+
+
+def _promote_pages(pages: list[Path], send: bool, campaign: str) -> int:
     if not pages:
         emit('Изменённых индексируемых страниц нет — черновик не требуется')
         return 0
@@ -299,11 +308,12 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.mode == 'update':
-        base = args.base
-        if not re.fullmatch(r'[0-9a-f]{7,40}', base or '') or set(base) <= {'0'}:
-            base = 'HEAD~1'
         campaign = args.campaign or 'site-update-' + dt.date.today().isoformat()
-        return cmd_update(base, args.send, campaign)
+        # Push events give the exact base; schedule/dispatch events retry the
+        # last days of changes so a draft blocked by a busy queue is not lost.
+        if re.fullmatch(r'[0-9a-f]{7,40}', args.base or '') and any(c != '0' for c in args.base):
+            return cmd_update(args.base, args.send, campaign)
+        return cmd_update_log(7, args.send, campaign)
 
     today = dt.date.today()
     iso = today.isocalendar()
