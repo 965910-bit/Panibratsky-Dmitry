@@ -103,6 +103,18 @@ class SitePromoTests(unittest.TestCase):
         self.assertEqual(site_promo.report('retry', 'ok'), 0)
         self.assertEqual(site_promo.report('error', 'HTTP 403'), 1)
 
+    def test_map_intake_response_covers_worker_contract(self):
+        self.assertEqual(site_promo.map_intake_response(201, 'Draft queued')[0], 'queued')
+        self.assertEqual(site_promo.map_intake_response(409, 'x')[0], 'conflict')
+        self.assertEqual(site_promo.map_intake_response(503, 'x')[0], 'uncertain')
+        status, detail = site_promo.map_intake_response(403, '{"error":"Forbidden"}')
+        self.assertEqual(status, 'error')
+        self.assertIn('Forbidden', detail)
+        status, detail = site_promo.map_intake_response(0, 'fetch failed')
+        self.assertEqual(status, 'retry')
+        self.assertIn('fetch failed', detail)
+        self.assertEqual(site_promo.map_intake_response(418, 'teapot')[0], 'retry')
+
 
 if __name__ == '__main__':
     unittest.main()
