@@ -29,11 +29,10 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -176,40 +175,54 @@ def save_state(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True), encoding='utf-8')
 
 
-def submit_intake(text: str, source_url: str) -> tuple[str, str]:
-    """Queue one draft on the review Worker. Returns (status, detail).
-
-    status: queued (201), skip (no secret), conflict (409), uncertain (503),
-    error (400/403), retry (network/other HTTP).
-    """
-    secret = os.environ.get('REVIEW_INTAKE_SECRET', '')
-    if not secret:
-        return 'skip', 'REVIEW_INTAKE_SECRET не задан — показан только превью'
-    endpoint = os.environ.get('REVIEW_INTAKE_URL') or DEFAULT_INTAKE_URL
-    payload = json.dumps({'text': clamp_text(text, source_url), 'source_url': source_url}).encode('utf-8')
-    request = urllib.request.Request(
-        endpoint,
-        data=payload,
-        headers={'content-type': 'application/json', 'authorization': f'Bearer {secret}'},
-        method='POST',
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            code = response.getcode()
-    except urllib.error.HTTPError as error:
-        code = error.code
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
-        return 'retry', f'network: {error}'
+def map_intake_response(code: int, body: str) -> tuple[str, str]:
+    """Map an /intake HTTP status to (status, detail) for report()."""
     if code == 201:
         return 'queued', 'Draft queued'
     if code == 409:
         return 'conflict', 'source_url уже есть или активен другой черновик — /status в боте'
     if code == 503:
         return 'uncertain', 'доставка черновика неопределена — повтор вслепую запрещён, проверьте чат и /status'
-    host = urllib.parse.urlparse(endpoint).netloc
     if code in (400, 403):
-        return 'error', f'HTTP {code} от {host}: неверный секрет или адрес Worker'
-    return 'retry', f'HTTP {code} от {host}'
+        return 'error', f'HTTP {code}: {body[:160]}'
+    if code == 0:
+        return 'retry', body[:160]
+    return 'retry', f'HTTP {code}: {body[:120]}'
+
+
+def submit_intake(text: str, source_url: str) -> tuple[str, str]:
+    """Queue one draft on the review Worker. Returns (status, detail).
+
+    status: queued (201), skip (no secret), conflict (409), uncertain (503),
+    error (400/403), retry (network/other HTTP).
+
+    The POST itself is performed by scripts/intake_post.mjs with node fetch —
+    the same transport telegram-review uses successfully from GitHub Actions.
+    """
+    secret = os.environ.get('REVIEW_INTAKE_SECRET', '')
+    if not secret:
+        return 'skip', 'REVIEW_INTAKE_SECRET не задан — показан только превью'
+    endpoint = os.environ.get('REVIEW_INTAKE_URL') or DEFAULT_INTAKE_URL
+    payload = json.dumps({'text': clamp_text(text, source_url), 'source_url': source_url})
+    node = shutil.which('node')
+    if not node:
+        return 'retry', 'node не найден в PATH'
+    env = dict(os.environ, REVIEW_INTAKE_URL=endpoint)
+    try:
+        proc = subprocess.run(
+            [node, str(ROOT / 'scripts' / 'intake_post.mjs')],
+            input=payload, capture_output=True, text=True, env=env, timeout=45, cwd=ROOT,
+        )
+    except (subprocess.TimeoutExpired, OSError) as error:
+        return 'retry', f'node transport: {error}'
+    try:
+        result = json.loads(proc.stdout)
+        code = int(result.get('code', 0))
+        body = str(result.get('body', ''))
+    except (ValueError, TypeError, AttributeError):
+        tail = (proc.stderr or proc.stdout or '').strip().replace('\n', ' ')[:160]
+        return 'retry', f'node ответ не распознан: {tail}'
+    return map_intake_response(code, body)
 
 
 def emit(message: str, kind: str = 'notice') -> None:
