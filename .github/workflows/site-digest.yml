@@ -2,15 +2,24 @@ name: Weekly site digest to Telegram
 
 on:
   schedule:
-    - cron: '30 7 * * 1'
+    # Daily attempt; the ISO-week campaign key queues the digest exactly once
+    # per week, retrying while the review queue stays occupied.
+    - cron: '30 7 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: site-promo-intake
+  cancel-in-progress: false
+
 jobs:
   digest:
     runs-on: ubuntu-latest
+    # Same environment as telegram_review_production.yml: resolves the
+    # SCM_INTAKE_SECRET of the production telegram-review Worker.
+    environment: telegram-review
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,11 +35,10 @@ jobs:
           key: site-promo-state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: site-promo-state-
       # The digest travels the same approved path: /intake draft in the
-      # reviewer's chat, channel publication only after confirmation. Without
-      # REVIEW_INTAKE_SECRET the script previews and exits 0.
+      # reviewer's chat, channel publication only after confirmation.
       - name: Queue weekly digest draft
         env:
-          REVIEW_INTAKE_SECRET: ${{ secrets.REVIEW_INTAKE_SECRET }}
+          REVIEW_INTAKE_SECRET: ${{ secrets.SCM_INTAKE_SECRET }}
           REVIEW_INTAKE_URL: ${{ secrets.REVIEW_INTAKE_URL }}
         run: python3 scripts/site_promo.py digest --send --days 7
       - name: Save digest send state
