@@ -1,15 +1,25 @@
-"""Promote site updates into the Telegram channel (opt-in audience only).
+"""Promote site updates into the Telegram channel via the review queue.
+
+Every post travels the approved path: POST /intake of the telegram-review
+Worker -> draft in the reviewer's personal chat with @scm_gerasimov_review_bot
+-> reviewer presses "Одобрить" -> the bot publishes to the channel. Nothing
+reaches the channel without that confirmation.
 
 Modes:
-  update — build one post per indexable page changed since a base commit;
-  digest — build one post summarising pages changed over the last N days.
+  update — one combined post for indexable pages changed since a base commit;
+  digest — one post summarising pages changed over the last N days.
 
-Sending requires TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (bot must be an
-administrator of the channel). Without them the run previews the posts and
-exits 0 so CI stays green until the owner adds the secrets in GitHub settings.
+The Worker keeps a single active draft and a UNIQUE source_url per draft, so
+each run submits exactly once with a never-repeated source_url; duplicates
+are blocked by the queue itself. State in data/sent_promo.json marks pages
+already queued so they are not offered twice.
+
+Sending requires the REVIEW_INTAKE_SECRET GitHub secret (the Worker's
+INTAKE_SECRET). Without it the run previews the post and exits 0 so CI stays
+green until the owner adds the secret.
 
 Every outbound link carries utm_source=telegram so GA reports the channel as
-the traffic source. State in data/sent_promo.json prevents duplicate posts.
+the traffic source.
 """
 from __future__ import annotations
 
@@ -27,8 +37,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE_FILE = ROOT / 'data' / 'sent_promo.json'
-MAX_POSTS = 5
+# Address of the deployed telegram-review Worker (already recorded in
+# audit/ПРОВЕРКА-ГОТОВНОСТИ-TELEGRAM-2026-11.md); override with REVIEW_INTAKE_URL.
+DEFAULT_INTAKE_URL = 'https://scm-telegram-review-staging.965910.workers.dev/intake'
+MAX_POST_PAGES = 5
 MAX_DIGEST_ITEMS = 10
+MAX_TEXT = 3000
+MAX_TEXT_PLUS_URL = 3800
 TITLE_TAIL = re.compile(r'\s*[|—-]\s*(SCM News|Дмитрий Герасимов).*$')
 ROBOTS_RE = re.compile(r'<meta name="robots" content="([^"]*)"', re.I)
 TITLE_RE = re.compile(r'<title>([^<]+)</title>', re.I)
@@ -83,32 +98,44 @@ def page_description(path: Path) -> str:
     return (match.group(1).strip() if match else '')[:240]
 
 
-def page_url(path: Path, campaign: str, medium: str) -> str:
+def rel_path(path: Path) -> str:
     try:
-        rel = path.relative_to(ROOT).as_posix()
+        return path.relative_to(ROOT).as_posix()
     except ValueError:
-        rel = path.name
+        return path.name
+
+
+def page_url(path: Path, campaign: str, medium: str) -> str:
     query = urllib.parse.urlencode({
         'utm_source': 'telegram',
         'utm_medium': medium,
         'utm_campaign': campaign,
     })
-    return f'https://scm-news.ru/{rel}?{query}'
+    return f'https://scm-news.ru/{rel_path(path)}?{query}'
 
 
-def build_update_posts(pages: list[Path], campaign: str) -> list[str]:
-    posts = []
-    for path in pages[:MAX_POSTS]:
-        title = page_title(path)
+def page_clean_url(path: Path) -> str:
+    return f'https://scm-news.ru/{rel_path(path)}'
+
+
+def build_update_post(pages: list[Path], campaign: str) -> str:
+    selected = pages[:MAX_POST_PAGES]
+    if len(selected) == 1:
+        path = selected[0]
+        lines = [f'📌 Новое на SCM News: {page_title(path)}']
         description = page_description(path)
-        lines = [f'📌 Новое на SCM News: {title}']
         if description:
             lines.append('')
             lines.append(description)
         lines.append('')
         lines.append('🔗 ' + page_url(path, campaign, 'post'))
-        posts.append('\n'.join(lines))
-    return posts
+        return '\n'.join(lines)
+    lines = [f'📌 Новое на SCM News — {len(selected)} материала:', '']
+    for path in selected:
+        lines.append('• ' + page_title(path))
+        lines.append('  ' + page_url(path, campaign, 'post'))
+        lines.append('')
+    return '\n'.join(lines).rstrip()
 
 
 def build_digest_post(paths: list[Path], campaign: str) -> str:
@@ -122,6 +149,14 @@ def build_digest_post(paths: list[Path], campaign: str) -> str:
         'utm_campaign': campaign,
     }))
     return '\n'.join(lines)
+
+
+def clamp_text(text: str, source_url: str) -> str:
+    text = text[:MAX_TEXT]
+    overflow = len(text) + len(source_url) - MAX_TEXT_PLUS_URL
+    if overflow > 0:
+        text = text[:len(text) - overflow]
+    return text
 
 
 def load_state() -> dict:
@@ -139,56 +174,94 @@ def save_state(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True), encoding='utf-8')
 
 
-def send_message(text: str) -> tuple[bool, str]:
-    token = os.environ.get('TELEGRAM_BOT_TOKEN', '')
-    chat_id = os.environ.get('TELEGRAM_CHAT_ID', '')
-    if not token or not chat_id:
-        return False, 'skip: TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID не заданы — показан только превью'
-    payload = json.dumps({'chat_id': chat_id, 'text': text[:4096], 'disable_web_page_preview': False}).encode('utf-8')
+def submit_intake(text: str, source_url: str) -> tuple[str, str]:
+    """Queue one draft on the review Worker. Returns (status, detail).
+
+    status: queued (201), skip (no secret), conflict (409), uncertain (503),
+    error (400/403), retry (network/other HTTP).
+    """
+    secret = os.environ.get('REVIEW_INTAKE_SECRET', '')
+    if not secret:
+        return 'skip', 'REVIEW_INTAKE_SECRET не задан — показан только превью'
+    endpoint = os.environ.get('REVIEW_INTAKE_URL') or DEFAULT_INTAKE_URL
+    payload = json.dumps({'text': clamp_text(text, source_url), 'source_url': source_url}).encode('utf-8')
     request = urllib.request.Request(
-        f'https://api.telegram.org/bot{token}/sendMessage',
+        endpoint,
         data=payload,
-        headers={'Content-Type': 'application/json'},
+        headers={'content-type': 'application/json', 'authorization': f'Bearer {secret}'},
         method='POST',
     )
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
-            ok = response.getcode() == 200
-            return ok, 'sent' if ok else f'http {response.getcode()}'
+            code = response.getcode()
+    except urllib.error.HTTPError as error:
+        code = error.code
     except (urllib.error.URLError, TimeoutError, OSError) as error:
-        return False, f'error: {error}'
+        return 'retry', f'network: {error}'
+    if code == 201:
+        return 'queued', 'Draft queued'
+    if code == 409:
+        return 'conflict', 'source_url уже есть или активен другой черновик — /status в боте'
+    if code == 503:
+        return 'uncertain', 'доставка черновика неопределена — повтор вслепую запрещён, проверьте чат и /status'
+    if code in (400, 403):
+        return 'error', f'HTTP {code}: проверьте REVIEW_INTAKE_SECRET и payload'
+    return 'retry', f'HTTP {code}'
 
 
 def emit(message: str, kind: str = 'notice') -> None:
     print(f'::{kind}::{message}')
 
 
+def report(status: str, detail: str) -> int:
+    if status == 'queued':
+        emit(f'Черновик поставлен в очередь: {detail}')
+        return 0
+    if status == 'skip':
+        emit(f'{detail}')
+        return 0
+    if status == 'conflict':
+        emit(f'{detail} — пост НЕ отмечен отправленным, повтор при следующем запуске', 'warning')
+        return 0
+    if status == 'uncertain':
+        emit(f'{detail}', 'warning')
+        return 0
+    if status == 'error':
+        emit(f'Ошибка отправки: {detail}', 'error')
+        return 1
+    emit(f'Отправка не выполнена ({detail}) — превью выше, повтор при следующем запуске', 'warning')
+    return 0
+
+
 def cmd_update(base: str, send: bool, campaign: str) -> int:
     pages = changed_pages(base)
     if not pages:
-        emit('Изменённых индексируемых страниц нет — постов не требуется')
+        emit('Изменённых индексируемых страниц нет — черновик не требуется')
         return 0
     state = load_state()
-    pending = [p for p in pages if p.name not in state and not (p.parent != ROOT and p.relative_to(ROOT).as_posix() in state)]
+    pending = []
+    for path in pages:
+        key = rel_path(path)
+        if key not in state and path.name not in state:
+            pending.append(path)
     if not pending:
-        emit('Все изменённые страницы уже были в рассылке')
+        emit('Все изменённые страницы уже ставились в очередь')
         return 0
-    posts = build_update_posts(pending, campaign)
-    for index, (path, post) in enumerate(zip(pending[:MAX_POSTS], posts), start=1):
-        print(f'--- пост {index}/{len(posts)}: {path.relative_to(ROOT)} ---')
-        print(post)
-        print()
-        if send:
-            ok, detail = send_message(post)
-            if not ok:
-                emit(f'Отправка не выполнена ({detail}) — превью выше', 'warning')
-                return 0
-            key = path.name if path.parent == ROOT else path.relative_to(ROOT).as_posix()
-            state[key] = dt.date.today().isoformat()
-    if send and posts:
+    selected = pending[:MAX_POST_PAGES]
+    post = build_update_post(selected, campaign)
+    source_url = page_clean_url(selected[0])
+    print(post)
+    print(f'--- source_url: {source_url} ---')
+    print()
+    if not send:
+        return 0
+    status, detail = submit_intake(post, source_url)
+    code = report(status, detail)
+    if status == 'queued':
+        for path in selected:
+            state[rel_path(path)] = dt.date.today().isoformat()
         save_state(state)
-        emit(f'Отправлено постов: {len(posts)}')
-    return 0
+    return code
 
 
 def cmd_digest(days: int, send: bool, campaign: str) -> int:
@@ -198,20 +271,22 @@ def cmd_digest(days: int, send: bool, campaign: str) -> int:
         return 0
     state = load_state()
     if state.get(campaign):
-        emit(f'Дайджест {campaign} уже отправлялся')
+        emit(f'Дайджест {campaign} уже ставился в очередь')
         return 0
     post = build_digest_post(paths, campaign)
+    week = campaign.replace('weekly-digest-', '')
+    source_url = 'https://scm-news.ru/?' + urllib.parse.urlencode({'digest': week})
     print(post)
+    print(f'--- source_url: {source_url} ---')
     print()
-    if send:
-        ok, detail = send_message(post)
-        if not ok:
-            emit(f'Отправка не выполнена ({detail}) — превью выше', 'warning')
-            return 0
+    if not send:
+        return 0
+    status, detail = submit_intake(post, source_url)
+    code = report(status, detail)
+    if status == 'queued':
         state[campaign] = dt.date.today().isoformat()
         save_state(state)
-        emit(f'Дайджест {campaign} отправлен')
-    return 0
+    return code
 
 
 def main() -> int:

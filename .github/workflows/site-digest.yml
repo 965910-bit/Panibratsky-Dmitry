@@ -25,12 +25,13 @@ jobs:
           path: data/sent_promo.json
           key: site-promo-state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: site-promo-state-
-      # Without TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID the script previews and
-      # exits 0; the owner adds the secrets in GitHub settings to go live.
-      - name: Build and send weekly digest
+      # The digest travels the same approved path: /intake draft in the
+      # reviewer's chat, channel publication only after confirmation. Without
+      # REVIEW_INTAKE_SECRET the script previews and exits 0.
+      - name: Queue weekly digest draft
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REVIEW_INTAKE_SECRET: ${{ secrets.REVIEW_INTAKE_SECRET }}
+          REVIEW_INTAKE_URL: ${{ secrets.REVIEW_INTAKE_URL }}
         run: python3 scripts/site_promo.py digest --send --days 7
       - name: Save digest send state
         if: always() && !cancelled()
