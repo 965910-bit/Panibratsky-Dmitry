@@ -28,12 +28,15 @@ jobs:
           path: data/sent_promo.json
           key: site-promo-state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: site-promo-state-
-      # Without TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID the script previews and
-      # exits 0; the owner adds the secrets in GitHub settings to go live.
-      - name: Build and send posts for changed pages
+      # Drafts go to the telegram-review Worker (/intake) and reach the
+      # channel only after the reviewer approves them in the bot. Without
+      # REVIEW_INTAKE_SECRET the script previews and exits 0; the owner adds
+      # the secret in GitHub settings to go live. REVIEW_INTAKE_URL overrides
+      # the default Worker address if it ever moves.
+      - name: Queue review draft for changed pages
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REVIEW_INTAKE_SECRET: ${{ secrets.REVIEW_INTAKE_SECRET }}
+          REVIEW_INTAKE_URL: ${{ secrets.REVIEW_INTAKE_URL }}
           PROMO_BASE: ${{ github.event.before }}
         run: python3 scripts/site_promo.py update --send
       - name: Save promo send state
