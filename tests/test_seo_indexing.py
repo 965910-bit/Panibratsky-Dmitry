@@ -40,6 +40,7 @@ INDEX_REQUIRED = {
     "tags.html",
     "kpi-center.html",
     "vizitka.html",
+    "reviews.html",
     "scm-platform/library.html",
     "scm-platform/processes.html",
     "scm-platform/standards.html",
