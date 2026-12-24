@@ -46,7 +46,6 @@ jobs:
       - name: Queue review draft for changed pages
         env:
           REVIEW_INTAKE_SECRET: ${{ secrets.SCM_INTAKE_SECRET }}
-          REVIEW_INTAKE_URL: ${{ secrets.REVIEW_INTAKE_URL }}
           PROMO_BASE: ${{ github.event.before }}
         run: python3 scripts/site_promo.py update --send
       - name: Save promo send state

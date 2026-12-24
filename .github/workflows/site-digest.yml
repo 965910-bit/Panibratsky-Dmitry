@@ -39,7 +39,6 @@ jobs:
       - name: Queue weekly digest draft
         env:
           REVIEW_INTAKE_SECRET: ${{ secrets.SCM_INTAKE_SECRET }}
-          REVIEW_INTAKE_URL: ${{ secrets.REVIEW_INTAKE_URL }}
         run: python3 scripts/site_promo.py digest --send --days 7
       - name: Save digest send state
         if: always() && !cancelled()
