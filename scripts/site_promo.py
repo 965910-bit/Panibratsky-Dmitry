@@ -206,9 +206,10 @@ def submit_intake(text: str, source_url: str) -> tuple[str, str]:
         return 'conflict', 'source_url уже есть или активен другой черновик — /status в боте'
     if code == 503:
         return 'uncertain', 'доставка черновика неопределена — повтор вслепую запрещён, проверьте чат и /status'
+    host = urllib.parse.urlparse(endpoint).netloc
     if code in (400, 403):
-        return 'error', f'HTTP {code}: проверьте REVIEW_INTAKE_SECRET и payload'
-    return 'retry', f'HTTP {code}'
+        return 'error', f'HTTP {code} от {host}: неверный секрет или адрес Worker'
+    return 'retry', f'HTTP {code} от {host}'
 
 
 def emit(message: str, kind: str = 'notice') -> None:
