@@ -64,6 +64,9 @@
     <section class="tag-subscribe" aria-labelledby="tag-subscribe-heading" style="margin-top:28px;padding:18px 20px;border:1px solid rgba(127,127,127,.3);border-radius:12px;background:rgba(127,127,127,.06)">
       <h2 id="tag-subscribe-heading" style="margin:0 0 6px;font-size:1.05em">🔔 Подписка на обновления по темам</h2>
       <p style="margin:0 0 12px;font-size:.9em;opacity:.8">Новые материалы по выбранным темам — прямо на почту. Тема из вашего поиска подставится автоматически.</p>
+        <div aria-hidden="true" hidden>
+          <label>Оставьте поле пустым <input id="tagSubHp" type="text" name="website" tabindex="-1" autocomplete="off"></label>
+        </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <input id="tagSubEmail" type="email" required placeholder="Ваш email" aria-label="Email для подписки"
                style="flex:1;min-width:220px;padding:10px 12px;border:1px solid rgba(127,127,127,.4);border-radius:8px;font:inherit;background:transparent;color:inherit">
@@ -142,6 +145,8 @@
       var status = document.getElementById('tagSubStatus');
       if (!email || !btn || !status) return;
       btn.addEventListener('click', function () {
+        var hpEl = document.getElementById('tagSubHp');
+        if (hpEl && hpEl.value) { status.style.color = '#16a34a'; status.textContent = '✅ Заявка принята.'; email.value = ''; return; }
         var v = (email.value || '').trim();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
           status.style.color = '#b91c1c';
