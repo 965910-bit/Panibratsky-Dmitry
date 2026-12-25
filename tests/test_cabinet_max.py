@@ -163,7 +163,7 @@ class CabinetMaxTests(unittest.TestCase):
         self.assertIn('<link rel="manifest" href="cabinet-manifest.json">', page)
         self.assertIn('apple-touch-icon', page)
         self.assertIn('pwaInstallBtn', page)
-        self.assertIn("navigator.serviceWorker.register('cabinet-sw.js')", page)
+        self.assertIn("navigator.serviceWorker.register('cabinet-sw.js', { scope: '/cabinet.html' })", page)
         self.assertIn('beforeinstallprompt', page)
         manifest = json.loads((ROOT / 'cabinet-manifest.json').read_text(encoding='utf-8'))
         self.assertEqual(manifest['start_url'], '/cabinet.html')

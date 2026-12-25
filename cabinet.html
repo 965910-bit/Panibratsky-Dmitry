@@ -1696,7 +1696,7 @@ window.SCM_SUPABASE = window.SCM_SUPABASE || {
   'use strict';
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('cabinet-sw.js').catch(function () { /* offline best effort */ });
+      navigator.serviceWorker.register('cabinet-sw.js', { scope: '/cabinet.html' }).catch(function () { /* offline best effort */ });
     });
   }
   var deferred = null, btn = document.getElementById('pwaInstallBtn');
