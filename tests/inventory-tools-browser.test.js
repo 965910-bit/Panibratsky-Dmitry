@@ -401,10 +401,10 @@ test('inventory methodology tools handle numbers accessibly on mobile and deskto
   await page.getByLabel('Средний остаток в закупочных ценах (руб):').fill('1');
   await page.getByRole('button',{name:'Рассчитать GMROI'}).click();
   assert.match(await page.locator('#gmroi_result').textContent(),/1\.000e-300/);
-  await page.getByLabel('Доля невыполнения по обнулению (0..1):').fill('1.0000000000000001');
+  await page.getByLabel('Доля невыполнения по обнулению (0–1):').fill('1.0000000000000001');
   await page.getByLabel('Максимальная премия (руб):').fill('100');
-  await page.getByLabel('Доля невыполнения по мёртвому запасу (0..1):').fill('0');
-  await page.getByLabel('Коэффициент снижения затрат (0..1):').fill('0');
+  await page.getByLabel('Доля невыполнения по мёртвому запасу (0–1):').fill('0');
+  await page.getByLabel('Коэффициент снижения затрат (0–1):').fill('0');
   await page.getByRole('button',{name:'Рассчитать учебную сумму'}).click();
   assert.match(await page.locator('#mot_result').textContent(),/Введите/);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);

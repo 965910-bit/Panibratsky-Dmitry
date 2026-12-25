@@ -655,7 +655,7 @@
         const win = window.open('', '_blank');
         if (!win) return;
         win.document.write(`<html><head><title>Отметки пользователя</title></head><body>
-        <h1>Пункты с отметкой «Нет»</h1><p>Ручные отметки, не проверка соответствия. Пороги и требования требуют отдельной проверки.</p><ul>${pending.map(p => `<li><strong>${escapeHtml(p.category)}</strong>: ${escapeHtml(p.text)}</li>`).join('')}</ul></body></html>`);
+        <h2>Пункты с отметкой «Нет»</h2><p>Ручные отметки, не проверка соответствия. Пороги и требования требуют отдельной проверки.</p><ul>${pending.map(p => `<li><strong>${escapeHtml(p.category)}</strong>: ${escapeHtml(p.text)}</li>`).join('')}</ul></body></html>`);
         win.document.close(); win.print();
     }
     function createTasksFromPending() {
