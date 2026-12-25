@@ -9,7 +9,10 @@ test('section import validates and confirms replacement without stacking handler
  const server=http.createServer((req,res)=>{
   const p=path.resolve(root,'.'+new URL(req.url,'http://local').pathname);
   if(!p.startsWith(root+path.sep)||!fs.existsSync(p)||!fs.statSync(p).isFile()){res.writeHead(404);return res.end();}
-  res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.json':'application/json'})[path.extname(p)]||'application/octet-stream');fs.createReadStream(p).pipe(res);
+  res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.json':'application/json'})[path.extname(p)]||'application/octet-stream');
+  // Кабинет временно отключён перенаправлением в cabinet.html; для теста импорта убираем только этот блок.
+  if(p===path.join(root,'cabinet.html')){const html=fs.readFileSync(p,'utf8');const stripped=html.replace(/<script>location\.replace\('\/'\);<\/script>\n<meta http-equiv="refresh"[^>]*>/,'');assert.notEqual(stripped,html);return res.end(stripped);}
+  fs.createReadStream(p).pipe(res);
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;let browser;
  try {
