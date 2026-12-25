@@ -1,6 +1,6 @@
 # Технический аудит scm-news.ru: SEO / AEO / GEO / AIO / SXO
 
-**Основа:** репозиторий `965910-bit/Panibratsky-Dmitry`, состояние `main` после PR #748.
+**Основа:** репозиторий сайта, состояние `main` после PR #748.
 **Ограничение:** живой сайт `https://scm-news.ru/` из песочницы не открывается. Всё, что касается индексации, выдачи, ИИ-ответов и поведения пользователей, помечено **«требует проверки»**.
 **Отзывы (`reviews.html`) в аудит не входят** по решению владельца.
 
@@ -36,10 +36,10 @@
 | Безопасность / доверие | Пароль в `login.html` предзаполнен; защита кабинета только клиентская (`localStorage.promo_logged`) | **Критично** | `AUDIT-2026-11-16.md` (P0); `login.html` | Кабинет отключён redirect-блоком (PR #740). Ротация пароля и серверная защита — **владелец**. Значения не копируются в репозиторий и чат. Отложено по решению владельца. |
 | SEO | 3 страницы Search Console (`scm-search-console*.html`) с `index, follow`, но не в sitemap | **Средняя** | `robots` = index, follow; в `sitemap.xml` 0 совпадений; страницы описаны как «Инструмент владельца сайта» | **Требует решения**: индексировать (добавить в `PAGES` генератора) или закрыть `noindex`. Сам не менял, чтобы не решать за владельца. |
 | SEO / AEO | На трёх страницах Search Console нет BreadcrumbList и видимой хлебной крошки | **Низкая** | В HTML нет `BreadcrumbList`, нет элемента `.breadcrumb` | Не добавлено: разметка без видимого элемента противоречит требованиям Google. Решается вместе с п. 2 выше. |
-| GEO | `sameAs` у Person на `index.html` содержит только `https://set.ki/EYUBwz5` | **Средняя** | `index.html`, JSON-LD Person `#person` | URL GitHub `https://github.com/965910-bit` добавляется **после подтверждения владельца**. |
+| GEO | `sameAs` у Person на `index.html` содержит только `https://set.ki/EYUBwz5` | **Средняя** | `index.html`, JSON-LD Person `#person` | URL GitHub-профиля владельца добавляется **после подтверждения владельца**. |
 | AEO | FAQPage (18 страниц) — сигнал для ИИ и поиска, но rich results для FAQ Google ограничивает | **Риск** | Страницы с FAQPage (18) — в п. 4, силосы 1–4, 6–10, 13 | Ожидать эффекта в ответах ИИ, а не в сниппетах. Актуальные правила Google по FAQ **требуют проверки** по документации. |
 | AEO | Часть ответов скрыта (аккордеоны, JS) и не попадает в FAQ | **Риск** | Тест видимости отклонил 4 вопроса: на `scm-encyclopedia.html` (2), `scm-reading-practice.html` (1); ещё один вопрос S&OP не совпал с исходным текстом из-за `&` | Не включены в разметку. Чтобы включить, сделать ответы видимыми в HTML — это правка верстки. |
-| SEO | Title длиннее 60 символов на 7 страницах; description длиннее 160 на 2 | **Низкая** → **сделано** | Скрипт, 2026-12: about (63), rop-calculator (61), scm-academy (62), scm-encyclopedia (63), scm-metrics (61), scm-network-operations (62), scm-practical-guides (64); description: scm-case-studies (161), scm-practical-guides (163) | **Сделано** в PR [#748](https://github.com/965910-bit/Panibratsky-Dmitry/pull/748). og-теги пересобраны генератором. |
+| SEO | Title длиннее 60 символов на 7 страницах; description длиннее 160 на 2 | **Низкая** → **сделано** | Скрипт, 2026-12: about (63), rop-calculator (61), scm-academy (62), scm-encyclopedia (63), scm-metrics (61), scm-network-operations (62), scm-practical-guides (64); description: scm-case-studies (161), scm-practical-guides (163) | **Сделано** в PR #748(PR #748). og-теги пересобраны генератором. |
 | SEO | Нет description на 13 страницах | **Низкая** | 11 из них — служебные/noindex (404, admin, login и т. п.), `google…html` и `yandex…html` — верификационные файлы | Оставить как есть: для служебных страниц description не нужен. |
 | Техника | Тесты SHA-пинов ожидали старые пины после слияния dependabot | **Низкая** → **сделано** | Падение `test_publication_recovery` и `test_analytics_ga4_wif_read` на `main` | **Сделано** в PR #748: ожидаемые значения обновлены до пинов из PR #718 и #719. Сами workflow не менялись. |
 | Техника | `validate` падал после правки title из-за устаревшего sitemap `lastmod` | **Низкая** → **сделано** | `generate_sitemap.py --check` = 1 | **Сделано**: `lastmod` пересчитан из git-дат. |
