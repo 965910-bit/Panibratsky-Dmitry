@@ -407,7 +407,7 @@ class TestWorkflowSafety(unittest.TestCase):
         self.assertIn('default: check', workflow)
         self.assertIn('default: false', workflow)
         self.assertIn('cancel-in-progress: false', workflow)
-        self.assertIn('google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093', workflow)
+        self.assertIn('google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77', workflow)
         self.assertIn('github.repository_id == \'1102759388\'', workflow)
         self.assertIn('github.repository_owner_id == \'243865161\'', workflow)
         self.assertNotIn('TELEGRAM', ga4_job)
