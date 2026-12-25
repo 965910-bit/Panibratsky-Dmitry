@@ -93,7 +93,7 @@ jobs:
       - name: Obtain a short-lived GA4 token for a check or plan
         if: inputs.apply != true
         id: ga4_read_auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -106,7 +106,7 @@ jobs:
       - name: Obtain a short-lived GA4 token for an explicit apply
         if: inputs.apply == true
         id: ga4_apply_auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -157,7 +157,7 @@ jobs:
           fi
       - name: Obtain a short-lived Search Console read-only token
         id: gsc_auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -200,7 +200,7 @@ jobs:
       - name: Obtain read-only token for a plan
         if: inputs.apply != true
         id: gsc_read
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -212,7 +212,7 @@ jobs:
       - name: Obtain write token for explicit reconciliation
         if: inputs.apply == true
         id: gsc_write
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -263,7 +263,7 @@ jobs:
         if: inputs.operation != 'ga4_delivery_check'
       - name: Obtain a GA4 report-read token
         id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -364,7 +364,7 @@ jobs:
         run: python3 scripts/google_wif_monitors.py --check-config
       - name: Obtain a GA4 read-only token
         id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -413,7 +413,7 @@ jobs:
         run: python3 scripts/google_wif_monitors.py --check-config
       - name: Obtain a Search Console read-only token
         id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -467,7 +467,7 @@ jobs:
         run: python3 scripts/google_wif_priority_inspection.py --check-config
       - name: Obtain a Search Console read-only token
         id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -520,7 +520,7 @@ jobs:
         run: python3 scripts/google_wif_inventory_inspection.py --check-config
       - name: Obtain a Search Console read-only token
         id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -563,7 +563,7 @@ jobs:
         run: python3 scripts/google_wif_monitors.py --check-config
       - name: Obtain a Search Console read-only token
         id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -636,7 +636,7 @@ jobs:
       - name: Obtain a short-lived Search Console read-only token
         id: auth
         continue-on-error: true
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -730,7 +730,7 @@ jobs:
         run: python3 scripts/google_wif_monitors.py --check-config
       - name: Obtain a GA4 read-only token
         id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -782,7 +782,7 @@ jobs:
         run: python3 scripts/google_wif_monitors.py --check-config
       - name: Obtain a GA4 read-only token
         id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -829,7 +829,7 @@ jobs:
         run: python3 scripts/google_wif_monitors.py --check-config
       - name: Obtain a Search Console read-only token
         id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
@@ -879,7 +879,7 @@ jobs:
       - name: Obtain a Search Console read-only token
         id: auth
         continue-on-error: true
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/321281212756/locations/global/workloadIdentityPools/scm-ga4-github/providers/scm-ga4-github
           service_account: github-ga4-automation@my-portfolio-analytics-d36ff.iam.gserviceaccount.com
