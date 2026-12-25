@@ -41,7 +41,7 @@ self.addEventListener('fetch', event => {
       if (response && response.ok) {
         try {
           const cache = await caches.open(CACHE);
-          cache.put(request, response.clone());
+          cache.put(request, response.clone()).catch(() => { /* quota or network error during cache write */ });
         } catch (_) { /* quota/private mode: keep serving network response */ }
       }
       return response;
