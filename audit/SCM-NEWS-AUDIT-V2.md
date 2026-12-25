@@ -81,7 +81,7 @@
 | 5 | Функциональное тестирование форм и интеграций | **Частично** | Тесты: 1611 unittest, браузерные тесты CI (Chrome) | Добавить сквозной тест «отправка формы лида → запись в Supabase» на staging | QA | **Частично** |
 | 5 | Роли и права доступа | **Проблема** | Кабинет: клиентский оверлей входа (`localStorage.promo_logged`). RLS на `authenticated` (п. 2) | Серверная проверка прав (RLS по владельцу), не клиентский флаг | Dev | **Проблема** |
 | 4 | Core Web Vitals, LCP, INP, CLS | **Недостаточно данных** | Лабораторных данных нет. Workflows `pagespeed-monitor.yml`, `pagespeed-weekly.yml` есть | Проверить отчёты этих workflow. Оценка по коду: 63 синхронных скрипта в `<head>` (`executive-theme.js` и `executive-pages.js` на 54 страницах) — риск для LCP | Dev | **Риск** |
-| 4 | Изображения: вес | **Проблема** | `images/` 24 МБ. `scm-book-screenshot.png` 6 МБ и `.webp` 3 МБ — не используются. `photo-right.jpg` = `photo.jpg` (байт-в-байт), `photo.jpg` не используется. `photo-left.jpg` 1,5 МБ | Удалить неиспользуемые (после подтверждения владельца), сжать `photo-left.jpg` и `photo-right.jpg` до ~200 КБ WebP | Content + Dev | **Проблема, решение владельца** |
+| 4 | Изображения: вес | **Частично сделано** | `images/` 24 МБ. `scm-book-screenshot.png` 6 МБ заменён на WebP 1200 px, качество 80, 58 КБ (вместо `.webp` 3,2 МБ). `photo-right.jpg` = `photo.jpg` (байт-в-байт), `photo.jpg` не используется. `photo-left.jpg` 1,5 МБ | Удалить неиспользуемые (после подтверждения владельца), сжать `photo-left.jpg` и `photo-right.jpg` до ~200 КБ WebP | Content + Dev | **Проблема, решение владельца** |
 | 4 | Кеширование, сжатие | **Недостаточно данных** | GitHub Pages: gzip/brotli и Cache-Control задаёт платформа | Проверить `curl -I` с `Accept-Encoding: br` на живом сайте | DevOps | **Требует проверки** |
 | 4 | Бэкапы | **Частично** | Workflow `d1_backup.yml`, `analytics-ga4-encrypted-backup.yml`. Содержимое и восстановление не проверены | Проверить последние успешные запуски; провести тест восстановления (DR) один раз и зафиксировать | DevOps | **Требует проверки** |
 | 11 | Мониторинг uptime и изменений | **Частично** | Workflow: `site-uptime-monitor.yml`, `site-monitor.yml`, `live-seo-monitor.yml`, `live-home-diff.yml`, `pages-owner-health.yml` | Проверить, что они запускаются, и что алерты доходят до владельца (тестовый сбой) | DevOps | **Требует проверки** |
@@ -206,7 +206,7 @@
 
 **Ресурсы**
 - Синхронные скрипты: `executive-theme.js` и `executive-pages.js` на 54 страницах. Рекомендация: `executive-theme.js` оставить синхронным, но минимальным (чтобы не было вспышки темы); `executive-pages.js` перевести в `defer` после проверки в браузере. **Нельзя менять без браузерного теста.**
-- Изображения: `images/` 24 МБ. Неиспользуемые: `scm-book-screenshot.png` (6 МБ), `.webp` (3 МБ), `tenchat-cover.png` (1,5 МБ), `profile.jpg`, `profile1.jpg`, `photo.jpg` (дубликат `photo-right.jpg`). Крупные используемые: `photo-left.jpg` (1,5 МБ), `photo-right.jpg` (1,2 МБ).
+- Изображения: `images/` 24 МБ. `scm-book-screenshot.png` (6 МБ) заменён на WebP 1200 px, 58 КБ; старый `.webp` (3,2 МБ) перезаписан. Видео `videos/about.mp4` (6,6 МБ, не подключено к страницам) удалено. Ещё неиспользуемые: `tenchat-cover.png` (1,5 МБ), `profile.jpg`, `profile1.jpg`, `photo.jpg` (дубликат `photo-right.jpg`). Крупные используемые: `photo-left.jpg` (1,5 МБ), `photo-right.jpg` (1,2 МБ).
 - Шрифты: Google Fonts (23 страницы) — дополнительный сетевой запрос (см. комплаенс).
 
 **Кеширование и сжатие:** GitHub Pages управляет этим; **требует проверки** `curl -I`.
