@@ -13,6 +13,18 @@ START = '<!-- NEWS_SNAPSHOT_START -->'
 END = '<!-- NEWS_SNAPSHOT_END -->'
 
 
+def ru_quotes(text):
+    """Turn ASCII double quotes into Russian «ёлочки» pairs (typography rule of the site)."""
+    out, opened = [], False
+    for ch in text:
+        if ch == '"':
+            out.append('»' if opened else '«')
+            opened = not opened
+        else:
+            out.append(ch)
+    return ''.join(out)
+
+
 def generate():
     page = ROOT / 'trends.html'
     source = page.read_text(encoding='utf-8')
@@ -28,9 +40,9 @@ def generate():
         if not valid_news_link(url) or url in seen:
             continue
         seen.add(url)
-        title = html.escape(str(item.get('title') or 'Новость'))
-        description = html.escape(str(item.get('description') or ''))
-        source_name = html.escape(str(item.get('source') or ''))
+        title = html.escape(ru_quotes(str(item.get('title') or 'Новость')))
+        description = html.escape(ru_quotes(str(item.get('description') or '')))
+        source_name = html.escape(ru_quotes(str(item.get('source') or '')))
         articles.append(f'<article class="news-item"><h3 class="news-title"><a href="{html.escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">{title}</a></h3><p class="news-source">{source_name}</p><p class="news-description">{description}</p></article>')
         if len(articles) == 10:
             break
