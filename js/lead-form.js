@@ -89,6 +89,14 @@
     note.placeholder = 'Например: посчитать страховой запас для 30 SKU'; note.id = 'leadNote';
     m.appendChild(note);
 
+    // Consent (152-FZ): required before sending; text links to the draft privacy policy.
+    var consentWrap = el('label', 'lead-consent');
+    consentWrap.style.cssText = 'display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:.85em;font-weight:400;';
+    var consent = el('input'); consent.type = 'checkbox'; consent.id = 'leadConsent'; consent.style.marginTop = '3px';
+    var consentText = el('span', null, 'Согласен(на) на обработку имени и контакта для ответа на заявку. Подробнее — в политике конфиденциальности (privacy.html).');
+    consentWrap.appendChild(consent); consentWrap.appendChild(consentText);
+    m.appendChild(consentWrap);
+
     // Honeypot: real users never focus it.
     var hp = el('input', 'lead-hp'); hp.type = 'text'; hp.tabIndex = -1; hp.autocomplete = 'off';
     hp.setAttribute('aria-hidden', 'true'); hp.id = 'leadHoneypot';
@@ -145,13 +153,19 @@
       msgEl.textContent = 'Заполните имя и контакт, пожалуйста.';
       return;
     }
+    var consentEl = document.getElementById('leadConsent');
+    if (!consentEl || !consentEl.checked) {
+      msgEl.className = 'lead-msg err';
+      msgEl.textContent = 'Поставьте галочку согласия на обработку данных.';
+      return;
+    }
     submit.disabled = true;
     submit.textContent = 'Отправляем…';
     var payload = {
       name: name.value.trim().slice(0, 120),
       contact: contact.value.trim().slice(0, 200),
       kind: kind().slice(0, 40),
-      note: ('Страница: ' + location.pathname + (note.value ? '\n' + note.value : '')).slice(0, 2000),
+      note: ('Страница: ' + location.pathname + ' | Согласие на обработку: да' + (note.value ? '\n' + note.value : '')).slice(0, 2000),
     };
     try {
       var res = await fetch(CFG.url + '/rest/v1/leads', {

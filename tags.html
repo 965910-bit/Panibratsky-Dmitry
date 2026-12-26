@@ -67,6 +67,7 @@
         <div aria-hidden="true" hidden>
           <label>Оставьте поле пустым <input id="tagSubHp" type="text" name="website" tabindex="-1" autocomplete="off"></label>
         </div>
+      <label style="display:flex;gap:8px;align-items:flex-start;margin:0 0 10px;font-size:.88em"><input id="tagSubConsent" type="checkbox" style="margin-top:3px"> <span>Согласен(на) на обработку e-mail для рассылки по выбранной теме. Подробнее — <a href="privacy.html">в политике конфиденциальности</a>.</span></label>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <input id="tagSubEmail" type="email" required placeholder="Ваш email" aria-label="Email для подписки"
                style="flex:1;min-width:220px;padding:10px 12px;border:1px solid rgba(127,127,127,.4);border-radius:8px;font:inherit;background:transparent;color:inherit">
@@ -151,6 +152,12 @@
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
           status.style.color = '#b91c1c';
           status.textContent = 'Проверьте адрес email.';
+          return;
+        }
+        var consentEl = document.getElementById('tagSubConsent');
+        if (consentEl && !consentEl.checked) {
+          status.style.color = '#b91c1c';
+          status.textContent = 'Поставьте галочку согласия на обработку e-mail.';
           return;
         }
         var topic = window.SCMTagSubscribe ? window.SCMTagSubscribe.topic : 'все темы';
