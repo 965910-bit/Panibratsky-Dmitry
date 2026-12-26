@@ -52,9 +52,16 @@
     var hp = el('input', { type: 'text', name: 'website', tabindex: '-1',
       autocomplete: 'off', 'aria-hidden': 'true' });
     hp.style.cssText = 'position:absolute;left:-10000px;top:auto;width:1px;height:1px;opacity:0;';
+    var consentLabel = el('label', { class: 'scm-comments-consent' });
+    consentLabel.style.cssText = 'display:flex;gap:8px;align-items:flex-start;font-size:.85em;margin:6px 0;';
+    var consent = el('input', { type: 'checkbox', id: 'scmCommentConsent' });
+    consent.style.marginTop = '3px';
+    consentLabel.appendChild(consent);
+    consentLabel.appendChild(el('span', null, 'Согласен(на) на публикацию имени и текста комментария и на их обработку. Подробнее — в политике конфиденциальности (privacy.html).'));
     var submit = el('button', { type: 'submit' }, 'Отправить');
     var status = el('p', { class: 'scm-comments-status', role: 'status', 'aria-live': 'polite' });
     form.appendChild(name); form.appendChild(body); form.appendChild(hp);
+    form.appendChild(consentLabel);
     form.appendChild(submit); form.appendChild(status);
 
     form.addEventListener('submit', function (event) {
@@ -67,6 +74,7 @@
       var author = name.value.trim();
       var text = body.value.trim();
       if (!author || !text) { status.textContent = 'Заполните имя и текст комментария.'; return; }
+      if (!consent.checked) { status.textContent = 'Поставьте галочку согласия на обработку данных.'; return; }
       submit.disabled = true;
       SCMStore.addComment(page, author, text, hp.value)
         .then(function () {
