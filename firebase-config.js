@@ -1,20 +1,20 @@
 // firebase-config.js — настройки Firebase для checklist.html
 // Файл лежит в корне репозитория (рядом с checklist.html).
-// Значения взяты из консоли Firebase (проект scm-news-lk). Менять только при смене приложения.
+// Проект тот же, что у входа в личный кабинет (login.html): my-portfolio-analytics-d36ff.
+// Так сессия входа действительна и для checklist.html.
 
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js';
 import { getAuth, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js';
 import { getFirestore } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js';
 
 const firebaseConfig = {
-  apiKey: "AIzaSyBvvUU8FgHXW1FuN-0s9kZkYvXxbcYAC8Y",
-  authDomain: "scm-news-lk.firebaseapp.com",
-  projectId: "scm-news-lk",
-  storageBucket: "scm-news-lk.firebasestorage.app",
-  messagingSenderId: "292573752513",
-  appId: "1:292573752513:web:43ab48d97e6ea55a10f840",
-  measurementId: "G-8GCDJWLDW0"
-};
+            apiKey: 'AIzaSyDgr8mgQxBTTTGvmf70VkuEiELcNdiAR9U',
+            authDomain: 'my-portfolio-analytics-d36ff.firebaseapp.com',
+            projectId: 'my-portfolio-analytics-d36ff',
+            storageBucket: 'my-portfolio-analytics-d36ff.firebasestorage.app',
+            messagingSenderId: '321281212756',
+            appId: '1:321281212756:web:87a10f3e5f352fcdf608c1'
+        };
 
 const app = initializeApp(firebaseConfig);
 
