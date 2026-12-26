@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="../fonts/inter.css">
     <link rel="stylesheet" href="../css/vendor/font-awesome-6.4.0/css/all.min.css">
     <link rel="stylesheet" href="scm-style.css">
-    <script src="scm-common.js"></script>
+    <script defer src="scm-common.js"></script>
     <style>
         .mode-switch {
             display: flex;
@@ -886,7 +886,7 @@
         renderAuditSections(null);
         populateTemplateSelect();
     }
-    init();
+    document.addEventListener('DOMContentLoaded', init);
 })();
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]); }
 </script>
