@@ -1,11 +1,11 @@
-// Import the functions you need from the SDKs you need
-import { initializeApp } from "firebase/app";
-import { getAnalytics } from "firebase/analytics";
-// TODO: Add SDKs for Firebase products that you want to use
-// https://firebase.google.com/docs/web/setup#available-libraries
+// firebase-config.js — настройки Firebase для checklist.html
+// Файл лежит в корне репозитория (рядом с checklist.html).
+// Значения взяты из консоли Firebase (проект scm-news-lk). Менять только при смене приложения.
 
-// Your web app's Firebase configuration
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js';
+import { getAuth, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js';
+import { getFirestore } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js';
+
 const firebaseConfig = {
   apiKey: "AIzaSyBvvUU8FgHXW1FuN-0s9kZkYvXxbcYAC8Y",
   authDomain: "scm-news-lk.firebaseapp.com",
@@ -16,6 +16,9 @@ const firebaseConfig = {
   measurementId: "G-8GCDJWLDW0"
 };
 
-// Initialize Firebase
 const app = initializeApp(firebaseConfig);
-const analytics = getAnalytics(app);
+
+// Эти имена нужны checklist.html (строка 56)
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+export { onAuthStateChanged, signOut };
