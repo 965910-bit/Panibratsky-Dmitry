@@ -2,6 +2,8 @@
 <html lang="ru">
 <head>
 <meta name="robots" content="noindex, nofollow">
+    <script>document.documentElement.classList.add('auth-pending');</script>
+    <style>html.auth-pending body { visibility: hidden; }</style>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Аналитический центр | Герасимов</title>
@@ -810,6 +812,17 @@ canvas { max-width: 100%; height: auto; }
         window.addEventListener('load', () => {
             initDateFilters();
             refreshAll();
+        });
+    </script>
+    <script type="module">
+        // Доступ только после входа (тот же Firebase-проект, что и у login.html).
+        import { auth, onAuthStateChanged } from './firebase-config.js';
+        onAuthStateChanged(auth, (user) => {
+            if (!user) {
+                window.location.replace('/login.html');
+                return;
+            }
+            document.documentElement.classList.remove('auth-pending');
         });
     </script>
 </body>
