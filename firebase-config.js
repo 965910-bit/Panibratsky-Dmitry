@@ -1,21 +1,24 @@
-// Import the functions you need from the SDKs you need
-import { initializeApp } from "firebase/app";
-import { getAnalytics } from "firebase/analytics";
-// TODO: Add SDKs for Firebase products that you want to use
-// https://firebase.google.com/docs/web/setup#available-libraries
+// firebase-config.js — настройки Firebase для checklist.html
+// Файл лежит в корне репозитория (рядом с checklist.html).
+// Замените каждое ВСТАВЬТЕ_... значением из консоли Firebase:
+// https://console.firebase.google.com/project/scm-news-lk/settings/general → Your apps
 
-// Your web app's Firebase configuration
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js';
+import { getAuth, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js';
+import { getFirestore } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js';
+
 const firebaseConfig = {
-  apiKey: "AIzaSyBvvUU8FgHXW1FuN-0s9kZkYvXxbcYAC8Y",
-  authDomain: "scm-news-lk.firebaseapp.com",
-  projectId: "scm-news-lk",
-  storageBucket: "scm-news-lk.firebasestorage.app",
-  messagingSenderId: "292573752513",
-  appId: "1:292573752513:web:43ab48d97e6ea55a10f840",
-  measurementId: "G-8GCDJWLDW0"
+  apiKey: 'ВСТАВЬТЕ_apiKey',
+  authDomain: 'ВСТАВЬТЕ_authDomain',
+  projectId: 'ВСТАВЬТЕ_projectId',
+  storageBucket: 'ВСТАВЬТЕ_storageBucket',
+  messagingSenderId: 'ВСТАВЬТЕ_messagingSenderId',
+  appId: 'ВСТАВЬТЕ_appId'
 };
 
-// Initialize Firebase
 const app = initializeApp(firebaseConfig);
-const analytics = getAnalytics(app);
+
+// Эти имена нужны checklist.html (строка 56)
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+export { onAuthStateChanged, signOut };
