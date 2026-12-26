@@ -154,7 +154,7 @@
         <div class="theme-switch" id="themeToggle"><i class="fas fa-moon"></i> <span>Тёмная тема</span></div>
         <div class="branch-selector-container">
             <label><i class="fas fa-building"></i> Бизнес-единица:</label>
-            <select id="branchSelector"></select>
+            <select id="branchSelector" aria-label="Бизнес-единица"></select>
         </div>
         <h1>📋 Аудитор SCM</h1>
         <p>Встроенные числовые пороги не подтверждены как отраслевые нормы. Автоматические оценки и создание поручений приостановлены, включая пользовательские пороги. Ответы и факты записываются без проверки соответствия; юридические и другие требования проверяйте отдельно. Старые оценки и поручения не пересчитаны и не удалены; прежде значение «Нет» могло выставляться по умолчанию и не обязательно отражает ручную проверку.</p>
@@ -168,8 +168,8 @@
                 <div><label><input type="radio" name="auditType" value="Плановый" checked> Плановый</label>
                      <label><input type="radio" name="auditType" value="Внеплановый"> Внеплановый</label>
                      <label><input type="radio" name="auditType" value="Целевой"> Целевой</label></div>
-                <div><label>Шаблон аудита: </label><select id="templateSelectForAudit"></select></div>
-                <div><label>Загрузить сохранённый аудит: </label><select id="loadAuditSelect"></select></div>
+                <div><label>Шаблон аудита: </label><select id="templateSelectForAudit" aria-label="Шаблон аудита"></select></div>
+                <div><label>Загрузить сохранённый аудит: </label><select id="loadAuditSelect" aria-label="Сохранённый аудит"></select></div>
             </div>
             <div class="total-score-card">
                 <div><div style="font-size:18px;">Автоматическая оценка зрелости приостановлена</div><div class="total-score-number" id="totalScorePercent">—</div></div>
@@ -191,7 +191,7 @@
                 <div id="allItemsPicker" class="item-picker"></div>
                 <div class="custom-item-form">
                     <input type="text" id="newItemText" placeholder="Текст пункта" style="flex:2;">
-                    <select id="newItemCondition"><option value="greater">≥</option><option value="less">≤</option><option value="equal">=</option></select>
+                    <select id="newItemCondition" aria-label="Условие сравнения"><option value="greater">≥</option><option value="less">≤</option><option value="equal">=</option></select>
                     <input type="number" id="newItemTarget" placeholder="Целевое значение">
                     <input type="text" id="newItemUnit" placeholder="Ед. изм. (%, дни, руб.)">
                     <button id="addCustomItemBtn">➕ Добавить свой пункт</button>
@@ -375,7 +375,7 @@
             const itemsContainer = div.querySelector(`.checklist-items`);
             for (let item of groups[sec]) {
                 const row = document.createElement('div'); row.className = 'checklist-item';
-                const select = document.createElement('select'); select.id = `status_${item.id}`; select.innerHTML = '<option value="unknown" selected>Не оценено</option><option value="yes">Да (отметка пользователя)</option><option value="no">Нет (отметка пользователя)</option><option value="na">Не требуется</option>';
+                const select = document.createElement('select'); select.id = `status_${item.id}`; select.setAttribute('aria-label', 'Статус пункта: ' + (item.text || item.id)); select.innerHTML = '<option value="unknown" selected>Не оценено</option><option value="yes">Да (отметка пользователя)</option><option value="no">Нет (отметка пользователя)</option><option value="na">Не требуется</option>';
                 const label = document.createElement('label'); label.textContent = item.text;
                 row.appendChild(select); row.appendChild(label);
                 if (item.inputType !== 'none') {

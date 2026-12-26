@@ -301,7 +301,7 @@
                 <div class="flex-between" style="margin-bottom: 15px;"><input type="text" id="newKeyword" placeholder="Ключевое слово"><button id="addKeywordBtn">+ Добавить</button></div>
                 <table id="keywordsTable"><thead><tr><th>Ключевое слово</th><th>Текущая позиция</th><th>Предыдущая</th><th>История (последние 5)</th><th></th></tr></thead><tbody></tbody></table>
                 <div class="card-title" style="margin-top: 20px;"><i class="fas fa-chart-line"></i> График динамики</div>
-                <select id="keywordSelect"></select>
+                <select id="keywordSelect" aria-label="Ключевое слово для графика"></select>
                 <canvas id="keywordChart" width="400" height="200"></canvas>
             </div>
         </div>
@@ -547,7 +547,7 @@
                 <td data-label="Email"><input type="email" class="lead-email" data-idx="${idx}" value="${escapeHtml(lead.email)}"></td>
                 <td data-label="Источник"><input type="text" class="lead-source" data-idx="${idx}" value="${escapeHtml(lead.source)}"></td>
                 <td data-label="Дата"><input type="date" class="lead-date" data-idx="${idx}" value="${escapeHtml(lead.date || '')}"></td>
-                <td data-label="Статус"><select class="lead-status" data-idx="${idx}"><option>новый</option><option>в работе</option><option>закрыт</option></select></td>
+                <td data-label="Статус"><select class="lead-status" data-idx="${idx}" aria-label="Статус заявки"><option>новый</option><option>в работе</option><option>закрыт</option></select></td>
                 <td data-label="Действия"><button class="del-lead secondary" data-idx="${idx}">Удалить</button></td>
             </tr>
         `).join('');
@@ -580,7 +580,7 @@
                 <td data-label="Название"><input type="text" class="auth-name" data-idx="${idx}" value="${escapeHtml(item.name)}"></td>
                 <td data-label="Gitpage"><input type="text" class="auth-git" data-idx="${idx}" value="${escapeHtml(item.gitUrl)}"></td>
                 <td data-label="Skool"><input type="text" class="auth-skool" data-idx="${idx}" value="${escapeHtml(item.skoolUrl)}"></td>
-                <td data-label="Статус"><select class="auth-status" data-idx="${idx}"><option>идея</option><option>создано</option><option>опубликовано</option><option>активно</option></select></td>
+                <td data-label="Статус"><select class="auth-status" data-idx="${idx}" aria-label="Статус авторизации"><option>идея</option><option>создано</option><option>опубликовано</option><option>активно</option></select></td>
                 <td data-label="Трафик"><input type="number" class="auth-traffic" data-idx="${idx}" value="${escapeHtml(item.traffic || 0)}"></td>
                 <td data-label="Действия"><button class="del-auth secondary" data-idx="${idx}">Удалить</button></td>
             </tr>
