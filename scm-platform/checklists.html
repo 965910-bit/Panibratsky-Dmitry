@@ -256,7 +256,7 @@
             <h1>✅ Чек-листы SCM (расширенная версия)</h1>
             <div class="branch-selector-container">
                 <label><i class="fas fa-building"></i> Бизнес-единица:</label>
-                <select id="branchSelector"></select>
+                <select id="branchSelector" aria-label="Бизнес-единица"></select>
             </div>
         </div>
         <p>Встроенные числовые пороги не подтверждены как отраслевые нормы. Автоматические оценки и создание поручений приостановлены, включая пользовательские пороги. Ответы и факты записываются без проверки соответствия; юридические и другие требования проверяйте отдельно. Старые оценки и поручения не пересчитаны и не удалены; прежде значение «Нет» могло выставляться по умолчанию и не обязательно отражает ручную проверку.</p>
@@ -268,7 +268,7 @@
         <div id="auditModePanel">
             <div class="template-selector">
                 <label>Шаблон чек-листа: </label>
-                <select id="auditTemplateSelect">
+                <select id="auditTemplateSelect" aria-label="Шаблон аудита">
                     <option value="">-- Без шаблона (все пункты) --</option>
                 </select>
                 <button id="applyAuditTemplateBtn">Применить шаблон</button>
@@ -291,7 +291,7 @@
                 <div id="allItemsPicker" class="item-picker"></div>
                 <div class="custom-item-form">
                     <input type="text" id="newItemText" placeholder="Текст пункта" style="flex:2;">
-                    <select id="newItemCondition"><option value="greater">≥</option><option value="less">≤</option></select>
+                    <select id="newItemCondition" aria-label="Условие сравнения"><option value="greater">≥</option><option value="less">≤</option></select>
                     <input type="number" id="newItemTarget" placeholder="Целевое значение">
                     <input type="text" id="newItemUnit" placeholder="Ед. изм. (%, дни, руб.)">
                     <button id="addCustomItemBtn">➕ Добавить свой пункт</button>
@@ -568,7 +568,7 @@
             const itemsContainer = div.querySelector(`.checklist-items`);
             for (let item of groups[sec]) {
                 const row = document.createElement('div'); row.className = 'checklist-item';
-                const select = document.createElement('select'); select.id = `status_${item.id}`; select.innerHTML = '<option value="unknown" selected>Не оценено</option><option value="yes">Да (отметка пользователя)</option><option value="no">Нет (отметка пользователя)</option><option value="na">Не требуется</option>';
+                const select = document.createElement('select'); select.id = `status_${item.id}`; select.setAttribute('aria-label', 'Статус пункта: ' + (item.text || item.id)); select.innerHTML = '<option value="unknown" selected>Не оценено</option><option value="yes">Да (отметка пользователя)</option><option value="no">Нет (отметка пользователя)</option><option value="na">Не требуется</option>';
                 const label = document.createElement('label'); label.textContent = item.text;
                 row.appendChild(select); row.appendChild(label);
                 if (item.inputType !== 'none') {
