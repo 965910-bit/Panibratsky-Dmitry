@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="../fonts/inter.css">
     <link rel="stylesheet" href="../css/vendor/font-awesome-6.4.0/css/all.min.css">
     <link rel="stylesheet" href="scm-style.css">
-    <script src="scm-common.js"></script>
+    <script defer src="scm-common.js"></script>
     <script src="../js/vendor/chart.umd-4.6.1.js"></script>
     <style>
         .theme-switch {
@@ -701,7 +701,7 @@
         loadBranchSelector();
         refreshAll();
     }
-    init();
+    document.addEventListener('DOMContentLoaded', init);
 })();
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]); }
 </script>
