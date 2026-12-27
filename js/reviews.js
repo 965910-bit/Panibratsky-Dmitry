@@ -143,7 +143,16 @@
       wrap.className = 'review-reply';
       const label = document.createElement('p');
       label.className = 'review-reply-label';
-      label.textContent = 'Ответ Дмитрия Герасимова';
+      const pic = document.createElement('img');
+      pic.src = 'images/profile-hero-480.webp';
+      pic.alt = '';
+      pic.width = 32;
+      pic.height = 32;
+      pic.loading = 'lazy';
+      pic.decoding = 'async';
+      pic.setAttribute('style', 'width:32px;height:32px;border-radius:50%;object-fit:cover;object-position:50% 25%;vertical-align:middle;margin-right:8px');
+      label.appendChild(pic);
+      label.appendChild(document.createTextNode('Ответ Дмитрия Герасимова'));
       const reply = document.createElement('p');
       reply.className = 'review-reply-text';
       reply.textContent = item.reply;

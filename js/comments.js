@@ -34,7 +34,11 @@
       box.appendChild(el('p', null, item.body || ''));
       if (item.reply) {
         var rep = el('div', { class: 'scm-comment-reply' });
-        rep.appendChild(el('strong', null, 'Редакция'));
+        var who = el('strong', null, 'Дмитрий Герасимов');
+        var pic = el('img', { src: 'images/profile-hero-480.webp', alt: '', width: '32', height: '32', loading: 'lazy', decoding: 'async' });
+        pic.setAttribute('style', 'width:32px;height:32px;border-radius:50%;object-fit:cover;object-position:50% 25%;vertical-align:middle;margin-right:8px');
+        who.insertBefore(pic, who.firstChild);
+        rep.appendChild(who);
         rep.appendChild(el('p', null, item.reply));
         box.appendChild(rep);
       }
