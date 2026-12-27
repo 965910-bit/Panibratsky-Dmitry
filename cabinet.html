@@ -2,9 +2,6 @@
 <html lang="ru">
 <head>
 <meta name="robots" content="noindex, nofollow">
-<!-- Кабинет временно отключён: перенаправление до загрузки остального кода. Чтобы вернуть, удалить этот блок. -->
-<script>location.replace('/');</script>
-<meta http-equiv="refresh" content="0; url=/">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Маркетинговый центр | Управление</title>
@@ -279,14 +276,16 @@
             <i class="fas fa-chart-line" style="font-size: 40px; color: #1e40af;"></i>
             <h2 style="margin: 15px 0;">Маркетинговый центр</h2>
 
-            <button id="loginBtn">Открыть локальный инструмент</button>
+            <input id="cabEmail" type="email" autocomplete="username" placeholder="Email" style="width:100%;margin-bottom:8px;">
+            <input id="cabPassword" type="password" autocomplete="current-password" placeholder="Пароль" style="width:100%;margin-bottom:8px;">
+            <button id="loginBtn">Войти</button>
             <div id="loginError" class="error-msg"></div>
-            <p>Это локальный инструмент в вашем браузере, не защищённый личный кабинет. Не храните здесь конфиденциальные данные.</p>
+            <p>Вход только для владельца сайта. Не храните здесь конфиденциальные данные.</p>
         </div>
     </div>
 
     <div id="dashboard" class="dashboard">
-        <p role="note">Локальный инструмент без защиты доступа. Не храните конфиденциальные данные. CSV предназначен для просмотра: поля получают апостроф, поэтому значения при импорте изменятся. Табличные программы могут по-разному обрабатывать формулы и удалять защитный префикс после сохранения; не открывайте недоверенные данные как формулы. Для неизменённых значений используйте доступный JSON-экспорт и защитите файлы от посторонних.</p>
+        <p role="note">Доступ по входу владельца. Данные из общего хранилища открываются только после входа. CSV предназначен для просмотра: поля получают апостроф, поэтому значения при импорте изменятся. Табличные программы могут по-разному обрабатывать формулы и удалять защитный префикс после сохранения; не открывайте недоверенные данные как формулы. Для неизменённых значений используйте доступный JSON-экспорт и защитите файлы от посторонних.</p>
         <div class="header">
             <h1><i class="fas fa-rocket"></i> Маркетинговый центр</h1>
             <div>
@@ -1549,12 +1548,19 @@ button.small { padding: 2px 8px; font-size: .85em; }
     }
 
     // ==================== Авторизация ====================
-    function checkAuth() {
-        if(localStorage.getItem('promo_logged') === 'true') {
-            loggedIn = true;
+    let dashboardStarted = false;
+    let authBusy = false;
+    async function checkAuth() {
+        if (authBusy) return;
+        authBusy = true;
+        let ok = false;
+        try { ok = !!(window.SCMStore && await SCMStore.ensureAuth()); } catch (e) { ok = false; }
+        authBusy = false;
+        loggedIn = ok;
+        if (ok) {
             document.getElementById('loginOverlay').style.display = 'none';
             document.getElementById('dashboard').style.display = 'block';
-            initAll();
+            if (!dashboardStarted) { dashboardStarted = true; initAll(); }
             if(localStorage.getItem('promo_theme') === 'dark') document.body.classList.add('dark');
             document.getElementById('themeToggle').onclick = () => { document.body.classList.toggle('dark'); localStorage.setItem('promo_theme', document.body.classList.contains('dark') ? 'dark' : 'light'); };
         } else {
@@ -1562,8 +1568,18 @@ button.small { padding: 2px 8px; font-size: .85em; }
             document.getElementById('dashboard').style.display = 'none';
         }
     }
-    document.getElementById('loginBtn').onclick = () => { localStorage.setItem('promo_logged', 'true'); checkAuth(); };
-    document.getElementById('logoutBtn').onclick = () => { localStorage.removeItem('promo_logged'); checkAuth(); };
+    document.getElementById('loginBtn').onclick = async () => {
+        const email = document.getElementById('cabEmail').value.trim();
+        const password = document.getElementById('cabPassword').value;
+        const err = document.getElementById('loginError');
+        err.textContent = '';
+        if (!email || !password) { err.textContent = 'Введите email и пароль.'; return; }
+        try { await SCMStore.signIn(email, password); }
+        catch (e) { err.textContent = 'Не удалось войти. Проверьте email и пароль.'; return; }
+        document.getElementById('cabPassword').value = '';
+        checkAuth();
+    };
+    document.getElementById('logoutBtn').onclick = () => { SCMStore.signOut(); checkAuth(); };
     document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => { document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); document.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active')); document.getElementById(btn.dataset.tab).classList.add('active'); }));
 
     // Re-entry into the workspace must replace, not stack, charts on the same canvas.
@@ -1654,7 +1670,7 @@ button.small { padding: 2px 8px; font-size: .85em; }
         } catch (e) { document.getElementById('tr_stats').textContent = 'Проверенные данные недоступны. Смотрите методологию на странице аналитики.'; console.error('Ошибка загрузки транспорта', e); }
     }
 
-    checkAuth();
+    if (document.readyState === 'complete') checkAuth(); else window.addEventListener('load', checkAuth);
 </script>
 <!-- Command palette (Ctrl+K) -->
 <div id="paletteOverlay" class="palette-overlay" style="display:none;">

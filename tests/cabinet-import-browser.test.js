@@ -10,8 +10,6 @@ test('section import validates and confirms replacement without stacking handler
   const p=path.resolve(root,'.'+new URL(req.url,'http://local').pathname);
   if(!p.startsWith(root+path.sep)||!fs.existsSync(p)||!fs.statSync(p).isFile()){res.writeHead(404);return res.end();}
   res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.json':'application/json'})[path.extname(p)]||'application/octet-stream');
-  // Кабинет временно отключён перенаправлением в cabinet.html; для теста импорта убираем только этот блок.
-  if(p===path.join(root,'cabinet.html')){const html=fs.readFileSync(p,'utf8');const stripped=html.replace(/<script>location\.replace\('\/'\);<\/script>\n<meta http-equiv="refresh"[^>]*>/,'');assert.notEqual(stripped,html);return res.end(stripped);}
   fs.createReadStream(p).pipe(res);
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;let browser;
@@ -20,8 +18,11 @@ test('section import validates and confirms replacement without stacking handler
   for(const width of [390,1280]) {
    const context=await browser.newContext({viewport:{width,height:844},serviceWorkers:'block'}),page=await context.newPage();
    await page.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
-   await page.goto(base+'/cabinet.html');await page.locator('#loginBtn').click();
-   await page.locator('#logoutBtn').click();await page.locator('#loginBtn').click();
+   // Вход владельца через Supabase Auth: ответ сервера заменяем заглушкой, реальных учётных данных в тесте нет.
+   await page.route('**/auth/v1/token**',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({access_token:'test-token',refresh_token:'test-refresh',expires_in:3600,token_type:'bearer',user:{id:'test-user'}})}));
+   const signIn=async()=>{await page.locator('#cabEmail').fill('owner@example.com');await page.locator('#cabPassword').fill('test-password');await page.locator('#loginBtn').click();await page.waitForFunction(()=>getComputedStyle(document.getElementById('dashboard')).display==='block');};
+   await page.goto(base+'/cabinet.html');await signIn();
+   await page.locator('#logoutBtn').click();await page.waitForFunction(()=>getComputedStyle(document.getElementById('loginOverlay')).display==='flex');await signIn();
    await page.evaluate(()=>localStorage.setItem('subscribers','[{"email":"old@example.com"}]'));
    await page.locator('[data-tab="subscribers"]').click();
    let dialogs=[];page.on('dialog',d=>{dialogs.push({type:d.type(),message:d.message()});return d.accept();});
