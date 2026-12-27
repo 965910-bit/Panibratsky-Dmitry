@@ -42,8 +42,9 @@
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!res.ok) throw new Error('store_http_' + res.status);
-    if (res.status === 204) return null;
-    return res.json();
+    // POST без заголовка Prefer отвечает 201 с пустым телом: не пытаемся парсить пустоту.
+    var text = await res.text();
+    return text ? JSON.parse(text) : null;
   }
 
   async function authSignIn(email, password) {
