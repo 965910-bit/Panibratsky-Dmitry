@@ -79,9 +79,9 @@ class CabinetMaxTests(unittest.TestCase):
                     'js/cabinet-community.js', 'js/cabinet-cloud.js'):
             self.assertIn(src + '?v=20261222', page)
         # scm-store / cabinet-dashboard carry the owner-token change: newer version
-        self.assertIn('js/scm-store.js?v=20261228b', page)
+        self.assertIn('js/scm-store.js?v=20261228f', page)
         self.assertIn('js/cabinet-dashboard.js?v=20261228c', page)
-        self.assertIn('js/cabinet-reviews.js?v=20261228b', page)
+        self.assertIn('js/cabinet-reviews.js?v=20261228f', page)
 
     def test_network_never_hangs_forever(self):
         """Вечная «Загрузка…» = дефект: таймаут10с + «Повторить» + резерв конфига."""

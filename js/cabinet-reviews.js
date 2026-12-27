@@ -35,6 +35,7 @@
     if (m === 'store_auth_required') return 'Войдите в кабинет, чтобы работать с отзывами.';
     if (m === 'store_not_configured') return 'Хранилище не подключено.';
     if (/review_/.test(m) || /check|constraint/i.test(m)) return 'Проверьте поля: имя, текст от 20 символов, оценка 1–5.';
+    if (m === 'store_http_400') return 'Сервер не принял правки. Проверьте должность (от 2 символов или пусто) и компанию (при показе она обязательна).';
     return 'Не удалось выполнить действие. Попробуйте ещё раз.';
   }
 
@@ -155,8 +156,8 @@
         author: nameInput.value.trim(),
         body: body.value.trim(),
         rating: Number(rating.value),
-        position: position.value.trim(),
-        company: company.value.trim(),
+        position: position.value.trim() || null,
+        company: company.value.trim() || null,
         company_public: showCompany.checked,
         reply: reply.value.trim() || null,
       };
