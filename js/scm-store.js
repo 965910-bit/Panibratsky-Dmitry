@@ -302,8 +302,41 @@
   };
 
   // ---- owner: reviews moderation (full CRUD on /reviews.html rows) -------
-  var REVIEW_FIELDS = ['body', 'rating', 'position', 'company', 'company_public', 'status', 'reply'];
+  var REVIEW_FIELDS = ['author', 'body', 'rating', 'position', 'company', 'company_public', 'status', 'reply'];
   var reviews = {
+    // Owner adds a review by hand (e.g. collected from contacts).
+    // Stored as pending first (RLS insert rule), then published if asked.
+    create: async function (r) {
+      if (!configured) throw new Error('store_not_configured');
+      if (!(await ensureAuth())) throw new Error('store_auth_required');
+      var name = String(r.author || '').trim();
+      var body = String(r.body || '').trim();
+      var position = String(r.position || '').trim();
+      var rating = Math.round(Number(r.rating));
+      if (name.length < 1 || name.length > 80) throw new Error('review_author');
+      if (body.length < 20 || body.length > 2000) throw new Error('review_body');
+      if (position && (position.length < 2 || position.length > 120)) throw new Error('review_position');
+      if (!(rating >= 1 && rating <= 5)) throw new Error('review_rating');
+      var open = !!r.companyPublic;
+      var company = open ? String(r.company || '').trim().slice(0, 200) : '';
+      var id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : null;
+      if (!id) throw new Error('store_no_uuid');
+      await rest('POST', '/rest/v1/comments', {
+        id: id,
+        page: REVIEW_PAGE,
+        author: name,
+        body: body,
+        website: '',
+        rating: rating,
+        position: position || null,
+        company: company || null,
+        company_public: !!company && open,
+      });
+      if (r.publish) {
+        await rest('PATCH', '/rest/v1/comments?id=eq.' + encodeURIComponent(id), { status: 'published' });
+      }
+      return id;
+    },
     list: async function (status) {
       if (!configured) throw new Error('store_not_configured');
       if (!(await ensureAuth())) throw new Error('store_auth_required');
@@ -319,6 +352,7 @@
       if (!(await ensureAuth())) throw new Error('store_auth_required');
       var patch = {};
       REVIEW_FIELDS.forEach(function (k) { if (k in fields) patch[k] = fields[k]; });
+      if ('author' in patch) patch.author = String(patch.author || '').trim().slice(0, 80);
       if ('company_public' in patch && !patch.company_public) patch.company = null;
       if ('status' in patch && ['pending', 'published', 'rejected'].indexOf(patch.status) < 0) throw new Error('review_status');
       await rest('PATCH', '/rest/v1/comments?id=eq.' + encodeURIComponent(id) + '&page=eq.' + encodeURIComponent(REVIEW_PAGE), patch);

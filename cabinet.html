@@ -590,6 +590,13 @@
 .moderation-item.status-rejected { border-left: 4px solid #dc2626; opacity: .8; }
 .moderation-item.status-pending { border-left: 4px solid #d97706; }
 .moderation-src { margin-left: 8px; font-size: .85em; opacity: .7; }
+.rev-add { margin: 0 0 14px; padding: 10px 12px; border: 1px dashed rgba(127,127,127,.5); border-radius: 8px; }
+.rev-add summary { cursor: pointer; }
+.rev-add-grid { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+.rev-field { display: flex; flex-direction: column; gap: 4px; font-size: .9em; flex: 1 1 200px; }
+.rev-field input, .rev-field select, .rev-field textarea { padding: 7px 10px; border: 1px solid rgba(127,127,127,.4); border-radius: 6px; font: inherit; background: rgba(127,127,127,.06); color: inherit; width: 100%; box-sizing: border-box; }
+.rev-check { display: flex; align-items: center; gap: 6px; font-size: .9em; }
+.rev-add .moderation-actions button { margin-top: 0; }
 .moderation-reply-view { margin-top: 6px; padding: 6px 10px; background: rgba(22,163,74,.10); border-radius: 6px; font-size: .9em; }
 button.secondary { background: rgba(127,127,127,.25); color: inherit; border: 0; border-radius: 6px; padding: 4px 12px; cursor: pointer; font: inherit; }
 button.small { padding: 2px 8px; font-size: .85em; }
@@ -777,6 +784,24 @@ button.small { padding: 2px 8px; font-size: .85em; }
         <div id="reviews" class="tab-pane">
             <div class="card">
                 <h2>⭐ Отзывы: модерация и ответы</h2>
+                <details id="revAddBox" class="rev-add">
+                    <summary><strong>➕ Добавить отзыв вручную</strong> (например, полученный от знакомых)</summary>
+                    <div class="rev-add-grid">
+                        <label class="rev-field"><span>Имя автора *</span><input id="revNewName" type="text" maxlength="80" placeholder="Как подписать отзыв"></label>
+                        <label class="rev-field"><span>Должность</span><input id="revNewPosition" type="text" maxlength="120" placeholder="Необязательно"></label>
+                        <label class="rev-field"><span>Компания</span><input id="revNewCompany" type="text" maxlength="200" placeholder="Необязательно"></label>
+                        <label class="rev-field"><span>Оценка *</span>
+                            <select id="revNewRating"><option value="5">5 из 5</option><option value="4">4 из 5</option><option value="3">3 из 5</option><option value="2">2 из 5</option><option value="1">1 из 5</option></select>
+                        </label>
+                        <label class="rev-check"><input id="revNewCompanyOpen" type="checkbox"> показывать компанию на сайте (только если автор разрешил)</label>
+                    </div>
+                    <label class="rev-field"><span>Текст отзыва * (от 20 символов)</span><textarea id="revNewBody" rows="4" maxlength="2000"></textarea></label>
+                    <div class="moderation-actions">
+                        <button type="button" id="revNewSave" class="secondary">Сохранить на модерации</button>
+                        <button type="button" id="revNewPublish">✅ Сразу опубликовать</button>
+                    </div>
+                    <p id="revNewStatus" role="status" style="min-height:1.2em;"></p>
+                </details>
                 <div class="moderation-toolbar" role="group" aria-label="Фильтр отзывов">
                     <button type="button" class="rev-queue active" data-rq="pending">Ожидают</button>
                     <button type="button" class="rev-queue" data-rq="published">Опубликованы</button>
@@ -1709,12 +1734,12 @@ window.SCM_SUPABASE = window.SCM_SUPABASE || {
   anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind1dGNjcXl3Zmxmd3Ftam5qc3NpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjEwMDEsImV4cCI6MjExMjkzNzAwMX0.gfbL63TRv6U7jLOJ4x8Y-TjUe6AsmLkE9YepW9D3HYA',
 };
 </script>
-<script src="js/scm-store.js?v=20261228"></script>
+<script src="js/scm-store.js?v=20261228b"></script>
 <script src="js/vendor/chart.umd-4.6.1.js"></script>
 <script src="js/cabinet-dashboard.js?v=20261227c"></script>
 <script src="js/cabinet-hh.js?v=20261222"></script>
 <script src="js/cabinet-community.js?v=20261222"></script>
-<script src="js/cabinet-reviews.js?v=20261228"></script>
+<script src="js/cabinet-reviews.js?v=20261228b"></script>
 <script src="js/cabinet-cloud.js?v=20261222"></script>
 <script src="js/cabinet-guardian.js?v=20261222"></script>
 <script src="js/cabinet-palette.js?v=20261222"></script>

@@ -34,7 +34,7 @@
     var m = String(e && e.message || '');
     if (m === 'store_auth_required') return 'Войдите в кабинет, чтобы работать с отзывами.';
     if (m === 'store_not_configured') return 'Хранилище не подключено.';
-    if (/review_/.test(m) || /check|constraint/i.test(m)) return 'Проверьте поля: текст от 80 символов, должность от 2, оценка 1–5.';
+    if (/review_/.test(m) || /check|constraint/i.test(m)) return 'Проверьте поля: имя, текст от 20 символов, оценка 1–5.';
     return 'Не удалось выполнить действие. Попробуйте ещё раз.';
   }
 
@@ -94,10 +94,12 @@
     head.append(who, meta);
     box.appendChild(head);
 
-    var info = el('p', null, stars(r.rating) + ' · ' + (r.position || 'должность не указана') +
-      (r.company_public && r.company ? ' · ' + r.company : ' · компания скрыта'));
-    info.style.margin = '6px 0';
-    box.appendChild(info);
+    var nameInput = el('input');
+    nameInput.type = 'text';
+    nameInput.value = r.author || '';
+    nameInput.maxLength = 80;
+    nameInput.setAttribute('aria-label', 'Имя автора');
+    box.appendChild(field('Имя автора (как подписан отзыв)', nameInput));
 
     var body = el('textarea');
     body.value = r.body || '';
@@ -150,6 +152,7 @@
 
     function collect() {
       return {
+        author: nameInput.value.trim(),
         body: body.value.trim(),
         rating: Number(rating.value),
         position: position.value.trim(),
@@ -159,8 +162,9 @@
       };
     }
     function validateFields(f) {
-      if (f.body.length < 80 || f.body.length > 2000) return 'Текст отзыва: от 80 до 2000 символов.';
-      if (f.position.length < 2 || f.position.length > 120) return 'Должность: от 2 до 120 символов.';
+      if (!f.author || f.author.length > 80) return 'Укажите имя автора (до 80 символов).';
+      if (f.body.length < 20 || f.body.length > 2000) return 'Текст отзыва: от 20 до 2000 символов.';
+      if (f.position && (f.position.length < 2 || f.position.length > 120)) return 'Должность: от 2 до 120 символов или оставьте пустой.';
       if (!(f.rating >= 1 && f.rating <= 5)) return 'Оценка: от 1 до 5.';
       if (f.company_public && !f.company) return 'Чтобы показать компанию, укажите её название.';
       return '';
@@ -224,7 +228,38 @@
     }
   }
 
+  async function addManual(publish) {
+    var st = $('revNewStatus');
+    function say(msg, bad) { if (st) { st.textContent = msg; st.style.color = bad ? '#dc2626' : ''; } }
+    var v = function (id) { var n = $(id); return n ? (n.type === 'checkbox' ? n.checked : n.value.trim()) : ''; };
+    var data = {
+      author: v('revNewName'),
+      position: v('revNewPosition'),
+      company: v('revNewCompany'),
+      companyPublic: v('revNewCompanyOpen'),
+      rating: Number(v('revNewRating')),
+      body: v('revNewBody'),
+      publish: !!publish,
+    };
+    if (!data.author) { say('Укажите имя автора.', true); return; }
+    if (data.body.length < 20) { say('Текст отзыва — от 20 символов.', true); return; }
+    if (data.position && (data.position.length < 2)) { say('Должность — от 2 символов или оставьте пустой.', true); return; }
+    if (data.companyPublic && !data.company) { say('Чтобы показать компанию, укажите её название.', true); return; }
+    say('Сохраняю…', false);
+    try {
+      await SCMStore.reviews.create(data);
+      ['revNewName', 'revNewPosition', 'revNewCompany', 'revNewBody'].forEach(function (id) { var n = $(id); if (n) n.value = ''; });
+      $('revNewCompanyOpen').checked = false;
+      say(publish ? 'Отзыв сохранён и опубликован.' : 'Отзыв сохранён на модерации.', false);
+      await reload(true);
+    } catch (e) {
+      say(errText(e), true);
+    }
+  }
+
   function wire() {
+    var saveNew = $('revNewSave'); if (saveNew) saveNew.addEventListener('click', function () { addManual(false); });
+    var pubNew = $('revNewPublish'); if (pubNew) pubNew.addEventListener('click', function () { addManual(true); });
     document.querySelectorAll('.rev-queue').forEach(function (b) {
       b.addEventListener('click', function () {
         state.queue = b.getAttribute('data-rq');
