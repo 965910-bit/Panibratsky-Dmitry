@@ -123,6 +123,40 @@
     return true;
   }
 
+  // ---- reviews (stored as comments with page = /reviews.html) ----------
+  var REVIEW_PAGE = '/reviews.html';
+  async function addReview(r) {
+    if (!configured) throw new Error('store_not_configured');
+    var name = String(r.author || '').trim();
+    var body = String(r.body || '').trim();
+    var position = String(r.position || '').trim();
+    var rating = Math.round(Number(r.rating));
+    if (name.length < 2 || name.length > 80) throw new Error('review_author');
+    if (position.length < 2 || position.length > 120) throw new Error('review_position');
+    if (!(rating >= 1 && rating <= 5)) throw new Error('review_rating');
+    if (body.length < 80 || body.length > 2000) throw new Error('review_body');
+    var open = !!r.companyPublic;
+    var company = open ? String(r.company || '').trim().slice(0, 200) : '';
+    await rest('POST', '/rest/v1/comments', {
+      page: REVIEW_PAGE,
+      author: name,
+      body: body,
+      website: '',
+      rating: rating,
+      position: position,
+      company: open && company ? company : null,
+      company_public: open && !!company,
+    });
+    return true;
+  }
+  async function listPublishedReviews() {
+    if (!configured) return [];
+    var data = await rest('GET', '/rest/v1/comments?select=author,body,rating,position,company,reply,created_at'
+      + '&page=eq.' + encodeURIComponent(REVIEW_PAGE)
+      + '&status=eq.published&order=created_at.desc&limit=100');
+    return Array.isArray(data) ? data : [];
+  }
+
   // ---- owner: kanban (localStorage fallback when unconfigured) ---------
   function localKanban() {
     var cards = lsGet(LS_KANBAN, null);
@@ -227,6 +261,7 @@
       if (!(await ensureAuth())) throw new Error('store_auth_required');
       var data = await rest('GET', '/rest/v1/comments?select=id,page,author,body,status,reply,created_at'
         + '&status=eq.' + encodeURIComponent(status || 'pending')
+        + '&page=neq.' + encodeURIComponent(REVIEW_PAGE)
         + '&order=created_at.asc&limit=200');
       return Array.isArray(data) ? data : [];
     },
@@ -263,6 +298,37 @@
         done++;
       }
       return done;
+    },
+  };
+
+  // ---- owner: reviews moderation (full CRUD on /reviews.html rows) -------
+  var REVIEW_FIELDS = ['body', 'rating', 'position', 'company', 'company_public', 'status', 'reply'];
+  var reviews = {
+    list: async function (status) {
+      if (!configured) throw new Error('store_not_configured');
+      if (!(await ensureAuth())) throw new Error('store_auth_required');
+      var filter = status && status !== 'all' ? '&status=eq.' + encodeURIComponent(status) : '';
+      var data = await rest('GET', '/rest/v1/comments?select=id,author,body,rating,position,company,company_public,status,reply,created_at'
+        + '&page=eq.' + encodeURIComponent(REVIEW_PAGE) + filter
+        + '&order=created_at.desc&limit=500');
+      return Array.isArray(data) ? data : [];
+    },
+    // Partial update: only whitelisted fields; company is cleared when not public.
+    update: async function (id, fields) {
+      if (!configured) throw new Error('store_not_configured');
+      if (!(await ensureAuth())) throw new Error('store_auth_required');
+      var patch = {};
+      REVIEW_FIELDS.forEach(function (k) { if (k in fields) patch[k] = fields[k]; });
+      if ('company_public' in patch && !patch.company_public) patch.company = null;
+      if ('status' in patch && ['pending', 'published', 'rejected'].indexOf(patch.status) < 0) throw new Error('review_status');
+      await rest('PATCH', '/rest/v1/comments?id=eq.' + encodeURIComponent(id) + '&page=eq.' + encodeURIComponent(REVIEW_PAGE), patch);
+      return true;
+    },
+    remove: async function (id) {
+      if (!configured) throw new Error('store_not_configured');
+      if (!(await ensureAuth())) throw new Error('store_auth_required');
+      await rest('DELETE', '/rest/v1/comments?id=eq.' + encodeURIComponent(id) + '&page=eq.' + encodeURIComponent(REVIEW_PAGE));
+      return true;
     },
   };
 
@@ -351,6 +417,9 @@
     addComment: addComment,
     kanban: kanban,
     moderation: moderation,
+    reviews: reviews,
+    addReview: addReview,
+    listPublishedReviews: listPublishedReviews,
     subscribers: subscribers,
     leads: leadsStore,
   };
