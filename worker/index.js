@@ -57,6 +57,13 @@ function throttled(now) {
 /* Server-side category for the by-category stats (idea: счётчик по
    категориям). Derived only from the path - no client change, no
    extra personal data. Mirrors CAT_BACKFILL in pv_counter_provision.py. */
+/* Cabinet pages (and the demo) are owner-only, so they are excluded from
+   counting and from every stats query. */
+function isPrivatePath(path) {
+  return path.indexOf('/cabinet') === 0 || path.indexOf('/kabinet') === 0;
+}
+const PUBLIC_ONLY = "path NOT LIKE '/cabinet%' AND path NOT LIKE '/kabinet%'";
+
 function catOf(path) {
   if (path.indexOf('/scm-') === 0 || path.indexOf('/wiki') === 0 || path.indexOf('/blog') === 0) return 'knowledge';
   if (path.indexOf('/calcul') === 0 || path.indexOf('/calc-') === 0 || path.indexOf('/kontur') === 0) return 'tools';
@@ -93,6 +100,8 @@ async function handleCount(request, env) {
   if (!path.startsWith('/') || path.length > 300 || /[\s<>"']/.test(path)) {
     return new Response(null, { status: 204 });
   }
+  /* Owner's cabinet is not visitor traffic: never store it. */
+  if (isPrivatePath(path)) return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
   const day = dayFormat.format(new Date());
   const parsed = Number(hourFormat.format(new Date()));
   const hour = Number.isInteger(parsed) && parsed >= 0 && parsed <= 23 ? parsed : 0;
@@ -146,10 +155,10 @@ async function handleStats(request, env) {
     const dayCutoff = dayFormat.format(new Date(Date.now() - 13 * 86400000));
     const today = dayFormat.format(new Date());
     const [byDay, byPath, byHour, byCat] = await env.DB.batch([
-      env.DB.prepare('SELECT day, SUM(views) AS v FROM pv_daily WHERE day >= ? GROUP BY day ORDER BY day').bind(dayCutoff),
-      env.DB.prepare('SELECT path, SUM(views) AS v FROM pv_daily WHERE day >= ? GROUP BY path ORDER BY v DESC LIMIT 10').bind(dayCutoff),
-      env.DB.prepare('SELECT hour, SUM(views) AS v FROM pv_daily WHERE day = ? GROUP BY hour ORDER BY hour').bind(today),
-      env.DB.prepare("SELECT COALESCE(cat, 'portfolio') AS c, SUM(views) AS v FROM pv_daily WHERE day >= ? GROUP BY c ORDER BY v DESC").bind(dayCutoff),
+      env.DB.prepare('SELECT day, SUM(views) AS v FROM pv_daily WHERE day >= ? AND ' + PUBLIC_ONLY + ' GROUP BY day ORDER BY day').bind(dayCutoff),
+      env.DB.prepare('SELECT path, SUM(views) AS v FROM pv_daily WHERE day >= ? AND ' + PUBLIC_ONLY + ' GROUP BY path ORDER BY v DESC LIMIT 10').bind(dayCutoff),
+      env.DB.prepare('SELECT hour, SUM(views) AS v FROM pv_daily WHERE day = ? AND ' + PUBLIC_ONLY + ' GROUP BY hour ORDER BY hour').bind(today),
+      env.DB.prepare("SELECT COALESCE(cat, 'portfolio') AS c, SUM(views) AS v FROM pv_daily WHERE day >= ? AND " + PUBLIC_ONLY + " GROUP BY c ORDER BY v DESC").bind(dayCutoff),
     ]);
     /* Click goals live in pv_events; if provisioning has not created it
        yet, views must keep working - degrade to empty click stats. */
@@ -157,8 +166,8 @@ async function handleStats(request, env) {
     let clicksByPath = [];
     try {
       const [byEv, byPathEv] = await env.DB.batch([
-        env.DB.prepare('SELECT ev, SUM(clicks) AS c FROM pv_events WHERE day >= ? GROUP BY ev ORDER BY c DESC LIMIT 20').bind(dayCutoff),
-        env.DB.prepare('SELECT path, ev, SUM(clicks) AS c FROM pv_events WHERE day >= ? GROUP BY path, ev ORDER BY c DESC LIMIT 30').bind(dayCutoff),
+        env.DB.prepare('SELECT ev, SUM(clicks) AS c FROM pv_events WHERE day >= ? AND ' + PUBLIC_ONLY + ' GROUP BY ev ORDER BY c DESC LIMIT 20').bind(dayCutoff),
+        env.DB.prepare('SELECT path, ev, SUM(clicks) AS c FROM pv_events WHERE day >= ? AND ' + PUBLIC_ONLY + ' GROUP BY path, ev ORDER BY c DESC LIMIT 30').bind(dayCutoff),
       ]);
       clicks = (byEv.results || []).map((row) => ({ ev: row.ev, clicks: Number(row.c) || 0 }));
       clicksByPath = (byPathEv.results || []).map((row) => ({ path: row.path, ev: row.ev, clicks: Number(row.c) || 0 }));
