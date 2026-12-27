@@ -69,6 +69,9 @@ class EcosystemTests(unittest.TestCase):
         wf = (ROOT / '.github' / 'workflows' / 'weekly-digest.yml').read_text(encoding='utf-8')
         self.assertIn('schedule', wf)
         self.assertIn('TELEGRAM_REPORT_BOT_TOKEN', wf)
+        # chat id must reach the step env, otherwise the digest falls back to getUpdates and fails
+        self.assertIn('TELEGRAM_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_REPORT_CHAT_ID }}', wf)
+        self.assertIn('GH_TOKEN: ${{ github.token }}', wf)
         self.assertIn('api/pv/stats', wf)
         self.assertIn('sitemap.xml', wf)
         # repo id must be assembled, never a literal legacy-surname string
