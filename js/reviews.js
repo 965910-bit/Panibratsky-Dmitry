@@ -154,18 +154,24 @@
   }
 
   async function loadPublished() {
-    if (!storeReady()) return;
+    const grid = document.getElementById('reviews-live');
+    const empty = document.getElementById('reviews-empty');
+    const count = document.getElementById('reviews-count');
+    if (!grid || !empty) return;
+    if (!storeReady()) {
+      empty.textContent = 'Отзывы временно недоступны. Попробуйте позже.';
+      empty.hidden = false;
+      return;
+    }
     try {
       const items = await SCMStore.listPublishedReviews();
-      if (!items.length) return;
-      const grid = document.getElementById('reviews-live');
-      const wrap = document.getElementById('reviews-live-wrap');
-      if (!grid || !wrap) return;
       grid.textContent = '';
       items.forEach((item) => grid.appendChild(card(item)));
-      wrap.hidden = false;
+      if (count) count.textContent = 'ОПУБЛИКОВАНО: ' + items.length + ' · КОМПАНИИ СКРЫТЫ';
+      empty.hidden = items.length > 0;
     } catch (e) {
-      /* the static cards stay; nothing to show */
+      empty.textContent = 'Не удалось загрузить отзывы. Обновите страницу.';
+      empty.hidden = false;
     }
   }
   loadPublished();
