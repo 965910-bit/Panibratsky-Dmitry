@@ -118,7 +118,7 @@ class PageWiringTests(unittest.TestCase):
         self.assertIn('Одобрить с ответом', cab)
         widget = (ROOT / 'js' / 'comments.js').read_text(encoding='utf-8')
         self.assertIn('scm-comment-reply', widget)
-        self.assertIn("'Редакция'", widget)
+        self.assertIn("'Дмитрий Герасимов'", widget)  # owner's own voice, not 'Редакция'
 
     def test_cabinet_community_scripts_are_cache_busted(self):
         # Устаревший кэш JS = молчаливая смерть доски: версионные URL принуждают к обновлению.
