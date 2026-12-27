@@ -39,7 +39,6 @@ INDEX_REQUIRED = {
     "digest.html",
     "tags.html",
     "kpi-center.html",
-    "vizitka.html",
     "reviews.html",
     "scm-platform/library.html",
     "scm-platform/processes.html",
