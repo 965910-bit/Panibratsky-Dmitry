@@ -97,7 +97,7 @@ test('academy local links and fragments resolve and its IDs are unique', () => {
  assert.equal(new Set(ids).size,ids.length,'Duplicate academy IDs');
  for(const [,href] of html.matchAll(/\bhref="([^"]+)"/g)) {
   if (/^(?:https?:|\/)/.test(href)) continue;
-  const [file,fragment]=href.split('#');
+  const [hrefPath,fragment]=href.split('#'),file=hrefPath.split('?')[0];
   const target=file||'scm-academy.html';
   assert(fs.existsSync(target),`Missing local target ${href}`);
   if (fragment) assert(fs.readFileSync(target,'utf8').includes(`id="${fragment}"`),`Missing fragment ${href}`);
@@ -117,7 +117,7 @@ test('internal academy connects leadership development with enterprise case work
  const allIds=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(allIds).size,allIds.length);
  for(const [,href] of html.matchAll(/\bhref="([^"]+)"/g)){
   if(/^(?:https?:|\/)/.test(href))continue;
-  const [file,fragment]=href.split('#'),target=file||page;
+  const [hrefPath,fragment]=href.split('#'),target=hrefPath.split('?')[0]||page;
   assert(fs.existsSync(target),`Missing target ${href}`);
   if(fragment)assert(fs.readFileSync(target,'utf8').includes(`id="${fragment}"`),`Missing fragment ${href}`);
  }
@@ -137,7 +137,7 @@ test('unified SCM navigation and additional guides are indexable and locally con
   const all=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(all).size,all.length);
   for(const [,href] of html.matchAll(/\bhref="([^"]+)"/g)) {
    if(/^(?:https?:|\/)/.test(href)) continue;
-   const [path,fragment]=href.split('#'),target=path||file;assert(fs.existsSync(target),`Missing ${href}`);
+   const [hrefPath,fragment]=href.split('#'),path=hrefPath.split('?')[0],target=path||file;assert(fs.existsSync(target),`Missing ${href}`);
    if(fragment)assert(fs.readFileSync(target,'utf8').includes(`id="${fragment}"`),`Missing ${href}`);
   }
  }

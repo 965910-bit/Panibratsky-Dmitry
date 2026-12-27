@@ -4,6 +4,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const script=fs.readFileSync('js/vizitka.js','utf8');
+const cabinet=fs.readFileSync('cabinet.html','utf8');
+const pane=cabinet.slice(cabinet.indexOf('id="vizitka"'),cabinet.indexOf('id="import"'));
 function setup(opts={}){
  const elements={};for(const id of ['message','subject','email','status','copy','reset','email-button','short-template']) elements[id]={value:'',textContent:'',validity:{valid:true},addEventListener(_type,fn){this.click=fn},focus(){this.focused=true},select(){this.selected=true}};
  elements.message.value='Визитка и https://scm-news.ru/';elements.subject.value='Тема';let copied=[];
@@ -27,11 +29,16 @@ test('reset requires confirmation before losing edits',()=>{
  const x=setup({confirm:false});x.elements.message.value='изменено';x.elements.reset.click();assert.equal(x.elements.message.value,'изменено');
  const y=setup();y.elements.message.value='изменено';y.elements.reset.click();assert.match(y.elements.message.value,/Визитка/);
 });
-test('page has no analytics, storage or remote requests and includes actual links',()=>{
- const html=fs.readFileSync('vizitka.html','utf8');
+test('cabinet tab has no analytics, storage or remote requests and includes actual links',()=>{
+ const html=pane;
  for(const url of ['https://scm-news.ru/','https://scm-news.ru/documents/gerasimov-presentation.pdf','https://surgut.hh.ru/resume/33d5f7abff115bad460039ed1f7166544f5263','https://surgut.zarplata.ru/resume/dc1875b3ff115ecddd0039ed1f6c487a655144'])assert.ok(html.includes(url));
- assert.match(html,/connect-src 'none'/);assert.doesNotMatch(html,/googletagmanager|mc\.yandex|<form/i);assert.doesNotMatch(script,/localStorage|sessionStorage|fetch\s*\(|XMLHttpRequest/);
- assert.doesNotMatch(fs.readFileSync('index.html','utf8'),/href="vizitka.html"/);
+ assert.doesNotMatch(html,/googletagmanager|mc\.yandex|<form/i);assert.doesNotMatch(script,/localStorage|sessionStorage|fetch\s*\(|XMLHttpRequest/);
+});
+test('public site no longer exposes the panel: no page file, no links, no sitemap entry',()=>{
+ assert.equal(fs.existsSync('vizitka.html'),false);
+ for(const f of fs.readdirSync('.').filter(f=>f.endsWith('.html')))assert.doesNotMatch(fs.readFileSync(f,'utf8'),/href="vizitka\.html"/,f);
+ assert.doesNotMatch(fs.readFileSync('sitemap.xml','utf8'),/vizitka\.html/);
+ assert.match(cabinet,/data-tab="vizitka"/);assert.match(cabinet,/js\/vizitka\.js/);
 });
 
 test('short template is editable, retains key links, and protects edits',()=>{
@@ -40,7 +47,7 @@ test('short template is editable, retains key links, and protects edits',()=>{
  const y=setup({confirm:false});y.elements.message.value='Мои правки';y.elements['short-template'].click();assert.equal(y.elements.message.value,'Мои правки');
 });
 test('photo and PDF are available for manual attachment',()=>{
- const html=fs.readFileSync('vizitka.html','utf8');
- assert.match(html,/img-src 'self'/);assert.match(html,/images\/profile-hero\.webp/);assert.match(html,/прикрепите нужный файл/);
+ const html=pane;
+ assert.match(html,/images\/profile-hero\.webp/);assert.match(html,/прикрепите нужный файл/);
  assert.ok(fs.existsSync('images/profile-hero.webp'));assert.ok(fs.existsSync('documents/gerasimov-presentation.pdf'));
 });

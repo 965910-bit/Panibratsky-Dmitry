@@ -309,6 +309,7 @@
             <button class="tab-btn" data-tab="kanban">🗂 Канбан</button>
             <button class="tab-btn" data-tab="moderation">💬 Комментарии</button>
             <button class="tab-btn" data-tab="reviews">⭐ Отзывы</button>
+            <button class="tab-btn" data-tab="vizitka">📇 Визитка</button>
             <button class="tab-btn" data-tab="import">Импорт/Экспорт</button>
         </div>
 
@@ -830,6 +831,70 @@ button.small { padding: 2px 8px; font-size: .85em; }
                 </div>
                 <p id="moderationStatus" role="status" style="min-height:1.2em;"></p>
                 <div id="moderationList"></div>
+            </div>
+        </div>
+
+        <!-- Визитка: перенесена из публичной страницы vizitka.html; доступна только в кабинете -->
+        <div id="vizitka" class="tab-pane">
+            <div class="card">
+                <div class="card-title"><i class="fas fa-id-card"></i> 📇 Визитка и отправка</div>
+                <p class="cloud-note">Личный инструмент. Текст хранится только в этом окне до перезагрузки страницы; ничего не отправляется автоматически.</p>
+                <div class="layout">
+                      <section class="panel" aria-labelledby="message-title">
+                        <div class="section-heading"><h2 id="message-title">Текст сообщения</h2><span>МОЖНО ИЗМЕНИТЬ</span></div>
+                        <label for="subject">Тема письма</label>
+                        <input id="subject" maxlength="160" value="Герасимов Дмитрий — операционный руководитель / логистика и SCM">
+                        <label for="message">Визитка</label>
+                        <textarea id="message" rows="24" maxlength="6000">Здравствуйте!
+                
+                Меня зовут Дмитрий Сергеевич Герасимов. Я операционный руководитель в сфере логистики и управления цепями поставок. Рассматриваю предложения о постоянной работе на руководящих позициях в операционном управлении, логистике и SCM.
+                
+                Мой подход — выстраивать устойчивую систему, в которой люди, клиент и процессы работают на общий результат: эффективность операций и рентабельность бизнеса.
+                
+                Направления моей работы: управление складскими и логистическими операциями, развитие команд и руководителей, стандартизация и цифровизация процессов.
+                
+                Я основатель Академии цепи поставок и автор книги «Мост в цифровое будущее: лидерство в цифровой цепи поставок». Книга написана и готовится к изданию; практический блокнот дополняет её.
+                
+                Буду рад обсудить, какие задачи стоят перед вашей компанией и чем мой опыт может быть полезен.
+                
+                Портфолио: https://scm-news.ru/
+                Мини-презентация (PDF): https://scm-news.ru/documents/gerasimov-presentation.pdf
+                Резюме на hh.ru: https://surgut.hh.ru/resume/33d5f7abff115bad460039ed1f7166544f5263
+                Резюме на Зарплата.ру: https://surgut.zarplata.ru/resume/dc1875b3ff115ecddd0039ed1f6c487a655144
+                Телефон: +7 (982) 581-07-87
+                Почта: dmitry.gerasimov.2026@yandex.ru
+                
+                С уважением,
+                Дмитрий Герасимов</textarea>
+                        <div class="actions"><button id="short-template" class="secondary" type="button">Короткое письмо работодателю</button><button id="copy" class="primary" type="button">Скопировать визитку</button><button id="reset" class="secondary" type="button">Вернуть исходный текст</button></div>
+                        <p class="hint">Короткий вариант удобно персонализировать: укажите имя и конкретную вакансию или задачу компании. Для Telegram или MAX скопируйте текст и вставьте его в нужный чат.</p>
+                      </section>
+                      <aside class="panel side" aria-labelledby="mail-title">
+                        <p class="eyebrow">ТОЧЕЧНАЯ ОТПРАВКА</p><h2 id="mail-title">Черновик письма</h2>
+                        <p>Укажите один адрес. Откроется ваше почтовое приложение с подготовленным письмом — отправку подтверждаете вы.</p>
+                        <label for="email">Адрес получателя</label><input id="email" type="email" maxlength="254" autocomplete="off" placeholder="name@example.com">
+                        <button id="email-button" class="secondary" type="button">Открыть письмо</button>
+                        <p class="hint">Почтовая программа должна быть настроена на устройстве. Веб-почта может не открыться автоматически.</p>
+                        <div class="divider"></div><h2>Фото и презентация</h2>
+                        <img class="portrait" src="images/profile-hero.webp" alt="Дмитрий Герасимов" width="240" height="240">
+                        <p>Письмо открывается без вложений: сохраните фото или презентацию и прикрепите нужный файл в почтовом приложении перед отправкой.</p>
+                        <div class="actions"><a class="file-link" href="images/profile-hero.webp" download="Dmitry-Gerasimov-photo.webp">Сохранить фото ↓</a><a class="file-link" href="documents/gerasimov-presentation.pdf" download>Сохранить презентацию ↓</a></div>
+                        <p class="hint">Если браузер открыл файл вместо сохранения, используйте его меню сохранения. Получатель сможет увидеть фото и в PDF.</p>
+                        <div class="divider"></div><h2>Список для точечной отправки</h2>
+                        <p>До 100 адресов электронной почты, каждый с новой строки. Добавляйте только контакты, которым уместно написать.</p>
+                        <label for="contact-input">Адреса получателей</label>
+                        <textarea id="contact-input" rows="5" maxlength="25400" autocomplete="off" placeholder="name@example.com&#10;another@example.com"></textarea>
+                        <div class="actions"><button id="contacts-load" class="secondary" type="button">Подготовить список</button><button id="contacts-clear" class="secondary" type="button">Очистить список</button></div>
+                        <label for="contact-select">Выберите адресата</label><select id="contact-select"><option value="">Сначала подготовьте список</option></select>
+                        <div class="actions"><button id="contact-use" class="secondary" type="button">Выбрать для письма</button><button id="contact-mark" class="secondary" type="button">Отметить вручную</button></div>
+                        <p id="contacts-status" class="hint" role="status" aria-live="polite">Список пуст. Ничего не отправлено.</p>
+                        <p class="hint">После фактической отправки можно вручную отметить контакт. Это личная отметка, не подтверждение доставки. Автоматическая рассылка пока не подключена.</p>
+                        <div class="divider"></div><h2>Конфиденциальность</h2><p>Вкладка доступна только владельцу через вход в кабинет. Введённые адреса, список и правки хранятся только в памяти страницы и не отправляются на сервер. При обновлении они исчезнут. После копирования текст находится в буфере обмена; при открытии письма он передаётся вашему почтовому приложению.</p>
+                        <p>Для теста отправьте сообщение себе. Массовая рассылка здесь не запускается.</p>
+                      </aside>
+                    </div>
+                    <p id="status" class="status" role="status" aria-live="polite"></p>
+                    <noscript><p class="status">Для кнопок нужен JavaScript. Можно выделить текст и скопировать вручную.</p></noscript>
             </div>
         </div>
 
@@ -1776,5 +1841,8 @@ window.SCM_SUPABASE = window.SCM_SUPABASE || {
   });
 })();
 </script>
+<link rel="stylesheet" href="css/cabinet-vizitka.css?v=20261228e">
+<script src="js/vizitka.js?v=20261228e" defer></script>
+<script src="js/vizitka-contacts.js?v=20261228e" defer></script>
 </body>
 </html>

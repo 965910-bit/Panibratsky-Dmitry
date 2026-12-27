@@ -18,6 +18,6 @@ test('clearing and replacement require confirmation',()=>{
  const x=setup(false);x['contact-input'].value='a@example.com';x['contacts-load'].click();x['contact-input'].value='b@example.com';x['contacts-load'].click();assert.equal(x['contact-select'].children[1].value,'a@example.com');x['contacts-clear'].click();assert.equal(x['contact-select'].children.length,2);
 });
 test('the page clearly states limitations and neither script stores or sends contacts',()=>{
- const html=fs.readFileSync('vizitka.html','utf8');assert.match(html,/не защищённая админ-панель/);assert.match(html,/Автоматическая рассылка пока не подключена/);assert.match(html,/connect-src 'none'/);
+ const cabinet=fs.readFileSync('cabinet.html','utf8');const html=cabinet.slice(cabinet.indexOf('id="vizitka"'),cabinet.indexOf('id="import"'));assert.match(html,/доступна только владельцу/);assert.match(html,/Автоматическая рассылка пока не подключена/);
  assert.doesNotMatch(code,/localStorage|sessionStorage|fetch\s*\(|XMLHttpRequest|innerHTML/);
 });
