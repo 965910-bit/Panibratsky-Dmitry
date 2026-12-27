@@ -266,7 +266,7 @@
       barsBox.textContent = '';
       var clicks = (data.clicks || []).slice(0, 8);
       if (!clicks.length) {
-        barsBox.appendChild(el('p', 'kpi-note', 'Цели ещё не накопились — первые клики появятся после обновления воркера.'));
+        barsBox.appendChild(el('p', 'kpi-note', 'Цели ещё не накопились — клики появятся, когда посетители нажмут отслеживаемые кнопки.'));
       } else {
         var maxC = clicks[0].clicks || 1;
         clicks.forEach(function (c) {
@@ -335,10 +335,13 @@
 
     // RSS freshness
     if (rssData && rssData.items && rssData.items.length) {
-      var dates = rssData.items.map(function (i) { return (i.d || i.date || '').slice(0, 10); }).filter(Boolean).sort();
-      var newest = dates[dates.length - 1];
-      if (newest) {
-        var ageDays = Math.floor((Date.now() - Date.parse(newest)) / 86400000);
+      // RSS dates are RFC 822 strings ("Sun, 27 Dec 2026 ...") or ISO: parse the whole value.
+      var times = rssData.items.map(function (i) { return Date.parse(i.d || i.date || ''); })
+        .filter(function (t) { return !isNaN(t); });
+      if (times.length) {
+        var newestMs = Math.max.apply(null, times);
+        var newest = new Date(newestMs).toISOString().slice(0, 10);
+        var ageDays = Math.max(0, Math.floor((Date.now() - newestMs) / 86400000));
         insight('📰 Свежесть ленты', 'Новейшая публикация: ' + newest + (ageDays <= 1 ? ' — лента свежая ✅' : ' — ' + ageDays + ' дн. назад.'));
       }
     }
