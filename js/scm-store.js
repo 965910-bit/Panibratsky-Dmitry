@@ -353,7 +353,12 @@
       var patch = {};
       REVIEW_FIELDS.forEach(function (k) { if (k in fields) patch[k] = fields[k]; });
       if ('author' in patch) patch.author = String(patch.author || '').trim().slice(0, 80);
-      if ('company_public' in patch && !patch.company_public) patch.company = null;
+      // Empty optional fields must be NULL: the table rejects '' for position (2-120 chars or NULL)
+      // and for company (company is allowed only when company_public is true).
+      if ('position' in patch) patch.position = String(patch.position || '').trim().slice(0, 120) || null;
+      if ('company' in patch) patch.company = String(patch.company || '').trim().slice(0, 200) || null;
+      if ('company_public' in patch) patch.company_public = !!patch.company_public;
+      if (!patch.company_public) patch.company = null;
       if ('status' in patch && ['pending', 'published', 'rejected'].indexOf(patch.status) < 0) throw new Error('review_status');
       await rest('PATCH', '/rest/v1/comments?id=eq.' + encodeURIComponent(id) + '&page=eq.' + encodeURIComponent(REVIEW_PAGE), patch);
       return true;
