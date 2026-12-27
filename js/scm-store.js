@@ -346,6 +346,7 @@
     signUp: signUp,
     signOut: signOut,
     ensureAuth: ensureAuth,
+    getAccessToken: async function () { return (await ensureAuth()) ? accessToken : null; },
     listComments: listComments,
     addComment: addComment,
     kanban: kanban,

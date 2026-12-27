@@ -48,11 +48,13 @@
     if (window.CAB && window.CAB.toast) window.CAB.toast(msg, kind);
   }
 
-  function fetchJson(url, ms) {
+  function fetchJson(url, ms, extraHeaders) {
     var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, ms || 10000) : null;
+    var headers = { accept: 'application/json' };
+    if (extraHeaders) Object.keys(extraHeaders).forEach(function (k) { headers[k] = extraHeaders[k]; });
     return fetch(url, {
-      headers: { accept: 'application/json' },
+      headers: headers,
       signal: ctrl ? ctrl.signal : undefined,
     }).then(function (res) {
       if (timer) clearTimeout(timer);
@@ -542,7 +544,10 @@
   // ---------------- Load + LIVE pulse ----------------
   async function loadStats(isManual) {
     try {
-      var data = await fetchJson('/api/pv/stats');
+      // Private: the Worker accepts only the owner's Supabase session token.
+      var token = window.SCMStore && SCMStore.getAccessToken ? await SCMStore.getAccessToken() : null;
+      if (!token) throw new Error('http_401');
+      var data = await fetchJson('/api/pv/stats', 10000, { authorization: 'Bearer ' + token });
       if (!data.ok) throw new Error('stats');
       lastStats = data;
       renderViews(data);
