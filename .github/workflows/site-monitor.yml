@@ -24,15 +24,16 @@ jobs:
             echo "${path} -> ${code}"
             if [ "$code" != "200" ]; then bad="${bad} ${path}=${code}"; fi
           done
-          # the counter stats endpoint must answer JSON
-          st=$(curl -sS --max-time 20 -A 'Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0' https://scm-news.ru/api/pv/stats || true)
-          echo "$st" | grep -q '"ok":true' || bad="${bad} /api/pv/stats"
+          # the private stats endpoint must refuse anonymous readers (401 JSON)
+          st=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -A 'Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0' https://scm-news.ru/api/pv/stats || echo 000)
+          echo "/api/pv/stats (anonymous) -> ${st}"
+          if [ "$st" != "401" ]; then bad="${bad} /api/pv/stats=${st}"; fi
           if [ -n "$bad" ]; then
             echo "bad=${bad}" >> "$GITHUB_OUTPUT"
             echo "::error title=Site monitor::broken:${bad}"
             exit 1
           fi
-          echo "::notice title=Site monitor::all key pages HTTP200, stats ok"
+          echo "::notice title=Site monitor::all key pages HTTP200, stats gate closed (401)"
       - name: Open (or update) a GitHub issue
         if: always() && steps.probe.outputs.bad != ''
         env:

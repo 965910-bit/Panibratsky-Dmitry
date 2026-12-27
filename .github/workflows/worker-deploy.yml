@@ -45,16 +45,17 @@ jobs:
           CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
         run: |
           set +e
+          # /api/pv/stats is private: anonymous readers must get 401, not data
           for i in 1 2 3 4 5 6; do
-            out=$(curl -sS --max-time 10 https://scm-news.ru/api/pv/stats 2>/dev/null)
-            if echo "$out" | grep -q '"ok":true'; then
-              echo "::notice title=PV counter::live_stats_ok; $(echo "$out" | head -c 200)"
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 https://scm-news.ru/api/pv/stats 2>/dev/null || echo 000)
+            if [ "$code" = "401" ]; then
+              echo "::notice title=PV counter::stats_gate_ok (anonymous -> 401)"
               break
             fi
             sleep 10
           done
-          if ! echo "$out" | grep -q '"ok":true'; then
-            echo "::error title=PV counter::stats_endpoint_not_live; $(echo "$out" | head -c 200)"
+          if [ "$code" != "401" ]; then
+            echo "::error title=PV counter::stats_gate_not_401; last=${code}"
             exit 1
           fi
           # Write-path probe: one beacon with a browser UA to a selftest path.

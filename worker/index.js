@@ -3,7 +3,7 @@
  * One Cloudflare Worker in front of GitHub Pages does three jobs:
  *   GET  /api/pv.js      - serve the cookieless beacon;
  *   POST /api/pv         - count one pageview into D1 (bot-filtered, DNT-aware);
- *   GET  /api/pv/stats   - aggregate JSON for the cabinet dashboard;
+ *   GET  /api/pv/stats   - aggregate JSON for the owner's cabinet (Bearer token);
  *   any  /*              - proxy Pages and inject the beacon into HTML.
  *
  * Privacy pins (tests/test_pv_counter.py): no cookies, no browser
@@ -70,8 +70,7 @@ function json(body, status, headers) {
     status,
     headers: Object.assign({ 'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
-      // Stats are public and credential-less: allow any origin (e.g. the
-      // local cabinet preview) to read them; no cookies are ever sent.
+      // Stats need a bearer token; the cabinet is same-origin, so no CORS.
       'access-control-allow-origin': '*' }, headers || {}),
   });
 }
@@ -123,7 +122,26 @@ async function handleCount(request, env) {
   return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
 }
 
-async function handleStats(env) {
+/* Stats are private: only a signed-in Supabase user (the owner, sign-ups
+   are disabled) may read them. The token is checked server-side against
+   Supabase Auth, so nothing in the browser or the repo grants access. */
+async function isOwnerSession(request, env) {
+  const m = /^Bearer\s+([A-Za-z0-9._-]{20,4096})$/i.exec(request.headers.get('authorization') || '');
+  if (!m || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return false;
+  try {
+    const res = await fetch(String(env.SUPABASE_URL).replace(/\/+$/, '') + '/auth/v1/user', {
+      headers: { apikey: env.SUPABASE_ANON_KEY, authorization: 'Bearer ' + m[1] },
+    });
+    return res.status === 200;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function handleStats(request, env) {
+  if (!(await isOwnerSession(request, env))) {
+    return json({ ok: false, error: 'unauthorized' }, 401, { 'www-authenticate': 'Bearer' });
+  }
   try {
     const dayCutoff = dayFormat.format(new Date(Date.now() - 13 * 86400000));
     const today = dayFormat.format(new Date());
@@ -327,7 +345,7 @@ export default {
     }
     if (url.pathname === '/api/pv' && request.method === 'POST') return handleCount(request, env);
     if (url.pathname === '/api/pv' && request.method !== 'POST') return json({ ok: false }, 405);
-    if (url.pathname === '/api/pv/stats') return handleStats(env);
+    if (url.pathname === '/api/pv/stats') return handleStats(request, env);
     if (url.pathname === '/api/rss') return handleRss();
     const response = await proxyOrigin(request, url);
     return injectBeacon(response);

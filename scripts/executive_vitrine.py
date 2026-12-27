@@ -155,8 +155,12 @@ def main():
     print('vitrine: ga goals')
     gcounts = goals(prop, token)
 
-    print('vitrine: first-party pv stats')
-    pv = pv_stats()
+    print('vitrine: first-party pv stats (private: skipped when not readable)')
+    try:
+        pv = pv_stats()
+    except Exception as exc:  # the stats endpoint is owner-only now
+        print(f'vitrine: pv stats skipped ({type(exc).__name__})')
+        pv = None
 
     snapshot = {
         'generated': datetime.now(timezone.utc).isoformat(timespec='seconds'),
@@ -167,8 +171,9 @@ def main():
             'channels': chan,
             'goals': gcounts,
         },
-        'pv': pv,
     }
+    if pv is not None:
+        snapshot['pv'] = pv
     # Round-trip validation before touching the published file.
     encoded = json.dumps(snapshot, ensure_ascii=False, indent=1, sort_keys=True) + '\n'
     json.loads(encoded)

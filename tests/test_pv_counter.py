@@ -185,3 +185,39 @@ class CabinetBlockTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PrivateStatsTests(unittest.TestCase):
+    """/api/pv/stats is owner-only: Worker checks the Supabase session."""
+
+    def setUp(self):
+        self.worker = (ROOT / 'worker' / 'index.js').read_text(encoding='utf-8')
+        self.dash = (ROOT / 'js' / 'cabinet-dashboard.js').read_text(encoding='utf-8')
+        self.store = (ROOT / 'js' / 'scm-store.js').read_text(encoding='utf-8')
+        self.toml = (ROOT / 'worker' / 'wrangler.toml').read_text(encoding='utf-8')
+
+    def test_worker_rejects_anonymous_stats(self):
+        self.assertIn('async function isOwnerSession(request, env)', self.worker)
+        self.assertIn('/auth/v1/user', self.worker)
+        self.assertIn("handleStats(request, env)", self.worker)
+        self.assertIn("json({ ok: false, error: 'unauthorized' }, 401", self.worker)
+        # the gate must run before any D1 read
+        gate = self.worker.index('if (!(await isOwnerSession(request, env)))')
+        read = self.worker.index('env.DB.batch', self.worker.index('async function handleStats'))
+        self.assertLess(gate, read)
+
+    def test_worker_has_public_supabase_config_only(self):
+        self.assertIn('[vars]', self.toml)
+        self.assertIn('SUPABASE_URL', self.toml)
+        self.assertIn('SUPABASE_ANON_KEY', self.toml)
+        self.assertNotIn('service_role', self.toml.lower())
+
+    def test_cabinet_sends_session_token(self):
+        self.assertIn('SCMStore.getAccessToken', self.dash)
+        self.assertIn("authorization: 'Bearer ' + token", self.dash)
+        self.assertIn('getAccessToken: async function', self.store)
+
+    def test_server_checks_expect_401(self):
+        mon = (ROOT / '.github' / 'workflows' / 'site-monitor.yml').read_text(encoding='utf-8')
+        self.assertIn('"$st" != "401"', mon)
+        self.assertNotIn('"ok":true', mon)
