@@ -372,7 +372,8 @@ class SiteTests(unittest.TestCase):
     def test_mobile_navigation_and_news_content(self):
         news = (ROOT / 'trends.html').read_text(encoding='utf-8')
         self.assertIn('.fade-up { opacity: 1; transform: none; }', news)
-        self.assertIn('aria-controls="nav-menu"', news)
+        self.assertIn('class="executive-nav"', news)
+        self.assertNotIn('old-portfolio-header', news)
         for name in ('auditor', 'inventory-methodology', 'kpi-center', 'library'):
             html = (ROOT / (name + '.html')).read_text(encoding='utf-8')
             self.assertIn('class="mobile-app-menu"', html, name)
