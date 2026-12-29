@@ -27,7 +27,7 @@ def build_warnings(*, gmail_configured, direct_sources, feed_items, alerts_count
     elif alerts_count == 0:
         warnings.append('Google Alerts: креды заданы, но сбор дал 0 кандидатов — проверить ящик и доступ IMAP.')
     if direct_sources == 0:
-        warnings.append('Прямые RSS/sitemap источники приостановлены в коде (SOURCES=[]) — лента из них не обновляется.')
+        warnings.append('Прямые RSS/sitemap источники не настроены в коде (SOURCES пуст) — лента из них не обновляется.')
     dates = []
     for item in feed_items:
         try:
