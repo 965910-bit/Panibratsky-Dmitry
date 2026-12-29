@@ -28,7 +28,7 @@ test('public pages and local tools fit mobile, tablet and desktop viewport witho
    await page.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
    for(const file of pages){
     try{
-     const response=await page.goto(`${base}/${file}`,{waitUntil:'domcontentloaded',timeout:30000});
+     const response=await page.goto(`${base}/${file}`,{waitUntil:'load',timeout:30000}); // 'load': domcontentloaded can fire before the stylesheet is applied
      if(!response||response.status()!==200){errors.push(`${file}@${width}: unavailable`);continue;}
      await page.evaluate(()=>{for(const d of document.querySelectorAll('details'))d.open=true;});
      const result=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth, offenders:[...document.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0 && r.right>innerWidth+1 }).slice(-12).map(e=>e.tagName+'.'+String(e.className).slice(0,80)+' '+Math.round(e.getBoundingClientRect().right)), inner:[...document.querySelectorAll('body *')].filter(e=>e.clientWidth>0 && e.scrollWidth>e.clientWidth+3 && getComputedStyle(e).overflowX==='visible').slice(-12).map(e=>e.tagName+'.'+String(e.className).slice(0,80)+' '+e.clientWidth+'/'+e.scrollWidth)}));
