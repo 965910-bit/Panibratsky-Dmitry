@@ -41,7 +41,7 @@ test('standalone calculators reject invalid entries and update without network w
       });
       await page.goto(base + '/rop-calculator.html');
       assert.equal(await page.getByRole('heading', {name: 'Пример: спрос 25 единиц в день'}).isVisible(), true);
-      assert.equal(await page.locator('a[href="reorder-point-calculator.html"]').isVisible(), true);
+      assert.equal(await page.locator('main a[href="reorder-point-calculator.html"]').isVisible(), true);
       assert.equal(compact(await page.locator('#ss').innerText()), '27шт.');
       assert.equal(compact(await page.locator('#rop').innerText()), '202шт.');
       assert.equal(compact(await page.locator('#ltDemand').innerText()), '175шт.');

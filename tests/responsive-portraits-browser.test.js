@@ -11,7 +11,7 @@ const chrome=process.env.CHROME_PATH;
 if(!chrome) throw new Error('Set CHROME_PATH to installed Chromium');
 const args=['--no-sandbox','--disable-dev-shm-usage',...JSON.parse(process.env.BROWSER_ARGS||'[]')];
 const pages=['wiki.html','tools.html','calculators.html','projects.html','certificates.html'];
-test('five legacy page portraits use appropriate responsive resources',async()=>{
+test('legacy page portraits stay removed and are never downloaded',async()=>{
  const server=http.createServer((req,res)=>{
   const p=path.resolve(root,'.'+new URL(req.url,'http://local').pathname);
   if(!p.startsWith(root+path.sep)||!fs.existsSync(p)||!fs.statSync(p).isFile()){res.writeHead(404);return res.end();}
@@ -25,8 +25,10 @@ test('five legacy page portraits use appropriate responsive resources',async()=>
    const ctx=await browser.newContext({viewport:{width,height:850},deviceScaleFactor:dpr});
    const page=await ctx.newPage();const requests=[];page.on('request',req=>requests.push(req.url()));await page.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
    for(const name of pages){
-    await page.goto(`${base}/${name}`);const images=page.locator('.photo-left-container img, .photo-right-container img');assert.equal(await images.count(),2,name);
-    for(const image of await images.all()) assert.equal(await image.isVisible(),false,`${name}: legacy header hidden`);
+    await page.goto(`${base}/${name}`);
+    // The legacy portrait header was removed on purpose (commit 87690cb, unified style):
+    // its containers no longer carry any <img>, so there must be nothing to hide or download.
+    const images=page.locator('.photo-left-container img, .photo-right-container img');assert.equal(await images.count(),0,`${name}: legacy portraits removed`);
     assert.equal(requests.filter(url=>/\/images\/photo-(left|right)(?:-\d+)?\.(jpg|webp)/.test(url)).length,0,`${name}: hidden portraits must not download`);
 
    }

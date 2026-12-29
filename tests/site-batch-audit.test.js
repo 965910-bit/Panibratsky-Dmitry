@@ -122,15 +122,11 @@ test('manual news seed is valid empty array and compatible with the local import
  assert.deepEqual(JSON.parse(fs.readFileSync('data/manual_news.json','utf8')),[]);
  assert.match(fs.readFileSync('cabinet.html','utf8'),/if \(!Array\.isArray\(imported\)/);
 });
-test('hidden legacy portraits have local responsive variants and lazy loading',()=>{
+test('legacy portrait header stays removed from the five pages (commit 87690cb, unified style)',()=>{
  for(const name of ['wiki.html','tools.html','calculators.html','projects.html','certificates.html']) {
   const html=fs.readFileSync(name,'utf8');
-  for(const side of ['left','right']) {
-   for(const size of [320,480,640]) {
-    const file=`images/photo-${side}-${size}.webp`;assert.ok(fs.existsSync(file),file);assert.ok(fs.statSync(file).size<100000,file);assert.ok(html.includes(file),name);
-   }
-   const img=html.match(new RegExp(`<img src="images/photo-${side}\\.jpg"[^>]*>`));assert.ok(img,name);assert.match(img[0],/loading="lazy"/);assert.match(img[0],/alt="[^"]+"/);
-  }
+  assert.doesNotMatch(html,/<img src="images\/photo-(left|right)(-\d+)?\.(jpg|webp)"/,name);
+  assert.doesNotMatch(html,/class="photo-(left|right)-container"[^>]*>\s*<img/,name);
  }
 });
 

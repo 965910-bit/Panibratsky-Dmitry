@@ -24,6 +24,17 @@ const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=
   '.js': 'text/javascript; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png',
   '.json': 'application/json' };
 
+// Lazy images may still be loading when the test reaches them. decode() on an
+// image whose request has not finished can reject with EncodingError even when
+// the file is valid, so wait for the load (or error) first.
+async function loadAndDecode(locator) {
+  await locator.evaluate(image => image.complete ? undefined : new Promise((resolve, reject) => {
+    image.addEventListener('load', resolve, { once: true });
+    image.addEventListener('error', () => reject(new Error('image failed to load')), { once: true });
+  }));
+  await locator.evaluate(image => image.decode());
+}
+
 async function noOverflow(page, label) {
   const dimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
@@ -76,7 +87,7 @@ test('product journey is usable on desktop and mobile, including without JavaScr
         assert.equal(await product.evaluate(node => node.previousElementSibling.id), 'book');
         const homeImage = product.locator('.kontur-visual-image');
         await homeImage.scrollIntoViewIfNeeded();
-        await homeImage.evaluate(image => image.decode());
+        await loadAndDecode(homeImage);
         assert.ok(await homeImage.evaluate(image => image.naturalWidth > 0), `home illustration@${width}`);
         const overview = product.locator('a[href="kontur-360.html"]');
         const homeMail = product.locator('a[href^="mailto:"]');
@@ -94,9 +105,9 @@ test('product journey is usable on desktop and mobile, including without JavaScr
         await Promise.all([page.waitForURL(url => url.pathname === '/kontur-360.html'), page.keyboard.press('Enter')]);
         assert.equal(await page.locator('h1').count(), 1);
         assert.match(await page.locator('h1').innerText(), /SCM Контур\s+360°/);
-        assert.equal(await page.locator('link[rel="stylesheet"]').getAttribute('href'), 'css/kontur-360.css?v=3');
+        assert.equal(await page.locator('link[rel="stylesheet"][href="css/kontur-360.css?v=3"]').count(), 1);
         const heroImage = page.locator('.hero-art');
-        await heroImage.evaluate(image => image.decode());
+        await loadAndDecode(heroImage);
         assert.ok(await heroImage.evaluate(image => image.naturalWidth > 0), `hero illustration@${width}`);
         await noOverflow(page, `product@${width}`);
         assert.equal(await page.locator('.scenario-card').count(), 6);
@@ -105,7 +116,7 @@ test('product journey is usable on desktop and mobile, including without JavaScr
         if (width === 320 || width === 1440) {
           for (const image of await scenarios.all()) {
             await image.scrollIntoViewIfNeeded();
-            await image.evaluate(node => node.decode());
+            await loadAndDecode(image);
             assert.ok(await image.evaluate(node => node.naturalWidth > 0), `scenario illustration@${width}`);
           }
         }
@@ -157,12 +168,12 @@ test('product journey is usable on desktop and mobile, including without JavaScr
       });
       await page.goto(base + '/kontur-360.html', { waitUntil: 'domcontentloaded' });
       await cssRequest;
-      assert.equal(await page.locator('link[rel="stylesheet"]').evaluate(link => link.sheet), null);
+      assert.equal(await page.locator('link[rel="stylesheet"]').first().evaluate(link => link.sheet), null);
       assert.equal(await page.locator('.hero-art').evaluate(image => getComputedStyle(image).maxWidth), '100%');
       await noOverflow(page, 'product/delayed-css');
       releaseCss();
       await page.waitForLoadState('load');
-      assert.equal(await page.locator('link[rel="stylesheet"]').evaluate(link => !!link.sheet), true);
+      assert.equal(await page.locator('link[rel="stylesheet"]').first().evaluate(link => !!link.sheet), true);
       await noOverflow(page, 'product/loaded-css');
     } finally {
       releaseCss();
@@ -189,12 +200,13 @@ test('product journey is usable on desktop and mobile, including without JavaScr
       try {
         const page = await cached.newPage();
         await page.goto(base + '/kontur-360.html');
-        await page.evaluate(() => new Promise((resolve, reject) => {
+        // A stylesheet swap can finish without a load event in some Chromium builds,
+        // so wait for the rule set itself instead of the event.
+        await page.evaluate(() => { document.querySelector('link[rel="stylesheet"]').href = 'css/kontur-360.css'; });
+        await page.waitForFunction(() => {
           const link = document.querySelector('link[rel="stylesheet"]');
-          link.onload = resolve;
-          link.onerror = reject;
-          link.href = 'css/kontur-360.css';
-        }));
+          return link.sheet && link.sheet.href.endsWith('/css/kontur-360.css');
+        }, null, { timeout: 15000 });
         await page.locator('.hero-visual').evaluate(node => {
           node.innerHTML = '<div class="visual-top"><span>SCM / КОНТУР</span></div>' +
             '<div class="orbit-field"><span class="orbit orbit-outer"></span>' +

@@ -90,6 +90,8 @@ async function scenario({ width, dpr, javascriptEnabled = true }) {
         assert.equal(await nav.isVisible(), false);
         assert.equal(await menu.evaluate(el => el === document.activeElement), true);
         await page.keyboard.press('Space');
+        // The submenu is collapsed by design; open its <details> before following a link inside it.
+        await nav.locator('details').filter({ has: page.locator('a[href="#cases"]') }).locator('summary').click();
         await nav.locator('a[href="#cases"]').click();
         assert.equal(await menu.isChecked(), false, 'Navigating closes the menu when JavaScript is available');
         assert.equal(await nav.isVisible(), false);
