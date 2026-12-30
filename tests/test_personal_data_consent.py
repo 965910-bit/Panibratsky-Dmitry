@@ -46,7 +46,8 @@ class ConsentGateTests(unittest.TestCase):
     def test_privacy_draft_is_hidden_from_search_and_sitemap(self):
         html = read('privacy.html')
         self.assertIn('noindex', html)
-        self.assertIn('ЧЕРНОВИК', html)
+        self.assertNotIn('черновик', html.lower())
+        self.assertNotIn('ФИО оператора', html)
         sitemap_pages = read('scripts/generate_sitemap.py')
         self.assertNotRegex(sitemap_pages, r"'privacy\.html'")
 

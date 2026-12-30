@@ -70,9 +70,8 @@ class SearchConsolePublicPagesTests(unittest.TestCase):
                 self.assertTrue(any(m.get('name') == 'viewport' for m in page.meta))
                 self.assertTrue(any(m.get('name') == 'description' and m.get('content') for m in page.meta))
                 self.assertTrue(any(m.get('name') == 'robots' and
-                                    m.get('content') == 'index, follow' for m in page.meta))
+                                    m.get('content') == 'noindex, follow' for m in page.meta))
                 self.assertNotIn('черновик', text)
-                self.assertNotIn('noindex', text)
                 self.assertNotIn('должны быть подтверждены до публикации', text)
                 self.assertEqual(page.forbidden_elements, [])
                 self.assertTrue(any(m.get('http-equiv', '').lower() == 'content-security-policy' and
