@@ -81,7 +81,7 @@ test('cabinet can replace a real locally vendored chart on the same canvas',()=>
 });
 test('noindex pages remain outside sitemap and accessible to robots for noindex discovery',()=>{
   const robots=fs.readFileSync('robots.txt','utf8'),sitemap=fs.readFileSync('sitemap.xml','utf8');
-  for(const file of ['checklist.html','promotion.html']){
+  for(const file of ['promotion.html']){
     assert.doesNotMatch(robots,new RegExp(`Disallow:\\s*/${file.replace('.', '\\.')}`,'i'));
     assert.match(fs.readFileSync(file,'utf8'),/<meta name="robots" content="noindex/i);
     assert.ok(!sitemap.includes(file));

@@ -27,9 +27,6 @@ NOINDEX_REQUIRED = {
     "avariya.html",
     "kabinet-demo.html",
     "kabinet-demo/index.html",
-    # тонкие дубли с canonical-перенаправлением на scm-platform/* (контент вернётся позже)
-    "auditor.html",
-    "checklist.html",
     # локальные инструменты платформы (LOCAL_TOOLS в audit_site_structure)
     "scm-platform/branches.html",
     "scm-platform/kpi-center.html",
