@@ -186,8 +186,9 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(profile['mainEntity']['@id'], person['@id'])
         self.assertEqual(profile['mainEntity']['name'], person['name'])
         self.assertIn(person['name'], about)
-        self.assertEqual(person['sameAs'], ['https://set.ki/EYUBwz5'])
-        self.assertIn(person['sameAs'][0], homepage)
+        self.assertEqual(person['sameAs'], ['https://set.ki/EYUBwz5', 'https://m.tenchat.ru/u/3CguEuQy', 'https://t.me/LogisticaandSupplyChain'])
+        for same_as in person['sameAs']:
+            self.assertIn(same_as, homepage)
         self.assertEqual(profile['url'], 'https://scm-news.ru/about.html')
 
     def test_trends_chart_is_versioned_local_with_license_and_audit(self):
