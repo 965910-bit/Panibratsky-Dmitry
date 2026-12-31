@@ -186,8 +186,9 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(profile['mainEntity']['@id'], person['@id'])
         self.assertEqual(profile['mainEntity']['name'], person['name'])
         self.assertIn(person['name'], about)
-        self.assertEqual(person['sameAs'], ['https://set.ki/EYUBwz5'])
-        self.assertIn(person['sameAs'][0], homepage)
+        self.assertEqual(person['sameAs'], ['https://set.ki/EYUBwz5', 'https://m.tenchat.ru/u/3CguEuQy', 'https://t.me/LogisticaandSupplyChain'])
+        for same_as in person['sameAs']:
+            self.assertIn(same_as, homepage)
         self.assertEqual(profile['url'], 'https://scm-news.ru/about.html')
 
     def test_trends_chart_is_versioned_local_with_license_and_audit(self):
@@ -233,8 +234,8 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(text.count('<details class="faq-item">'), 5)
         self.assertEqual(text.count('<summary class="faq-question">'), 5)
         self.assertNotIn("querySelectorAll('.faq-question')", text)
-        self.assertIn('Добавление новых материалов приостановлено до проверки условий источников', text)
-        self.assertIn('Новые материалы пока не собираются.', text)
+        self.assertIn('Лента обновляется автоматически раз в сутки', text)
+        self.assertIn('Лента обновляется автоматически раз в сутки.', text)
         self.assertIn('Сохранённая лента загружена в', text)
         self.assertIn('Публикации из сохранённой ленты за последние 30 дней', text)
         self.assertNotIn('сбор новостей запускается примерно каждые 30 минут', text.lower())
@@ -243,8 +244,8 @@ class SiteTests(unittest.TestCase):
         faq = next(block for block in blocks if block.get('@type') == 'FAQPage')
         for question in faq['mainEntity']:
             self.assertIn(question['acceptedAnswer']['text'], text)
-        self.assertIn('приостановлено', faq['mainEntity'][0]['acceptedAnswer']['text'])
-        self.assertIn('приостановлено', faq['mainEntity'][3]['acceptedAnswer']['text'])
+        self.assertIn('обновляется автоматически', faq['mainEntity'][0]['acceptedAnswer']['text'])
+        self.assertIn('обновляется автоматически', faq['mainEntity'][3]['acceptedAnswer']['text'])
 
     def test_unverified_forecasts_and_course_links_are_not_presented_as_facts(self):
         news = (ROOT / 'trends.html').read_text(encoding='utf-8')
