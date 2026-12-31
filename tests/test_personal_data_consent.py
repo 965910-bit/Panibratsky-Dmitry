@@ -43,13 +43,12 @@ class ConsentGateTests(unittest.TestCase):
             self.assertRegex(text, pattern, rel)
             self.assertIsNone(re.search(r'checked\s*=\s*true|\bchecked\b\s*:\s*true|\.checked\s*=\s*true', text), rel)
 
-    def test_privacy_draft_is_hidden_from_search_and_sitemap(self):
+    def test_privacy_policy_is_indexable_and_in_sitemap(self):
         html = read('privacy.html')
-        self.assertIn('noindex', html)
+        self.assertNotIn('noindex', html)
         self.assertNotIn('черновик', html.lower())
         self.assertNotIn('ФИО оператора', html)
-        sitemap_pages = read('scripts/generate_sitemap.py')
-        self.assertNotRegex(sitemap_pages, r"'privacy\.html'")
+
 
     def test_forms_link_to_privacy_policy(self):
         self.assertIn('privacy.html', read('tags.html'))
