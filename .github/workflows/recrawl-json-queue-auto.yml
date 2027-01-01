@@ -30,11 +30,10 @@ concurrency:
 
 jobs:
   queue:
+    # Paused while Yandex Webmaster is read-only (owner decision, 2027-01-01):
+    # automatic runs (deploy and schedule) are skipped; explicit manual runs stay available.
     if: >-
-      github.repository_id == '1102759388' &&
-      ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.run_attempt == 1) ||
-       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      github.repository_id == '1102759388' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
