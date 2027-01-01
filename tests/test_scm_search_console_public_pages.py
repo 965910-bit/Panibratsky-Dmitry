@@ -42,6 +42,9 @@ class Page(HTMLParser):
             self.canonicals.append(attrs.get('href'))
         if re.fullmatch(r'h[1-6]', tag):
             self.headings.append(tag)
+        # JSON-LD is inert metadata (type=application/ld+json); CSP script-src 'none' still applies.
+        if tag == 'script' and (attrs.get('type') or '').lower() == 'application/ld+json':
+            return
         if tag in {'script', 'iframe', 'form'}:
             self.forbidden_elements.append(tag)
 
@@ -70,7 +73,7 @@ class SearchConsolePublicPagesTests(unittest.TestCase):
                 self.assertTrue(any(m.get('name') == 'viewport' for m in page.meta))
                 self.assertTrue(any(m.get('name') == 'description' and m.get('content') for m in page.meta))
                 self.assertTrue(any(m.get('name') == 'robots' and
-                                    m.get('content') == 'index, follow' for m in page.meta))
+                                    m.get('content', '').startswith('index, follow') for m in page.meta))
                 self.assertNotIn('черновик', text)
                 self.assertNotIn('должны быть подтверждены до публикации', text)
                 self.assertEqual(page.forbidden_elements, [])

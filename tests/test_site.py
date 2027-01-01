@@ -49,6 +49,14 @@ class SiteTests(unittest.TestCase):
                 css = (ROOT / 'css/executive.css').read_text(encoding='utf-8')
                 self.assertIn('<!-- HOME_STYLES_START -->\n<style>\n' + css + '\n</style>\n<!-- HOME_STYLES_END -->', html)
                 continue
+            if filename in ('scm-search-console.html', 'scm-search-console-privacy.html', 'scm-search-console-terms.html'):
+                # Script-free application pages (CSP script-src none): static own topbar navigation.
+                for required in ('class="skip-link"', '<main class="shell" id="main"', 'class="topnav"', 'href="https://scm-news.ru/"'):
+                    if required.startswith('<main') and filename == 'scm-search-console.html':
+                        required = '<main id="main"'
+                    self.assertIn(required, html, f'{filename}: {required}')
+                self.assertNotRegex(re.sub(r'<script\s+type="application/ld\+json"[^>]*>.*?</script>', '', html, flags=re.I | re.S).lower(), r'<script\b')
+                continue
             if filename in ('rop-calculator.html', 'demurrage-calculator.html'):
                 for required in ('class="skip-link"', '<main class="wrap" id="main"',
                                  'aria-label="Навигация по калькулятору"',

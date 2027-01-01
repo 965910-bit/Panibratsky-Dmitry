@@ -21,10 +21,7 @@ import webmaster_google_wif_read as gsc
 from webmaster_readonly import DOMAIN_PROPERTY
 
 OPERATION = 'gsc_inventory_encrypted'
-EXTRA_PAGES = (
-    'scm-search-console.html', 'scm-search-console-privacy.html',
-    'scm-search-console-terms.html',
-)
+EXTRA_PAGES = ()  # scm-search-console pages are now in the sitemap (PAGES)
 URLS = tuple(inspection.URLS) + tuple(inspection.BASE + page for page in EXTRA_PAGES)
 MAX_URLS = 70
 MAX_RESPONSE = 1024 * 1024
