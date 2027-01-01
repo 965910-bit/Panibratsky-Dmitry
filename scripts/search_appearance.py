@@ -58,6 +58,7 @@ STRIP = [
     re.compile(r'[ \t]*<link[^>]+rel="icon"[^>]*>[ \t]*\n?', re.I),
     re.compile(r'[ \t]*<meta[^>]+property="og:(?:image|site_name)(?::[a-z]+)?"[^>]*>[ \t]*\n?', re.I),
     re.compile(r'[ \t]*<meta[^>]+name="twitter:image"[^>]*>[ \t]*\n?', re.I),
+    re.compile(r'[ \t]*<meta[^>]+name="twitter:card"[^>]*>[ \t]*\n?', re.I),
     # Social cards: a page without these shows the raw <title> and a scraped
     # sentence in a messenger preview, which is what most shared links look like.
     re.compile(r'[ \t]*<meta[^>]+property="og:(?:title|description|type|url)"[^>]*>[ \t]*\n?', re.I),
@@ -151,6 +152,7 @@ def render(page, html):
         f'<meta property="og:image:width" content="{size[0]}">',
         f'<meta property="og:image:height" content="{size[1]}">',
         f'<meta property="og:image:alt" content="{alt_text}">',
+        '<meta name="twitter:card" content="summary_large_image">',
         f'<meta name="twitter:image" content="{image_url}">',
     ]
     # The card is built from the page's own title and description, so a page that
