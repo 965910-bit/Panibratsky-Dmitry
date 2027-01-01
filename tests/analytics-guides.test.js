@@ -18,7 +18,7 @@ test('GA4 allowlist exactly covers the script-enabled sitemap pages and the home
  const expected=new Set([...fs.readFileSync('sitemap.xml','utf8').matchAll(/<loc>([^<]+)<\/loc>/g)]
    // Sitemap inclusion does not imply consent tracking. The standalone
    // calculators intentionally retain local-only calculation scripts.
-   .map(([,url])=>new URL(url).pathname).filter(p=>!['/kontur-360.html','/rop-calculator.html','/demurrage-calculator.html'].includes(p)));
+   .map(([,url])=>new URL(url).pathname).filter(p=>!['/kontur-360.html','/rop-calculator.html','/demurrage-calculator.html','/auditor.html','/scm-search-console.html','/scm-search-console-privacy.html','/scm-search-console-terms.html'].includes(p)));
  expected.add('/index.html');
  assert.deepEqual([...actual].sort(),[...expected].sort());
  for(const pathname of expected) {

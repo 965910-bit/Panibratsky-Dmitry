@@ -105,9 +105,9 @@ class IndexingAlignmentTests(unittest.TestCase):
                 self.assertEqual(page.h1_count, 1)
                 self.assertTrue(all('noindex' not in value.lower() for value in page.robots))
                 self.assertIn('main', page.ids)
-        self.assertEqual(len(inventory.URLS), len(inventory.inspection.URLS) + 3)
+        self.assertEqual(len(inventory.URLS), len(inventory.inspection.URLS))
         self.assertEqual(len(set(inventory.URLS)), len(inventory.URLS))
-        self.assertEqual(len(inventory.EXTRA_PAGES), 3)
+        self.assertEqual(len(inventory.EXTRA_PAGES), 0)
 
     def test_examples_agree_with_default_calculator_inputs(self):
         rop = ' '.join(read('rop-calculator.html').text)

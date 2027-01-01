@@ -61,7 +61,7 @@ test('sitemap pages use consent tracking except explicit privacy-preserving exce
   for (const filename of fs.readdirSync('.').filter(f => f.endsWith('.html'))) {
     const html=fs.readFileSync(filename,'utf8');
     const count=(name)=>html.split('src="js/'+name+'.js"').length - 1;
-    const untracked = ['kontur-360.html','rop-calculator.html','demurrage-calculator.html'];
+    const untracked = ['kontur-360.html','rop-calculator.html','demurrage-calculator.html','auditor.html','scm-search-console.html','scm-search-console-privacy.html','scm-search-console-terms.html'];
     const tracked = pages.has(filename) && !untracked.includes(filename);
     assert.equal(count('analytics-consent'),tracked ? 1 : 0,filename);
     assert.equal(count('visitor-events'),tracked ? 1 : 0,filename);
