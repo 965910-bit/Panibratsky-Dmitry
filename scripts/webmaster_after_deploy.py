@@ -20,23 +20,6 @@ from webmaster_actions import ActionError, google_action, yandex_action
 GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
 
 
-def google_credentials():
-    """Return (creds, refresh) for the Search Console readers.
-
-    A short-lived read-only WIF token (SCM_GSC_WIF_ACCESS_TOKEN, set by the
-    protected workflow after google-github-actions/auth) replaces the legacy
-    OAuth refresh token. Without it the OAuth path is used unchanged. The env
-    variable is consumed here so it is not visible to later code.
-    """
-    token = os.environ.pop('SCM_GSC_WIF_ACCESS_TOKEN', '')
-    creds = [os.environ.pop(k, '') for k in ('SCM_WM_GOOGLE_CLIENT_ID', 'SCM_WM_GOOGLE_CLIENT_SECRET', 'SCM_WM_GOOGLE_REFRESH_TOKEN')]
-    if token:
-        if not re.fullmatch(r'[\x21-\x7e]{20,4096}', token):
-            raise ActionError('invalid WIF access token')
-        return ['wif', 'wif', 'wif'], (lambda *args: token)
-    return creds, refresh_google
-
-
 def refresh_google(client_id, client_secret, refresh_token):
     if not all((client_id, client_secret, refresh_token)):
         raise ActionError('incomplete Google OAuth configuration')
