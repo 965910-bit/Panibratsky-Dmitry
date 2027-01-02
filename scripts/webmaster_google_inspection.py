@@ -8,7 +8,7 @@ import urllib.request
 import telegram_report
 from webmaster_actions import SITE, DOMAIN_PROPERTY, GOOGLE_API
 from webmaster_google_diagnostic import inspect
-from webmaster_after_deploy import google_credentials, refresh_google
+from webmaster_after_deploy import refresh_google
 from webmaster_readonly import NoRedirect
 
 ENDPOINT='https://searchconsole.googleapis.com/v1/urlInspection/index:inspect'
@@ -34,7 +34,7 @@ def request(token,url,property_name):
 
 
 def inspect_pages(creds,*,diagnostic=inspect,refresh=refresh_google,call=request):
-    result=diagnostic(*creds,refresh=refresh)
+    result=diagnostic(*creds)
     if result.get('status')!='connected' or result.get('property_type') not in ('url_prefix','domain'):raise InspectionError('property unavailable')
     prop=SITE if result['property_type']=='url_prefix' else DOMAIN_PROPERTY
     token=refresh(*creds)
@@ -75,8 +75,8 @@ def main():
         print('Inspection blocked.',file=sys.stderr);return 1
     try:
         token,chat=telegram_report.preflight_sensitive()
-        creds,refresh=google_credentials()
-        pages=inspect_pages(creds,refresh=refresh)
+        creds=[os.environ.pop(k,'') for k in ('SCM_WM_GOOGLE_CLIENT_ID','SCM_WM_GOOGLE_CLIENT_SECRET','SCM_WM_GOOGLE_REFRESH_TOKEN')]
+        pages=inspect_pages(creds)
         status=sample_status(pages)
         lines=[f'Google: проверена индексированная версия {len(pages)} из {len(URLS)} контрольных адресов; статус {status}.',
                'Это не live-проверка; непроверенные адреса неизвестны. Запрос индексации не выполнялся.']
