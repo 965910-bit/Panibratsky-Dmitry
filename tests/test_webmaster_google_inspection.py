@@ -7,7 +7,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 import webmaster_google_inspection as g
 
 class Tests(unittest.TestCase):
-    def diag(self,*args):return {'status':'connected','property_type':'domain'}
+    def diag(self,*args,**kwargs):return {'status':'connected','property_type':'domain'}
     def test_bounded_and_exact_property(self):
         calls=[]
         def call(token,url,prop):
@@ -24,7 +24,7 @@ class Tests(unittest.TestCase):
         self.assertTrue(all(x['verdict']=='UNKNOWN' and x['coverage']=='UNKNOWN' for x in result))
     def test_failed_property_no_calls(self):
         call=mock.Mock()
-        with self.assertRaises(g.InspectionError):g.inspect_pages(('i','s','r'),diagnostic=lambda *a:{'status':'property_missing'},call=call)
+        with self.assertRaises(g.InspectionError):g.inspect_pages(('i','s','r'),diagnostic=lambda *a,**k:{'status':'property_missing'},call=call)
         call.assert_not_called()
     def test_rejects_untrusted_inputs_before_network(self):
         with self.assertRaises(g.InspectionError):g.request('secret','https://other/','anything')

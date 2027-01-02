@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from urllib.parse import quote
 import telegram_report
-from webmaster_after_deploy import refresh_google
+from webmaster_after_deploy import google_credentials, refresh_google
 from webmaster_google_diagnostic import inspect
 from webmaster_readonly import DOMAIN_PROPERTY, GOOGLE_API, SITE, request_json
 
@@ -57,8 +57,8 @@ def main():
         print('Performance check blocked.',file=sys.stderr);return 1
     try:
         token,chat=telegram_report.preflight_sensitive()
-        creds=[os.environ.pop(k,'') for k in ('SCM_WM_GOOGLE_CLIENT_ID','SCM_WM_GOOGLE_CLIENT_SECRET','SCM_WM_GOOGLE_REFRESH_TOKEN')]
-        data=run(creds)
+        creds,refresh=google_credentials()
+        data=run(creds,refresh=refresh)
         if data['status']=='insufficient_data':
             text='Google Поиск: недостаточно строк для сравнения; пустой ответ не доказывает нулевые показатели.'
         else:
