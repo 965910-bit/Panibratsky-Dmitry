@@ -6,7 +6,7 @@ import sys
 from urllib.parse import quote
 import telegram_report
 from generate_sitemap import BASE, PAGES
-from webmaster_after_deploy import refresh_google
+from webmaster_after_deploy import google_credentials, refresh_google
 from webmaster_google_diagnostic import inspect
 from webmaster_google_performance import periods
 from webmaster_readonly import DOMAIN_PROPERTY, SITE, GOOGLE_API, request_json
@@ -53,8 +53,8 @@ def main():
         print('Report blocked.', file=sys.stderr); return 1
     try:
         token, chat = telegram_report.preflight_sensitive()
-        creds = [os.environ.pop(k, '') for k in ('SCM_WM_GOOGLE_CLIENT_ID', 'SCM_WM_GOOGLE_CLIENT_SECRET', 'SCM_WM_GOOGLE_REFRESH_TOKEN')]
-        rows = collect(creds)
+        creds, refresh = google_credentials()
+        rows = collect(creds, refresh=refresh)
         # A missing row is unknown, never evidence of zero impressions.
         lines = ['Google Поиск: предварительная оценка страниц за 28 дней; это не доказательство ошибки.',
                  f'Совпало строк с картой сайта: {len(rows)} из {len(URLS)}. Отсутствующие строки неизвестны.']
